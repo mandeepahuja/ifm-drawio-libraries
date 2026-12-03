@@ -52,6 +52,7 @@
   <div id="topbar">
     <span class="title">ifm Architecture &amp; Quote Generator</span>
     <button id="btnOpen">Open .drawio</button>
+    <button id="btnCablesFront">Bring Cables to Front</button>
     <button id="btnQuote" class="primary">Generate Quote (.xlsx)</button>
   </div>
   <div id="frameWrap">
@@ -179,6 +180,22 @@
     };
     reader.readAsText(f);
     fileOpen.value = "";
+  });
+
+  // ---------------------------------------------------------------------
+  // "Bring Cables to Front" — selects every edge (cable) and brings them
+  // to the front of the z-order, so a device dropped or moved on top of a
+  // cable never visually covers it. This is a one-click, on-demand action
+  // using the embed editor's documented invokeAction mechanism
+  // (selectEdges -> toFront); there is no supported way to make this fully
+  // automatic/continuous without a loadable editor plugin, which neither
+  // draw.io Desktop nor the hosted/embedded web editor support.
+  // ---------------------------------------------------------------------
+  document.getElementById("btnCablesFront").addEventListener("click", function () {
+    if (!ready) { toast("Editor still loading, try again in a moment.", "error"); return; }
+    post({ action: "invokeAction", actionName: "selectEdges" });
+    post({ action: "invokeAction", actionName: "toFront" });
+    toast("Cables brought to front.", "success", 3000);
   });
 
   // ---------------------------------------------------------------------
