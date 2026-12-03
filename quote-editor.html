@@ -36,7 +36,10 @@
   #topbar button.primary { background: var(--ifm-orange); border-color: var(--ifm-orange); color: #fff; }
   #topbar button.primary:hover { background: #ff9c3f; }
   #topbar button:disabled { opacity: 0.45; cursor: not-allowed; }
-  #priceStatus { color: #C9D2DF; font-size: 12px; margin-left: auto; white-space: nowrap; max-width: 320px; overflow: hidden; text-overflow: ellipsis; }
+  #livePriceStatus { color: #C9D2DF; font-size: 12px; margin-left: auto; white-space: nowrap; }
+  #livePriceStatus.on { color: #8FD6A8; }
+  #livePriceStatus.off { color: #E3A96B; }
+  #priceStatus { color: #C9D2DF; font-size: 12px; margin-left: 14px; white-space: nowrap; max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
   #frameWrap { position: absolute; top: 52px; left: 0; right: 0; bottom: 0; }
   #editorFrame { width: 100%; height: 100%; border: 0; }
   #toast {
@@ -56,6 +59,7 @@
     <button id="btnPriceList">Load Price List (.csv/.xlsx)</button>
     <button id="btnTemplate">Download Price Template</button>
     <button id="btnQuote" class="primary">Generate Quote (.xlsx)</button>
+    <span id="livePriceStatus">Live pricing: checking&hellip;</span>
     <span id="priceStatus">No price list loaded</span>
   </div>
   <div id="frameWrap">
@@ -184,6 +188,63 @@
     };
     reader.readAsText(f);
     fileOpen.value = "";
+  });
+
+  // ---------------------------------------------------------------------
+  // Live pricing via the "ifm Price Lookup" browser extension
+  // (see /price-lookup-extension). The extension holds host_permissions
+  // for ifm.com, so it can fetch product pages and read the result even
+  // though this page itself cannot (ifm.com sends no CORS headers, and
+  // blocks plain script/curl requests outright). No server of ours is
+  // involved: pricing is read fresh from ifm.com every time a quote is
+  // generated, so there is nothing to keep in sync.
+  // ---------------------------------------------------------------------
+  var PRICE_LOOKUP_EXTENSION_ID = "iefimlliiidnmkijhecmekgdkcgbaaee";
+  var extensionAvailable = false;
+
+  function hasExtensionApi() {
+    return !!(window.chrome && chrome.runtime && chrome.runtime.sendMessage);
+  }
+
+  function pingExtension() {
+    return new Promise(function (resolve) {
+      if (!hasExtensionApi()) { resolve(false); return; }
+      try {
+        chrome.runtime.sendMessage(PRICE_LOOKUP_EXTENSION_ID, { type: "ifm-price-lookup-ping" }, function (resp) {
+          resolve(!chrome.runtime.lastError && !!(resp && resp.alive));
+        });
+      } catch (e) { resolve(false); }
+    });
+  }
+
+  function lookupLivePrices(partNumbers) {
+    return new Promise(function (resolve) {
+      if (!hasExtensionApi() || !partNumbers.length) { resolve({}); return; }
+      try {
+        chrome.runtime.sendMessage(PRICE_LOOKUP_EXTENSION_ID, { type: "ifm-price-lookup", partNumbers: partNumbers }, function (resp) {
+          if (chrome.runtime.lastError || !resp || !resp.results) { resolve({}); return; }
+          resolve(resp.results);
+        });
+      } catch (e) { resolve({}); }
+    });
+  }
+
+  function updateLivePriceStatus() {
+    var el = document.getElementById("livePriceStatus");
+    if (extensionAvailable) {
+      el.textContent = "Live pricing: ON (ifm.com)";
+      el.className = "on";
+      el.title = "The ifm Price Lookup extension is installed - prices are read from ifm.com live each time you generate a quote.";
+    } else {
+      el.textContent = "Live pricing: OFF \u2014 install extension";
+      el.className = "off";
+      el.title = "Install the ifm Price Lookup browser extension (see /price-lookup-extension in the repo) for automatic, always-current ifm.com pricing. Falls back to a manually loaded price list until then.";
+    }
+  }
+
+  pingExtension().then(function (alive) {
+    extensionAvailable = alive;
+    updateLivePriceStatus();
   });
 
   // ---------------------------------------------------------------------
@@ -404,37 +465,67 @@
       toast("No part-number labels found. Type a part number (e.g. \"AL1602\") near or on each device, then try again.", "error", 9000);
       return;
     }
-    buildWorkbook(lines);
+
+    var partNumbers = lines.map(function (l) { return l.partNumber; });
+    var lookupPromise = extensionAvailable
+      ? (toast("Looking up live prices from ifm.com\u2026", "", 60000), lookupLivePrices(partNumbers))
+      : Promise.resolve({});
+
+    lookupPromise.then(function (liveResults) {
+      buildWorkbook(lines, liveResults || {});
+    });
   }
 
-  function buildWorkbook(lines) {
-    var bomRows = [["#", "Part Number", "Description", "Qty", "Unit List Price (USD)", "Extended Price (USD)", "ifm.com Link"]];
+  // Resolves one BOM line's description/price, preferring a live ifm.com
+  // lookup (freshest) and falling back to the manually loaded price list
+  // (e.g. for internal/negotiated pricing ifm.com doesn't publish, or when
+  // the extension isn't installed). Returns null only when the part is
+  // unrecognized by both sources.
+  function resolveLineInfo(partNumber, liveResults) {
+    var live = liveResults[partNumber];
+    if (live && live.found) {
+      return { description: live.description, price: live.price, source: live.price != null ? "live" : "live-no-price" };
+    }
+    var manual = priceMap[partNumber];
+    if (manual) {
+      return { description: manual.description, price: manual.price, source: "manual" };
+    }
+    return null;
+  }
+
+  function buildWorkbook(lines, liveResults) {
+    var bomRows = [["#", "Part Number", "Description", "Qty", "Unit List Price (USD)", "Extended Price (USD)", "Notes", "ifm.com Link"]];
     var unresolvedRows = [["Label as typed", "Qty"]];
     var total = 0;
     var n = 1;
+    var liveCount = 0, manualCount = 0, quoteOnlyCount = 0;
 
     lines.sort(function (a, b) { return a.partNumber.localeCompare(b.partNumber); });
 
     lines.forEach(function (l) {
-      var info = priceMap[l.partNumber];
+      var info = resolveLineInfo(l.partNumber, liveResults);
       var link = "https://www.ifm.com/us/en/product/" + encodeURIComponent(l.partNumber);
       if (info) {
         var unit = info.price;
         var ext = unit != null ? unit * l.qty : null;
         if (ext != null) total += ext;
-        bomRows.push([n, l.partNumber, info.description || "", l.qty, unit != null ? unit : "", ext != null ? ext : "", { f: '=HYPERLINK("' + link + '","View")' }]);
+        var note = info.source === "live-no-price" ? "Contact ifm Sales for pricing" : "";
+        if (info.source === "live") liveCount++;
+        else if (info.source === "live-no-price") quoteOnlyCount++;
+        else manualCount++;
+        bomRows.push([n, l.partNumber, info.description || "", l.qty, unit != null ? unit : "", ext != null ? ext : "", note, { f: '=HYPERLINK("' + link + '","View")' }]);
       } else {
-        bomRows.push([n, l.partNumber, "(not found in price list)", l.qty, "", "", { f: '=HYPERLINK("' + link + '","View")' }]);
+        bomRows.push([n, l.partNumber, "(not found on ifm.com or in price list)", l.qty, "", "", "", { f: '=HYPERLINK("' + link + '","View")' }]);
         unresolvedRows.push([l.display, l.qty]);
       }
       n++;
     });
     bomRows.push([]);
-    bomRows.push(["", "", "", "", "TOTAL", total, ""]);
+    bomRows.push(["", "", "", "", "TOTAL", total, "", ""]);
 
     var wb = XLSX.utils.book_new();
     var wsBom = XLSX.utils.aoa_to_sheet(bomRows);
-    wsBom["!cols"] = [{ wch: 4 }, { wch: 14 }, { wch: 42 }, { wch: 6 }, { wch: 16 }, { wch: 16 }, { wch: 10 }];
+    wsBom["!cols"] = [{ wch: 4 }, { wch: 14 }, { wch: 42 }, { wch: 6 }, { wch: 16 }, { wch: 16 }, { wch: 24 }, { wch: 10 }];
     XLSX.utils.book_append_sheet(wb, wsBom, "Quote");
 
     if (unresolvedRows.length > 1) {
@@ -444,7 +535,10 @@
 
     var stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
     XLSX.writeFile(wb, "ifm-Quote-" + stamp + ".xlsx");
-    toast("Quote generated: " + (lines.length) + " line item(s), total $" + total.toFixed(2), "success", 7000);
+    var sourceSummary = liveCount
+      ? (liveCount + " live from ifm.com" + (manualCount ? ", " + manualCount + " from price list" : "") + (quoteOnlyCount ? ", " + quoteOnlyCount + " quote-only" : ""))
+      : (manualCount ? manualCount + " from price list" : "no prices resolved");
+    toast("Quote generated: " + lines.length + " line item(s) (" + sourceSummary + "), total $" + total.toFixed(2), "success", 8000);
   }
 
   document.getElementById("btnQuote").addEventListener("click", function () {

@@ -1,0 +1,19 @@
+{
+  "manifest_version": 3,
+  "name": "ifm Price Lookup (draw.io Quote Generator)",
+  "version": "1.0",
+  "description": "Lets the ifm draw.io Quote Generator read live US list prices and descriptions from ifm.com while you build a diagram. Only talks to ifm.com and the quote-editor page; sends nothing anywhere else.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAn3hK2bnJB94mYBFuH/CrYLqs/VEY7O2vZN9qantQoWx4ZcIfdec5FtUvyNMajhC4cQkDxf8Il1uWtpkGVaZljaAtz4MOCt4i2+dLAEvk7iG2jH6iL729OA0qGhr1DsEKqIhTVQBMXwfqvWMLt23FGzuYiyip0MEcDIbIsw4NLY3g1/VTKokxmuLl5PUNMasn0yt/SqTmXRJnYsZ0NJoLxma7vcbFEUJACdKi6v5s3e/orjxHJMCEMep/zyjBJZES12ig/AtkaUwC3wMJnzrhYRP5a5f/UFcg5VoQKgluo3iu6g+AuyX7wmOjqLgZ7aMZFgefze34exMSnqG/UzugdQIDAQAB",
+  "background": {
+    "service_worker": "background.js"
+  },
+  "host_permissions": [
+    "https://www.ifm.com/*"
+  ],
+  "externally_connectable": {
+    "matches": [
+      "https://mandeepahuja.github.io/*"
+    ]
+  },
+  "minimum_chrome_version": "88"
+}
