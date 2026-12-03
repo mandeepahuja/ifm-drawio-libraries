@@ -17,12 +17,14 @@
 4. Open **draw.io Desktop** → **Extras → Configuration…** → **`JSON`** tab → **Ctrl+A**, **Ctrl+V** → **Apply**.
 5. Close and reopen draw.io Desktop → click **Allow** on the one-time prompt → **+ More Shapes** → check **ifm All Libraries** → **Apply**.
 
-### Option C — Quote Generator (all libraries auto-loaded, zero setup)
+### Option C — Architecture & Quote Generator (all libraries auto-loaded, zero setup)
 Open **[quote-editor.html](https://mandeepahuja.github.io/ifm-drawio-libraries/quote-editor.html)** — a
 standalone draw.io editor with all 12 ifm libraries pre-loaded automatically
-(no copy/paste config step at all) plus a **Generate Quote (.xlsx)** button
-that reads the part numbers and quantities off your diagram and exports a
-BOM with a direct ifm.com link for each line.
+(no copy/paste config step at all), purpose-built for drawing IO-Link/sensor
+architectures and turning them straight into a quote: a **Generate Quote
+(.xlsx)** button reads the part numbers, quantities, and customer name off
+your diagram and exports a BOM with a Discount % column and a direct ifm.com
+link for each line.
 See [Generating a Quote from a Diagram](#generating-a-quote-from-a-diagram) below.
 
 ## Updates
@@ -31,11 +33,12 @@ New sensors and devices added to existing `.xml` libraries sync automatically �
 ## Generating a Quote from a Diagram
 
 [quote-editor.html](https://mandeepahuja.github.io/ifm-drawio-libraries/quote-editor.html)
-reads the part numbers you type directly onto the diagram and produces a
-downloadable Excel BOM (`.xlsx`) with quantities and a direct ifm.com link
-for each part — no backend server of ours, nothing is uploaded anywhere.
-Pricing is not included (see [Notes](#notes) below for why) — fill it in
-afterward from the linked product pages or your own price list.
+(the **ifm Architecture & Quote Generator**) reads the part numbers and
+customer name you type directly onto the diagram and produces a downloadable
+Excel BOM (`.xlsx`) with quantities, a Discount % column, and a direct
+ifm.com link for each part — no backend server of ours, nothing is uploaded
+anywhere. Pricing is not included (see [Notes](#notes) below for why) — fill
+it in afterward from the linked product pages or your own price list.
 
 ### 1. Label your diagram
 Since the same shape (e.g. a generic IO-Link master or sensor icon) can
@@ -53,10 +56,16 @@ If no quantity is given, the tool assumes **quantity 1**. The same part
 number used multiple times anywhere in the diagram is automatically summed
 into one line item.
 
+Add a label anywhere on the canvas like **`Customer: Acme Corp`** (or
+`Customer Name: Acme Corp`) to put the customer's name on the quote and in
+the downloaded file name. If omitted, the quote still generates, with a
+placeholder reminder in the Customer field.
+
 ### 2. Generate the quote
-Click **Generate Quote (.xlsx)**. A workbook downloads with one **Quote**
-sheet: part number, quantity, and a clickable link to that part's `ifm.com`
-product page.
+Click **Generate Quote (.xlsx)**. A workbook downloads with the customer
+name at the top and one **Quote** sheet: part number, quantity, a blank
+**Discount %** column for the quote preparer to fill in, and a clickable
+link to that part's `ifm.com` product page.
 
 ### Notes
 - **No pricing is pulled automatically.** `ifm.com/us` blocks both automated
