@@ -17,5 +17,59 @@
 4. Open **draw.io Desktop** → **Extras → Configuration…** → **`JSON`** tab → **Ctrl+A**, **Ctrl+V** → **Apply**.
 5. Close and reopen draw.io Desktop → click **Allow** on the one-time prompt → **+ More Shapes** → check **ifm All Libraries** → **Apply**.
 
+### Option C — Quote Generator (all libraries auto-loaded, zero setup)
+Open **[quote-editor.html](https://mandeepahuja.github.io/ifm-drawio-libraries/quote-editor.html)** — a
+standalone draw.io editor with all 12 ifm libraries pre-loaded automatically
+(no copy/paste config step at all) plus a **Generate Quote (.xlsx)** button.
+See [Generating a Quote from a Diagram](#generating-a-quote-from-a-diagram) below.
+
 ## Updates
 New sensors and devices added to existing `.xml` libraries sync automatically — no need to repeat setup.
+
+## Generating a Quote from a Diagram
+
+[quote-editor.html](https://mandeepahuja.github.io/ifm-drawio-libraries/quote-editor.html)
+reads the part numbers you type directly onto the diagram and produces a
+downloadable Excel quote (`.xlsx`) with quantities and (optionally) list
+prices — no backend server, nothing is uploaded anywhere.
+
+### 1. Label your diagram
+Since the same shape (e.g. a generic IO-Link master or sensor icon) can
+represent many different part numbers, **you tell the tool which part number
+each device is** by typing it as a label, either directly on the shape or in
+a small text box next to it. Two ways to indicate quantity are supported:
+
+| What you type | Result |
+| --- | --- |
+| `AL1602` | 1 unit of `AL1602` |
+| `AL1602 x2` or `AL1602 (qty. 2)` | 2 units of `AL1602`, in a single label |
+| `AL1602` **and**, placed nearby, a separate label `qty. 2` or `x2` | 2 units of `AL1602` — the quantity label is matched to the closest part-number label on the canvas |
+
+If no quantity is given, the tool assumes **quantity 1**. The same part
+number used multiple times anywhere in the diagram is automatically summed
+into one line item.
+
+### 2. (Optional, recommended) Load your price list once
+Click **Load Price List (.csv/.xlsx)** and pick an internal US list-price
+file with at least `Part Number` and `List Price` columns (an optional
+`Description` column is also used). Click **Download Price Template** for a
+starter CSV. The file is parsed entirely in your browser and cached locally
+on your machine (`localStorage`) — it is never uploaded anywhere. Without a
+price list loaded, the quote still generates with quantities and a clickable
+link to each part's `ifm.com/us` page, just without pricing filled in.
+
+### 3. Generate the quote
+Click **Generate Quote (.xlsx)**. A workbook downloads with:
+- **Quote** sheet: part number, description, quantity, unit price, extended
+  price, a link to the product page, and a grand total.
+- **Not in Price List** sheet (only if applicable): every labeled part that
+  wasn't found in your loaded price list, so nothing is silently missed.
+
+### Notes
+- **Live `ifm.com` pricing is not available.** `ifm.com/us` blocks both
+  automated requests and in-browser cross-origin fetches, so pricing must
+  come from an internal price list you load once per laptop.
+- Use **Open .drawio** to load an existing diagram file (e.g. from the
+  SharePoint `Draw.io` folder), and the editor's own **Save** button to
+  download your work as a `.drawio` file.
+

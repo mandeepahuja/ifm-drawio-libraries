@@ -1,0 +1,457 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>ifm draw.io Quote Generator</title>
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+  :root {
+    --ifm-orange: #F28C28;
+    --ifm-dark: #181E28;
+  }
+  html, body { margin: 0; padding: 0; height: 100%; font-family: "Segoe UI", Arial, sans-serif; }
+  #topbar {
+    height: 52px;
+    background: var(--ifm-dark);
+    border-bottom: 3px solid var(--ifm-orange);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 0 14px;
+    box-sizing: border-box;
+  }
+  #topbar .title { color: #fff; font-weight: 600; font-size: 15px; margin-right: 12px; white-space: nowrap; }
+  #topbar button {
+    background: #2A313D;
+    color: #fff;
+    border: 1px solid #3C4454;
+    border-radius: 5px;
+    padding: 8px 14px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  #topbar button:hover { background: #343D4A; }
+  #topbar button.primary { background: var(--ifm-orange); border-color: var(--ifm-orange); color: #fff; }
+  #topbar button.primary:hover { background: #ff9c3f; }
+  #topbar button:disabled { opacity: 0.45; cursor: not-allowed; }
+  #priceStatus { color: #C9D2DF; font-size: 12px; margin-left: auto; white-space: nowrap; max-width: 320px; overflow: hidden; text-overflow: ellipsis; }
+  #frameWrap { position: absolute; top: 52px; left: 0; right: 0; bottom: 0; }
+  #editorFrame { width: 100%; height: 100%; border: 0; }
+  #toast {
+    position: fixed; top: 64px; right: 16px; max-width: 360px;
+    background: #202833; color: #fff; border-left: 4px solid var(--ifm-orange);
+    padding: 12px 14px; border-radius: 6px; font-size: 13px; box-shadow: 0 4px 14px rgba(0,0,0,.3);
+    display: none; z-index: 50; white-space: pre-line;
+  }
+  #toast.error { border-left-color: #D32F2F; }
+  #toast.success { border-left-color: #2E9E5B; }
+</style>
+</head>
+<body>
+  <div id="topbar">
+    <span class="title">ifm draw.io &mdash; Quote Generator</span>
+    <button id="btnOpen">Open .drawio</button>
+    <button id="btnPriceList">Load Price List (.csv/.xlsx)</button>
+    <button id="btnTemplate">Download Price Template</button>
+    <button id="btnQuote" class="primary">Generate Quote (.xlsx)</button>
+    <span id="priceStatus">No price list loaded</span>
+  </div>
+  <div id="frameWrap">
+    <iframe id="editorFrame"
+      src="https://embed.diagrams.net/?embed=1&proto=json&spin=1&configure=1&libraries=1&noExitBtn=1&ui=kennedy">
+    </iframe>
+  </div>
+  <input type="file" id="fileOpen" accept=".drawio,.xml" style="display:none" />
+  <input type="file" id="filePrice" accept=".csv,.xlsx,.xls" style="display:none" />
+  <div id="toast"></div>
+
+<script>
+(function () {
+  "use strict";
+
+  // ---------------------------------------------------------------------
+  // Configuration pushed into the embedded editor once it asks for it.
+  // Mirrors drawio-web-config.json: all 12 ifm libraries auto-loaded,
+  // shape titles shown under icons, and the thick black M12 cable style
+  // as the default for any new connector the user draws.
+  // ---------------------------------------------------------------------
+  var BASE_URL = "https://mandeepahuja.github.io/ifm-drawio-libraries/";
+  var LIBRARY_FILES = [
+    "ifm - IO-Link masters, hubs & switches.xml",
+    "ifm - Sensors.xml",
+    "ifm - Vibration & condition monitoring.xml",
+    "ifm - Power supplies & distribution.xml",
+    "ifm - Cables & connectors.xml",
+    "ifm - Starter kits.xml",
+    "M12 cables.xml",
+    "Wires & legend.xml",
+    "Protocols & fieldbuses.xml",
+    "Controllers, PCs, IT & meters.xml",
+    "Machines.xml",
+    "Icons.xml"
+  ];
+
+  function buildEditorConfig() {
+    var libs = LIBRARY_FILES.map(function (name) {
+      return { title: { main: name.replace(/\.xml$/i, "") }, url: BASE_URL + encodeURIComponent(name) };
+    });
+    return {
+      sidebarTitles: true,
+      defaultEdgeStyle: {
+        edgeStyle: "orthogonalEdgeStyle", rounded: "1", arcSize: "20",
+        strokeWidth: "4", strokeColor: "#2E2E2E",
+        startArrow: "oval", startFill: "1", startSize: "7",
+        endArrow: "oval", endFill: "1", endSize: "7"
+      },
+      defaultLibraries: "ifm-all;general",
+      libraries: [{ title: { main: "ifm" }, entries: [{
+        id: "ifm-all", title: { main: "ifm All Libraries" },
+        desc: { main: "All ifm sensors, IO-Link masters, cables, power & machines" },
+        libs: libs
+      }] }]
+    };
+  }
+
+  // ---------------------------------------------------------------------
+  // Toast helper
+  // ---------------------------------------------------------------------
+  var toastEl = document.getElementById("toast");
+  var toastTimer = null;
+  function toast(msg, kind, ms) {
+    toastEl.textContent = msg;
+    toastEl.className = kind || "";
+    toastEl.style.display = "block";
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { toastEl.style.display = "none"; }, ms || 5000);
+  }
+
+  // ---------------------------------------------------------------------
+  // postMessage plumbing to the embedded editor (proto=json)
+  // ---------------------------------------------------------------------
+  var frame = document.getElementById("editorFrame");
+  var editorOrigin = "https://embed.diagrams.net";
+  var ready = false;
+
+  function post(msg) {
+    frame.contentWindow.postMessage(JSON.stringify(msg), editorOrigin);
+  }
+
+  window.addEventListener("message", function (evt) {
+    if (evt.origin !== editorOrigin) return;
+    var msg;
+    try { msg = JSON.parse(evt.data); } catch (e) { return; }
+
+    if (msg.event === "configure") {
+      post({ action: "configure", config: buildEditorConfig() });
+    } else if (msg.event === "init") {
+      ready = true;
+      post({ action: "load", xml: "", autosave: 1 });
+    } else if (msg.event === "export" && msg.format === "xml") {
+      handleExportedXml(msg.xml);
+    } else if (msg.event === "save") {
+      // User clicked the editor's own "Save" button: offer a normal
+      // .drawio file download since this standalone page has no backend.
+      downloadText(msg.xml, (msg.title || "diagram") + (/\.drawio$/i.test(msg.title || "") ? "" : ".drawio"));
+      post({ action: "status", message: "Saved", modified: false });
+    }
+  });
+
+  function downloadText(text, filename) {
+    var blob = new Blob([text], { type: "application/octet-stream" });
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
+  }
+
+  // ---------------------------------------------------------------------
+  // "Open .drawio" — load a local file into the embedded editor
+  // ---------------------------------------------------------------------
+  var fileOpen = document.getElementById("fileOpen");
+  document.getElementById("btnOpen").addEventListener("click", function () { fileOpen.click(); });
+  fileOpen.addEventListener("change", function () {
+    var f = fileOpen.files[0];
+    if (!f) return;
+    var reader = new FileReader();
+    reader.onload = function () {
+      post({ action: "load", xml: reader.result, autosave: 1 });
+      toast("Opened " + f.name, "success");
+    };
+    reader.readAsText(f);
+    fileOpen.value = "";
+  });
+
+  // ---------------------------------------------------------------------
+  // Price list: CSV / XLSX -> { PARTNUMBER: {description, price} }
+  // Cached in localStorage so engineers only load it once per laptop.
+  // Never uploaded anywhere; parsed entirely in this browser tab.
+  // ---------------------------------------------------------------------
+  var PRICE_KEY = "ifm_quote_price_list_v1";
+  var priceMap = {};
+  var priceMeta = { name: null, count: 0, loadedAt: null };
+
+  function headerIndex(headers, candidates) {
+    for (var i = 0; i < headers.length; i++) {
+      var h = String(headers[i] || "").trim().toLowerCase();
+      if (candidates.indexOf(h) !== -1) return i;
+    }
+    return -1;
+  }
+
+  function buildPriceMapFromRows(rows) {
+    if (!rows.length) return {};
+    var headers = rows[0];
+    var iPart = headerIndex(headers, ["part number", "part no", "part no.", "sku", "material", "article number", "part"]);
+    var iDesc = headerIndex(headers, ["description", "desc", "name", "product description"]);
+    var iPrice = headerIndex(headers, ["list price", "price", "unit price", "list price (usd)", "usd"]);
+    var startRow = 1;
+    if (iPart === -1) { iPart = 0; iDesc = 1; iPrice = 2; startRow = 0; } // no recognizable header, assume positional
+
+    var map = {};
+    for (var r = startRow; r < rows.length; r++) {
+      var row = rows[r];
+      if (!row || !row[iPart]) continue;
+      var part = String(row[iPart]).trim().toUpperCase();
+      if (!part) continue;
+      var priceRaw = iPrice >= 0 ? row[iPrice] : null;
+      var price = null;
+      if (priceRaw !== null && priceRaw !== undefined && priceRaw !== "") {
+        var cleaned = String(priceRaw).replace(/[^0-9.\-]/g, "");
+        var n = parseFloat(cleaned);
+        if (!isNaN(n)) price = n;
+      }
+      map[part] = {
+        description: iDesc >= 0 && row[iDesc] != null ? String(row[iDesc]) : "",
+        price: price
+      };
+    }
+    return map;
+  }
+
+  function setPriceMap(map, name) {
+    priceMap = map;
+    priceMeta = { name: name, count: Object.keys(map).length, loadedAt: new Date().toISOString() };
+    try {
+      localStorage.setItem(PRICE_KEY, JSON.stringify({ map: priceMap, meta: priceMeta }));
+    } catch (e) { /* localStorage full/unavailable - still usable this session */ }
+    updatePriceStatus();
+  }
+
+  function updatePriceStatus() {
+    var el = document.getElementById("priceStatus");
+    if (priceMeta.count > 0) {
+      el.textContent = priceMeta.name + " (" + priceMeta.count + " parts)";
+      el.title = "Loaded " + priceMeta.loadedAt;
+    } else {
+      el.textContent = "No price list loaded";
+      el.title = "";
+    }
+  }
+
+  (function restoreCachedPriceList() {
+    try {
+      var raw = localStorage.getItem(PRICE_KEY);
+      if (raw) {
+        var parsed = JSON.parse(raw);
+        priceMap = parsed.map || {};
+        priceMeta = parsed.meta || { count: Object.keys(priceMap).length };
+        updatePriceStatus();
+      }
+    } catch (e) { /* ignore corrupt cache */ }
+  })();
+
+  var filePrice = document.getElementById("filePrice");
+  document.getElementById("btnPriceList").addEventListener("click", function () { filePrice.click(); });
+  filePrice.addEventListener("change", function () {
+    var f = filePrice.files[0];
+    if (!f) return;
+    var reader = new FileReader();
+    reader.onload = function (e) {
+      try {
+        var wb;
+        if (/\.csv$/i.test(f.name)) {
+          wb = XLSX.read(e.target.result, { type: "binary" });
+        } else {
+          wb = XLSX.read(e.target.result, { type: "array" });
+        }
+        var sheet = wb.Sheets[wb.SheetNames[0]];
+        var rows = XLSX.utils.sheet_to_json(sheet, { header: 1, raw: true, defval: "" });
+        var map = buildPriceMapFromRows(rows);
+        setPriceMap(map, f.name);
+        toast("Loaded price list: " + f.name + " (" + Object.keys(map).length + " parts)", "success");
+      } catch (err) {
+        toast("Could not read price list: " + err.message, "error", 8000);
+      }
+    };
+    if (/\.csv$/i.test(f.name)) reader.readAsBinaryString(f);
+    else reader.readAsArrayBuffer(f);
+    filePrice.value = "";
+  });
+
+  document.getElementById("btnTemplate").addEventListener("click", function () {
+    var rows = [
+      ["Part Number", "Description", "List Price"],
+      ["AL1602", "IO-Link Master AL A/B 8P IP67", 850.0],
+      ["VVB306", "Vibration sensor (IO-Link)", 392.70],
+      ["O6D100", "Laser distance sensor", 410.0],
+      ["EVCA04", "Y connection cable", 38.50]
+    ];
+    var csv = rows.map(function (r) { return r.join(","); }).join("\r\n");
+    downloadText(csv, "ifm-price-list-template.csv");
+  });
+
+  // ---------------------------------------------------------------------
+  // Parse exported diagram XML -> aggregated BOM lines
+  // ---------------------------------------------------------------------
+  // Convention (documented to the user):
+  //   - A bare label like "AL1602" on or near a shape -> qty 1.
+  //   - A combined label "AL1602 x2" / "AL1602 (qty. 2)" -> qty 2 on that line.
+  //   - A standalone label "qty. 2" / "x2" near a part-number label is bound
+  //     to the nearest part-number label (within MAX_BIND_DIST px).
+  var QTY_ONLY_RE = /^\s*(?:qty\.?|quantity)\s*[:#]?\s*(\d+)\s*$/i;
+  var QTY_ONLY_X_RE = /^\s*(?:[x\u00d7]\s*(\d+)|(\d+)\s*[x\u00d7])\s*$/i;
+  var PART_WITH_QTY_RE = /^(.*?)\s*[\(\[]?\s*(?:qty\.?|quantity|[x\u00d7])\s*[:#]?\s*(\d+)\s*[\)\]]?\s*$/i;
+  var MAX_BIND_DIST = 160; // px, canvas units
+
+  function stripHtml(s) {
+    return String(s).replace(/<[^>]*>/g, " ").replace(/&nbsp;/gi, " ").replace(/\s+/g, " ").trim();
+  }
+
+  function parseDiagramXml(xmlText) {
+    var doc = new DOMParser().parseFromString(xmlText, "text/xml");
+    var cells = doc.getElementsByTagName("mxCell");
+    var partLabels = [];  // {text, qty, x, y}
+    var qtyLabels = [];   // {qty, x, y, used}
+
+    for (var i = 0; i < cells.length; i++) {
+      var cell = cells[i];
+      var raw = cell.getAttribute("value");
+      if (!raw) continue;
+      var text = stripHtml(raw);
+      if (!text) continue;
+
+      // Geometry: prefer the cell's own mxGeometry; for edge labels fall back to 0,0.
+      var x = 0, y = 0;
+      var geo = cell.getElementsByTagName("mxGeometry")[0];
+      if (geo) {
+        var w = parseFloat(geo.getAttribute("width")) || 0;
+        var h = parseFloat(geo.getAttribute("height")) || 0;
+        x = (parseFloat(geo.getAttribute("x")) || 0) + w / 2;
+        y = (parseFloat(geo.getAttribute("y")) || 0) + h / 2;
+      }
+
+      var mQtyOnly = text.match(QTY_ONLY_RE) || text.match(QTY_ONLY_X_RE);
+      if (mQtyOnly) {
+        var q = parseInt(mQtyOnly[1] || mQtyOnly[2], 10);
+        if (q > 0) { qtyLabels.push({ qty: q, x: x, y: y, used: false }); continue; }
+      }
+
+      var mCombined = text.match(PART_WITH_QTY_RE);
+      var partText, qty, inlineQty;
+      if (mCombined && mCombined[1]) {
+        partText = mCombined[1].trim();
+        qty = parseInt(mCombined[2], 10) || 1;
+        inlineQty = true;
+      } else {
+        partText = text;
+        qty = 1;
+        inlineQty = false;
+      }
+      if (!partText) continue;
+      partLabels.push({ text: partText, qty: qty, x: x, y: y, inlineQty: inlineQty });
+    }
+
+    // Bind standalone qty labels (e.g. "qty. 2") to the nearest part-number
+    // label that does NOT already have its own inline quantity, so a
+    // combined label like "AL1602 x2" is never overridden by a stray
+    // nearby "qty. 3" annotation meant for a different device.
+    qtyLabels.forEach(function (ql) {
+      var best = null, bestDist = Infinity;
+      partLabels.forEach(function (p) {
+        if (p.inlineQty) return;
+        var d = Math.hypot(p.x - ql.x, p.y - ql.y);
+        if (d < bestDist && d <= MAX_BIND_DIST) { best = p; bestDist = d; }
+      });
+      if (best) { best.qty = ql.qty; ql.used = true; }
+    });
+
+    // Aggregate by uppercased part text.
+    var agg = {};
+    var order = [];
+    partLabels.forEach(function (p) {
+      var key = p.text.toUpperCase();
+      if (!agg[key]) { agg[key] = { display: p.text, qty: 0 }; order.push(key); }
+      agg[key].qty += p.qty;
+    });
+
+    return order.map(function (key) { return { partNumber: key, display: agg[key].display, qty: agg[key].qty }; });
+  }
+
+  function handleExportedXml(xml) {
+    var lines;
+    try {
+      lines = parseDiagramXml(xml);
+    } catch (e) {
+      toast("Failed to read diagram: " + e.message, "error", 8000);
+      return;
+    }
+    if (!lines.length) {
+      toast("No part-number labels found. Type a part number (e.g. \"AL1602\") near or on each device, then try again.", "error", 9000);
+      return;
+    }
+    buildWorkbook(lines);
+  }
+
+  function buildWorkbook(lines) {
+    var bomRows = [["#", "Part Number", "Description", "Qty", "Unit List Price (USD)", "Extended Price (USD)", "ifm.com Link"]];
+    var unresolvedRows = [["Label as typed", "Qty"]];
+    var total = 0;
+    var n = 1;
+
+    lines.sort(function (a, b) { return a.partNumber.localeCompare(b.partNumber); });
+
+    lines.forEach(function (l) {
+      var info = priceMap[l.partNumber];
+      var link = "https://www.ifm.com/us/en/product/" + encodeURIComponent(l.partNumber);
+      if (info) {
+        var unit = info.price;
+        var ext = unit != null ? unit * l.qty : null;
+        if (ext != null) total += ext;
+        bomRows.push([n, l.partNumber, info.description || "", l.qty, unit != null ? unit : "", ext != null ? ext : "", { f: '=HYPERLINK("' + link + '","View")' }]);
+      } else {
+        bomRows.push([n, l.partNumber, "(not found in price list)", l.qty, "", "", { f: '=HYPERLINK("' + link + '","View")' }]);
+        unresolvedRows.push([l.display, l.qty]);
+      }
+      n++;
+    });
+    bomRows.push([]);
+    bomRows.push(["", "", "", "", "TOTAL", total, ""]);
+
+    var wb = XLSX.utils.book_new();
+    var wsBom = XLSX.utils.aoa_to_sheet(bomRows);
+    wsBom["!cols"] = [{ wch: 4 }, { wch: 14 }, { wch: 42 }, { wch: 6 }, { wch: 16 }, { wch: 16 }, { wch: 10 }];
+    XLSX.utils.book_append_sheet(wb, wsBom, "Quote");
+
+    if (unresolvedRows.length > 1) {
+      var wsMissing = XLSX.utils.aoa_to_sheet(unresolvedRows);
+      XLSX.utils.book_append_sheet(wb, wsMissing, "Not in Price List");
+    }
+
+    var stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
+    XLSX.writeFile(wb, "ifm-Quote-" + stamp + ".xlsx");
+    toast("Quote generated: " + (lines.length) + " line item(s), total $" + total.toFixed(2), "success", 7000);
+  }
+
+  document.getElementById("btnQuote").addEventListener("click", function () {
+    if (!ready) { toast("Editor still loading, try again in a moment.", "error"); return; }
+    post({ action: "export", format: "xml" });
+  });
+})();
+</script>
+</body>
+</html>
