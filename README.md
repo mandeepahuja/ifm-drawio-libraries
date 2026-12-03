@@ -24,7 +24,8 @@ standalone draw.io editor with all 12 ifm libraries pre-loaded automatically
 architectures and turning them straight into a quote: a **Generate Quote
 (.xlsx)** button reads the part numbers, quantities, and customer name off
 your diagram and exports a BOM with a Discount % column and a direct ifm.com
-link for each line.
+link for each line, and a **Bring Cables to Front** button fixes any M12
+cable that ended up visually hidden behind a device.
 See [Generating a Quote from a Diagram](#generating-a-quote-from-a-diagram) below.
 
 ## Updates
@@ -66,6 +67,15 @@ Click **Generate Quote (.xlsx)**. A workbook downloads with the customer
 name at the top and one **Quote** sheet: part number, quantity, a blank
 **Discount %** column for the quote preparer to fill in, and a clickable
 link to that part's `ifm.com` product page.
+
+### Keeping cables on top
+When a device is dropped onto the canvas on top of an existing M12 cable, or
+moved there later, draw.io's default behaviour can leave the cable hidden
+behind it. Click **Bring Cables to Front** at any time to select every cable
+on the canvas and move them above all devices. This is a one-click action,
+not automatic/continuous — draw.io doesn't support loading a custom plugin
+in either Desktop or the hosted web editor, which is what true "always on
+top while you edit" behaviour would require.
 
 ### Notes
 - **No pricing is pulled automatically.** `ifm.com/us` blocks both automated
