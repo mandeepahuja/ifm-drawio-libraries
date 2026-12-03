@@ -21,9 +21,8 @@
 Open **[quote-editor.html](https://mandeepahuja.github.io/ifm-drawio-libraries/quote-editor.html)** — a
 standalone draw.io editor with all 12 ifm libraries pre-loaded automatically
 (no copy/paste config step at all) plus a **Generate Quote (.xlsx)** button
-that can pull **live ifm.com list prices** while you build the diagram (see
-[price-lookup-extension](price-lookup-extension/README.md) — a one-time,
-60-second browser extension install).
+that reads the part numbers and quantities off your diagram and exports a
+BOM with a direct ifm.com link for each line.
 See [Generating a Quote from a Diagram](#generating-a-quote-from-a-diagram) below.
 
 ## Updates
@@ -33,8 +32,10 @@ New sensors and devices added to existing `.xml` libraries sync automatically �
 
 [quote-editor.html](https://mandeepahuja.github.io/ifm-drawio-libraries/quote-editor.html)
 reads the part numbers you type directly onto the diagram and produces a
-downloadable Excel quote (`.xlsx`) with quantities and **live ifm.com list
-prices** — no backend server of ours, nothing is uploaded anywhere.
+downloadable Excel BOM (`.xlsx`) with quantities and a direct ifm.com link
+for each part — no backend server of ours, nothing is uploaded anywhere.
+Pricing is not included (see [Notes](#notes) below for why) — fill it in
+afterward from the linked product pages or your own price list.
 
 ### 1. Label your diagram
 Since the same shape (e.g. a generic IO-Link master or sensor icon) can
@@ -52,35 +53,20 @@ If no quantity is given, the tool assumes **quantity 1**. The same part
 number used multiple times anywhere in the diagram is automatically summed
 into one line item.
 
-### 2. (One time, recommended) Install the live pricing extension
-Install the **[ifm Price Lookup](price-lookup-extension/README.md)** browser
-extension (Chrome/Edge, "Load unpacked", ~60 seconds, no account needed).
-Once installed, the status bar in the quote editor shows **"Live pricing: ON"**
-and every quote pulls that part's current US list price and description
-straight from `ifm.com` at the moment you click **Generate Quote** — nothing
-to download, upload, or keep up to date.
-
-If you skip this step (or a part has no public ifm.com price — some
-quote-only items don't), you can still **Load Price List (.csv/.xlsx)** with
-an internal list (at least `Part Number` and `List Price` columns; click
-**Download Price Template** for a starter file) as a manual fallback. The
-file is parsed entirely in your browser and cached locally (`localStorage`);
-it is never uploaded anywhere.
-
-### 3. Generate the quote
-Click **Generate Quote (.xlsx)**. A workbook downloads with:
-- **Quote** sheet: part number, description, quantity, unit price, extended
-  price, a note (e.g. "Contact ifm Sales for pricing" for quote-only items),
-  a link to the product page, and a grand total.
-- **Not in Price List** sheet (only if applicable): every labeled part that
-  wasn't found live on ifm.com *or* in your loaded price list, so nothing is
-  silently missed.
+### 2. Generate the quote
+Click **Generate Quote (.xlsx)**. A workbook downloads with one **Quote**
+sheet: part number, quantity, and a clickable link to that part's `ifm.com`
+product page.
 
 ### Notes
-- **Live pricing requires the browser extension** (see step 2) — `ifm.com/us`
-  blocks both automated requests and in-browser cross-origin fetches from a
-  plain webpage, so a privileged extension context is what makes live lookup
-  possible. Without it, pricing falls back to a manually loaded price list.
+- **No pricing is pulled automatically.** `ifm.com/us` blocks both automated
+  requests and in-browser cross-origin fetches from a plain webpage, so a
+  webpage alone cannot read live prices. A browser extension can bypass
+  that, but on IT-managed laptops enterprise policy
+  (`ExtensionInstallBlocklist`) blocks installing it anyway — so, for now,
+  price is intentionally left out of the generated workbook; use the
+  ifm.com link on each line to look it up, or fill it in from your own
+  price list.
 - Use **Open .drawio** to load an existing diagram file (e.g. from the
   SharePoint `Draw.io` folder), and the editor's own **Save** button to
   download your work as a `.drawio` file.

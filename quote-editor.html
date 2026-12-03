@@ -36,10 +36,6 @@
   #topbar button.primary { background: var(--ifm-orange); border-color: var(--ifm-orange); color: #fff; }
   #topbar button.primary:hover { background: #ff9c3f; }
   #topbar button:disabled { opacity: 0.45; cursor: not-allowed; }
-  #livePriceStatus { color: #C9D2DF; font-size: 12px; margin-left: auto; white-space: nowrap; }
-  #livePriceStatus.on { color: #8FD6A8; }
-  #livePriceStatus.off { color: #E3A96B; }
-  #priceStatus { color: #C9D2DF; font-size: 12px; margin-left: 14px; white-space: nowrap; max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
   #frameWrap { position: absolute; top: 52px; left: 0; right: 0; bottom: 0; }
   #editorFrame { width: 100%; height: 100%; border: 0; }
   #toast {
@@ -56,11 +52,7 @@
   <div id="topbar">
     <span class="title">ifm draw.io &mdash; Quote Generator</span>
     <button id="btnOpen">Open .drawio</button>
-    <button id="btnPriceList">Load Price List (.csv/.xlsx)</button>
-    <button id="btnTemplate">Download Price Template</button>
     <button id="btnQuote" class="primary">Generate Quote (.xlsx)</button>
-    <span id="livePriceStatus">Live pricing: checking&hellip;</span>
-    <span id="priceStatus">No price list loaded</span>
   </div>
   <div id="frameWrap">
     <iframe id="editorFrame"
@@ -68,7 +60,6 @@
     </iframe>
   </div>
   <input type="file" id="fileOpen" accept=".drawio,.xml" style="display:none" />
-  <input type="file" id="filePrice" accept=".csv,.xlsx,.xls" style="display:none" />
   <div id="toast"></div>
 
 <script>
@@ -191,182 +182,6 @@
   });
 
   // ---------------------------------------------------------------------
-  // Live pricing via the "ifm Price Lookup" browser extension
-  // (see /price-lookup-extension). The extension holds host_permissions
-  // for ifm.com, so it can fetch product pages and read the result even
-  // though this page itself cannot (ifm.com sends no CORS headers, and
-  // blocks plain script/curl requests outright). No server of ours is
-  // involved: pricing is read fresh from ifm.com every time a quote is
-  // generated, so there is nothing to keep in sync.
-  // ---------------------------------------------------------------------
-  var PRICE_LOOKUP_EXTENSION_ID = "iefimlliiidnmkijhecmekgdkcgbaaee";
-  var extensionAvailable = false;
-
-  function hasExtensionApi() {
-    return !!(window.chrome && chrome.runtime && chrome.runtime.sendMessage);
-  }
-
-  function pingExtension() {
-    return new Promise(function (resolve) {
-      if (!hasExtensionApi()) { resolve(false); return; }
-      try {
-        chrome.runtime.sendMessage(PRICE_LOOKUP_EXTENSION_ID, { type: "ifm-price-lookup-ping" }, function (resp) {
-          resolve(!chrome.runtime.lastError && !!(resp && resp.alive));
-        });
-      } catch (e) { resolve(false); }
-    });
-  }
-
-  function lookupLivePrices(partNumbers) {
-    return new Promise(function (resolve) {
-      if (!hasExtensionApi() || !partNumbers.length) { resolve({}); return; }
-      try {
-        chrome.runtime.sendMessage(PRICE_LOOKUP_EXTENSION_ID, { type: "ifm-price-lookup", partNumbers: partNumbers }, function (resp) {
-          if (chrome.runtime.lastError || !resp || !resp.results) { resolve({}); return; }
-          resolve(resp.results);
-        });
-      } catch (e) { resolve({}); }
-    });
-  }
-
-  function updateLivePriceStatus() {
-    var el = document.getElementById("livePriceStatus");
-    if (extensionAvailable) {
-      el.textContent = "Live pricing: ON (ifm.com)";
-      el.className = "on";
-      el.title = "The ifm Price Lookup extension is installed - prices are read from ifm.com live each time you generate a quote.";
-    } else {
-      el.textContent = "Live pricing: OFF \u2014 install extension";
-      el.className = "off";
-      el.title = "Install the ifm Price Lookup browser extension (see /price-lookup-extension in the repo) for automatic, always-current ifm.com pricing. Falls back to a manually loaded price list until then.";
-    }
-  }
-
-  pingExtension().then(function (alive) {
-    extensionAvailable = alive;
-    updateLivePriceStatus();
-  });
-
-  // ---------------------------------------------------------------------
-  // Price list: CSV / XLSX -> { PARTNUMBER: {description, price} }
-  // Cached in localStorage so engineers only load it once per laptop.
-  // Never uploaded anywhere; parsed entirely in this browser tab.
-  // ---------------------------------------------------------------------
-  var PRICE_KEY = "ifm_quote_price_list_v1";
-  var priceMap = {};
-  var priceMeta = { name: null, count: 0, loadedAt: null };
-
-  function headerIndex(headers, candidates) {
-    for (var i = 0; i < headers.length; i++) {
-      var h = String(headers[i] || "").trim().toLowerCase();
-      if (candidates.indexOf(h) !== -1) return i;
-    }
-    return -1;
-  }
-
-  function buildPriceMapFromRows(rows) {
-    if (!rows.length) return {};
-    var headers = rows[0];
-    var iPart = headerIndex(headers, ["part number", "part no", "part no.", "sku", "material", "article number", "part"]);
-    var iDesc = headerIndex(headers, ["description", "desc", "name", "product description"]);
-    var iPrice = headerIndex(headers, ["list price", "price", "unit price", "list price (usd)", "usd"]);
-    var startRow = 1;
-    if (iPart === -1) { iPart = 0; iDesc = 1; iPrice = 2; startRow = 0; } // no recognizable header, assume positional
-
-    var map = {};
-    for (var r = startRow; r < rows.length; r++) {
-      var row = rows[r];
-      if (!row || !row[iPart]) continue;
-      var part = String(row[iPart]).trim().toUpperCase();
-      if (!part) continue;
-      var priceRaw = iPrice >= 0 ? row[iPrice] : null;
-      var price = null;
-      if (priceRaw !== null && priceRaw !== undefined && priceRaw !== "") {
-        var cleaned = String(priceRaw).replace(/[^0-9.\-]/g, "");
-        var n = parseFloat(cleaned);
-        if (!isNaN(n)) price = n;
-      }
-      map[part] = {
-        description: iDesc >= 0 && row[iDesc] != null ? String(row[iDesc]) : "",
-        price: price
-      };
-    }
-    return map;
-  }
-
-  function setPriceMap(map, name) {
-    priceMap = map;
-    priceMeta = { name: name, count: Object.keys(map).length, loadedAt: new Date().toISOString() };
-    try {
-      localStorage.setItem(PRICE_KEY, JSON.stringify({ map: priceMap, meta: priceMeta }));
-    } catch (e) { /* localStorage full/unavailable - still usable this session */ }
-    updatePriceStatus();
-  }
-
-  function updatePriceStatus() {
-    var el = document.getElementById("priceStatus");
-    if (priceMeta.count > 0) {
-      el.textContent = priceMeta.name + " (" + priceMeta.count + " parts)";
-      el.title = "Loaded " + priceMeta.loadedAt;
-    } else {
-      el.textContent = "No price list loaded";
-      el.title = "";
-    }
-  }
-
-  (function restoreCachedPriceList() {
-    try {
-      var raw = localStorage.getItem(PRICE_KEY);
-      if (raw) {
-        var parsed = JSON.parse(raw);
-        priceMap = parsed.map || {};
-        priceMeta = parsed.meta || { count: Object.keys(priceMap).length };
-        updatePriceStatus();
-      }
-    } catch (e) { /* ignore corrupt cache */ }
-  })();
-
-  var filePrice = document.getElementById("filePrice");
-  document.getElementById("btnPriceList").addEventListener("click", function () { filePrice.click(); });
-  filePrice.addEventListener("change", function () {
-    var f = filePrice.files[0];
-    if (!f) return;
-    var reader = new FileReader();
-    reader.onload = function (e) {
-      try {
-        var wb;
-        if (/\.csv$/i.test(f.name)) {
-          wb = XLSX.read(e.target.result, { type: "binary" });
-        } else {
-          wb = XLSX.read(e.target.result, { type: "array" });
-        }
-        var sheet = wb.Sheets[wb.SheetNames[0]];
-        var rows = XLSX.utils.sheet_to_json(sheet, { header: 1, raw: true, defval: "" });
-        var map = buildPriceMapFromRows(rows);
-        setPriceMap(map, f.name);
-        toast("Loaded price list: " + f.name + " (" + Object.keys(map).length + " parts)", "success");
-      } catch (err) {
-        toast("Could not read price list: " + err.message, "error", 8000);
-      }
-    };
-    if (/\.csv$/i.test(f.name)) reader.readAsBinaryString(f);
-    else reader.readAsArrayBuffer(f);
-    filePrice.value = "";
-  });
-
-  document.getElementById("btnTemplate").addEventListener("click", function () {
-    var rows = [
-      ["Part Number", "Description", "List Price"],
-      ["AL1602", "IO-Link Master AL A/B 8P IP67", 850.0],
-      ["VVB306", "Vibration sensor (IO-Link)", 392.70],
-      ["O6D100", "Laser distance sensor", 410.0],
-      ["EVCA04", "Y connection cable", 38.50]
-    ];
-    var csv = rows.map(function (r) { return r.join(","); }).join("\r\n");
-    downloadText(csv, "ifm-price-list-template.csv");
-  });
-
-  // ---------------------------------------------------------------------
   // Parse exported diagram XML -> aggregated BOM lines
   // ---------------------------------------------------------------------
   // Convention (documented to the user):
@@ -465,80 +280,34 @@
       toast("No part-number labels found. Type a part number (e.g. \"AL1602\") near or on each device, then try again.", "error", 9000);
       return;
     }
-
-    var partNumbers = lines.map(function (l) { return l.partNumber; });
-    var lookupPromise = extensionAvailable
-      ? (toast("Looking up live prices from ifm.com\u2026", "", 60000), lookupLivePrices(partNumbers))
-      : Promise.resolve({});
-
-    lookupPromise.then(function (liveResults) {
-      buildWorkbook(lines, liveResults || {});
-    });
+    buildWorkbook(lines);
   }
 
-  // Resolves one BOM line's description/price, preferring a live ifm.com
-  // lookup (freshest) and falling back to the manually loaded price list
-  // (e.g. for internal/negotiated pricing ifm.com doesn't publish, or when
-  // the extension isn't installed). Returns null only when the part is
-  // unrecognized by both sources.
-  function resolveLineInfo(partNumber, liveResults) {
-    var live = liveResults[partNumber];
-    if (live && live.found) {
-      return { description: live.description, price: live.price, source: live.price != null ? "live" : "live-no-price" };
-    }
-    var manual = priceMap[partNumber];
-    if (manual) {
-      return { description: manual.description, price: manual.price, source: "manual" };
-    }
-    return null;
-  }
-
-  function buildWorkbook(lines, liveResults) {
-    var bomRows = [["#", "Part Number", "Description", "Qty", "Unit List Price (USD)", "Extended Price (USD)", "Notes", "ifm.com Link"]];
-    var unresolvedRows = [["Label as typed", "Qty"]];
-    var total = 0;
+  // No pricing is looked up here: ifm.com blocks both server-side scraping
+  // and in-browser cross-origin fetches, and a browser extension that could
+  // read it directly is blocked by enterprise install policy on managed
+  // laptops. The workbook just lists part number, quantity, and a direct
+  // ifm.com link for each line, so price can be filled in afterward.
+  function buildWorkbook(lines) {
+    var bomRows = [["#", "Part Number", "Qty", "ifm.com Link"]];
     var n = 1;
-    var liveCount = 0, manualCount = 0, quoteOnlyCount = 0;
 
     lines.sort(function (a, b) { return a.partNumber.localeCompare(b.partNumber); });
 
     lines.forEach(function (l) {
-      var info = resolveLineInfo(l.partNumber, liveResults);
       var link = "https://www.ifm.com/us/en/product/" + encodeURIComponent(l.partNumber);
-      if (info) {
-        var unit = info.price;
-        var ext = unit != null ? unit * l.qty : null;
-        if (ext != null) total += ext;
-        var note = info.source === "live-no-price" ? "Contact ifm Sales for pricing" : "";
-        if (info.source === "live") liveCount++;
-        else if (info.source === "live-no-price") quoteOnlyCount++;
-        else manualCount++;
-        bomRows.push([n, l.partNumber, info.description || "", l.qty, unit != null ? unit : "", ext != null ? ext : "", note, { f: '=HYPERLINK("' + link + '","View")' }]);
-      } else {
-        bomRows.push([n, l.partNumber, "(not found on ifm.com or in price list)", l.qty, "", "", "", { f: '=HYPERLINK("' + link + '","View")' }]);
-        unresolvedRows.push([l.display, l.qty]);
-      }
+      bomRows.push([n, l.partNumber, l.qty, { f: '=HYPERLINK("' + link + '","View")' }]);
       n++;
     });
-    bomRows.push([]);
-    bomRows.push(["", "", "", "", "TOTAL", total, "", ""]);
 
     var wb = XLSX.utils.book_new();
     var wsBom = XLSX.utils.aoa_to_sheet(bomRows);
-    wsBom["!cols"] = [{ wch: 4 }, { wch: 14 }, { wch: 42 }, { wch: 6 }, { wch: 16 }, { wch: 16 }, { wch: 24 }, { wch: 10 }];
+    wsBom["!cols"] = [{ wch: 4 }, { wch: 14 }, { wch: 6 }, { wch: 10 }];
     XLSX.utils.book_append_sheet(wb, wsBom, "Quote");
-
-    if (unresolvedRows.length > 1) {
-      var wsMissing = XLSX.utils.aoa_to_sheet(unresolvedRows);
-      XLSX.utils.book_append_sheet(wb, wsMissing, "Not in Price List");
-    }
 
     var stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
     XLSX.writeFile(wb, "ifm-Quote-" + stamp + ".xlsx");
-    var sourceSummary = liveCount
-      ? (liveCount + " live from ifm.com" + (manualCount ? ", " + manualCount + " from price list" : "") + (quoteOnlyCount ? ", " + quoteOnlyCount + " quote-only" : ""))
-      : (manualCount ? manualCount + " from price list" : "no prices resolved");
-    toast("Quote generated: " + lines.length + " line item(s) (" + sourceSummary + "), total $" + total.toFixed(2), "success", 8000);
+    toast("Quote generated: " + lines.length + " line item(s).", "success", 6000);
   }
 
   document.getElementById("btnQuote").addEventListener("click", function () {
