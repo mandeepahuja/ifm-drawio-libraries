@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8" />
-<title>ifm draw.io Quote Generator</title>
+<title>ifm Architecture &amp; Quote Generator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <style>
@@ -50,7 +50,7 @@
 </head>
 <body>
   <div id="topbar">
-    <span class="title">ifm draw.io &mdash; Quote Generator</span>
+    <span class="title">ifm Architecture &amp; Quote Generator</span>
     <button id="btnOpen">Open .drawio</button>
     <button id="btnQuote" class="primary">Generate Quote (.xlsx)</button>
   </div>
@@ -189,9 +189,14 @@
   //   - A combined label "AL1602 x2" / "AL1602 (qty. 2)" -> qty 2 on that line.
   //   - A standalone label "qty. 2" / "x2" near a part-number label is bound
   //     to the nearest part-number label (within MAX_BIND_DIST px).
+  //   - A label "Customer: Acme Corp" (or "Customer Name: ...") anywhere on
+  //     the canvas sets the customer name shown on the quote; it is excluded
+  //     from part-number parsing. The first one found wins if there's more
+  //     than one.
   var QTY_ONLY_RE = /^\s*(?:qty\.?|quantity)\s*[:#]?\s*(\d+)\s*$/i;
   var QTY_ONLY_X_RE = /^\s*(?:[x\u00d7]\s*(\d+)|(\d+)\s*[x\u00d7])\s*$/i;
   var PART_WITH_QTY_RE = /^(.*?)\s*[\(\[]?\s*(?:qty\.?|quantity|[x\u00d7])\s*[:#]?\s*(\d+)\s*[\)\]]?\s*$/i;
+  var CUSTOMER_RE = /^\s*customer(?:\s*name)?\s*[:#-]\s*(.+)$/i;
   var MAX_BIND_DIST = 160; // px, canvas units
 
   function stripHtml(s) {
@@ -203,6 +208,7 @@
     var cells = doc.getElementsByTagName("mxCell");
     var partLabels = [];  // {text, qty, x, y}
     var qtyLabels = [];   // {qty, x, y, used}
+    var customerName = "";
 
     for (var i = 0; i < cells.length; i++) {
       var cell = cells[i];
@@ -219,6 +225,12 @@
         var h = parseFloat(geo.getAttribute("height")) || 0;
         x = (parseFloat(geo.getAttribute("x")) || 0) + w / 2;
         y = (parseFloat(geo.getAttribute("y")) || 0) + h / 2;
+      }
+
+      var mCustomer = text.match(CUSTOMER_RE);
+      if (mCustomer) {
+        if (!customerName) customerName = mCustomer[1].trim();
+        continue;
       }
 
       var mQtyOnly = text.match(QTY_ONLY_RE) || text.match(QTY_ONLY_X_RE);
@@ -265,49 +277,59 @@
       agg[key].qty += p.qty;
     });
 
-    return order.map(function (key) { return { partNumber: key, display: agg[key].display, qty: agg[key].qty }; });
+    return {
+      customerName: customerName,
+      lines: order.map(function (key) { return { partNumber: key, display: agg[key].display, qty: agg[key].qty }; })
+    };
   }
 
   function handleExportedXml(xml) {
-    var lines;
+    var parsed;
     try {
-      lines = parseDiagramXml(xml);
+      parsed = parseDiagramXml(xml);
     } catch (e) {
       toast("Failed to read diagram: " + e.message, "error", 8000);
       return;
     }
-    if (!lines.length) {
+    if (!parsed.lines.length) {
       toast("No part-number labels found. Type a part number (e.g. \"AL1602\") near or on each device, then try again.", "error", 9000);
       return;
     }
-    buildWorkbook(lines);
+    buildWorkbook(parsed.lines, parsed.customerName);
   }
+
 
   // No pricing is looked up here: ifm.com blocks both server-side scraping
   // and in-browser cross-origin fetches, and a browser extension that could
   // read it directly is blocked by enterprise install policy on managed
-  // laptops. The workbook just lists part number, quantity, and a direct
-  // ifm.com link for each line, so price can be filled in afterward.
-  function buildWorkbook(lines) {
-    var bomRows = [["#", "Part Number", "Qty", "ifm.com Link"]];
+  // laptops. The workbook lists part number, quantity, a Discount % column
+  // for the quote preparer to fill in, and a direct ifm.com link for each
+  // line; list price is filled in afterward.
+  function buildWorkbook(lines, customerName) {
+    var headerRows = [
+      ["Customer:", customerName || "(add a \"Customer: <name>\" label to the diagram)"],
+      []
+    ];
+    var bomRows = [["#", "Part Number", "Qty", "Discount %", "ifm.com Link"]];
     var n = 1;
 
     lines.sort(function (a, b) { return a.partNumber.localeCompare(b.partNumber); });
 
     lines.forEach(function (l) {
       var link = "https://www.ifm.com/us/en/product/" + encodeURIComponent(l.partNumber);
-      bomRows.push([n, l.partNumber, l.qty, { f: '=HYPERLINK("' + link + '","View")' }]);
+      bomRows.push([n, l.partNumber, l.qty, "", { f: '=HYPERLINK("' + link + '","View")' }]);
       n++;
     });
 
     var wb = XLSX.utils.book_new();
-    var wsBom = XLSX.utils.aoa_to_sheet(bomRows);
-    wsBom["!cols"] = [{ wch: 4 }, { wch: 14 }, { wch: 6 }, { wch: 10 }];
+    var wsBom = XLSX.utils.aoa_to_sheet(headerRows.concat(bomRows));
+    wsBom["!cols"] = [{ wch: 4 }, { wch: 14 }, { wch: 6 }, { wch: 12 }, { wch: 10 }];
     XLSX.utils.book_append_sheet(wb, wsBom, "Quote");
 
     var stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
-    XLSX.writeFile(wb, "ifm-Quote-" + stamp + ".xlsx");
-    toast("Quote generated: " + lines.length + " line item(s).", "success", 6000);
+    var customerSlug = customerName ? "-" + customerName.replace(/[\\/:*?"<>|]+/g, "").trim().replace(/\s+/g, "-") : "";
+    XLSX.writeFile(wb, "ifm-Quote" + customerSlug + "-" + stamp + ".xlsx");
+    toast("Quote generated: " + lines.length + " line item(s)" + (customerName ? " for " + customerName : "") + ".", "success", 6000);
   }
 
   document.getElementById("btnQuote").addEventListener("click", function () {
