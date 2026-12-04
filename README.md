@@ -62,6 +62,13 @@ Add a label anywhere on the canvas like **`Customer: Acme Corp`** (or
 the downloaded file name. If omitted, the quote still generates, with a
 placeholder reminder in the Customer field.
 
+Add a label like **`Discount: 10%`** near a specific part to pre-fill that
+part's Discount % column — the nearest part-number label wins, same
+proximity rule as quantity. If the diagram has exactly **one** `Discount:`
+label in total, it's treated as applying to the whole quote and is used for
+every line instead. With no discount label, the column is left blank to
+fill in manually.
+
 ### 2. Generate the quote
 Click **Generate Quote (.xlsx)**. A workbook downloads with the customer
 name at the top and one **Quote** sheet: part number, quantity, a blank
