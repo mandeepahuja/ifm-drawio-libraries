@@ -206,14 +206,16 @@
   //   - A combined label "AL1602 x2" / "AL1602 (qty. 2)" -> qty 2 on that line.
   //   - A standalone label "qty. 2" / "x2" near a part-number label is bound
   //     to the nearest part-number label (within MAX_BIND_DIST px).
-  //   - A label "Customer: Acme Corp" (or "Customer Name: ...") anywhere on
-  //     the canvas sets the customer name shown on the quote; it is excluded
-  //     from part-number parsing. The first one found wins if there's more
-  //     than one.
+  //   - A label "Discount: 10%" near one part-number label applies only to
+  //     that part's line (bound by the same proximity rule as quantity). If
+  //     the diagram has exactly one "Discount: X%" label in total, it is
+  //     applied to every line instead, regardless of distance. Discount
+  //     labels are excluded from part-number parsing.
   var QTY_ONLY_RE = /^\s*(?:qty\.?|quantity)\s*[:#]?\s*(\d+)\s*$/i;
   var QTY_ONLY_X_RE = /^\s*(?:[x\u00d7]\s*(\d+)|(\d+)\s*[x\u00d7])\s*$/i;
   var PART_WITH_QTY_RE = /^(.*?)\s*[\(\[]?\s*(?:qty\.?|quantity|[x\u00d7])\s*[:#]?\s*(\d+)\s*[\)\]]?\s*$/i;
   var CUSTOMER_RE = /^\s*customer(?:\s*name)?\s*[:#-]\s*(.+)$/i;
+  var DISCOUNT_RE = /^\s*discount\s*[:#-]?\s*(\d+(?:\.\d+)?)\s*%?\s*$/i;
   var MAX_BIND_DIST = 160; // px, canvas units
 
   function stripHtml(s) {
@@ -225,6 +227,7 @@
     var cells = doc.getElementsByTagName("mxCell");
     var partLabels = [];  // {text, qty, x, y}
     var qtyLabels = [];   // {qty, x, y, used}
+    var discountLabels = []; // {percent, x, y, used}
     var customerName = "";
 
     for (var i = 0; i < cells.length; i++) {
@@ -250,6 +253,12 @@
         continue;
       }
 
+      var mDiscount = text.match(DISCOUNT_RE);
+      if (mDiscount) {
+        discountLabels.push({ percent: parseFloat(mDiscount[1]), x: x, y: y, used: false });
+        continue;
+      }
+
       var mQtyOnly = text.match(QTY_ONLY_RE) || text.match(QTY_ONLY_X_RE);
       if (mQtyOnly) {
         var q = parseInt(mQtyOnly[1] || mQtyOnly[2], 10);
@@ -268,7 +277,7 @@
         inlineQty = false;
       }
       if (!partText) continue;
-      partLabels.push({ text: partText, qty: qty, x: x, y: y, inlineQty: inlineQty });
+      partLabels.push({ text: partText, qty: qty, x: x, y: y, inlineQty: inlineQty, discountPercent: null });
     }
 
     // Bind standalone qty labels (e.g. "qty. 2") to the nearest part-number
@@ -285,18 +294,42 @@
       if (best) { best.qty = ql.qty; ql.used = true; }
     });
 
-    // Aggregate by uppercased part text.
+    // Discount labels: with exactly one on the whole canvas, treat it as a
+    // global discount for every part (no distance check - the user placed
+    // one label meaning "this applies to the whole quote"). With more than
+    // one, each binds only to its nearest part label, same proximity rule
+    // as quantity, so different parts can carry different discounts.
+    if (discountLabels.length === 1) {
+      var globalDiscount = discountLabels[0].percent;
+      partLabels.forEach(function (p) { p.discountPercent = globalDiscount; });
+    } else if (discountLabels.length > 1) {
+      discountLabels.forEach(function (dl) {
+        var best = null, bestDist = Infinity;
+        partLabels.forEach(function (p) {
+          var d = Math.hypot(p.x - dl.x, p.y - dl.y);
+          if (d < bestDist && d <= MAX_BIND_DIST) { best = p; bestDist = d; }
+        });
+        if (best) { best.discountPercent = dl.percent; dl.used = true; }
+      });
+    }
+
+    // Aggregate by uppercased part text. If the same part number appears
+    // more than once with different bound discounts, the first one found
+    // wins for that aggregated line.
     var agg = {};
     var order = [];
     partLabels.forEach(function (p) {
       var key = p.text.toUpperCase();
-      if (!agg[key]) { agg[key] = { display: p.text, qty: 0 }; order.push(key); }
+      if (!agg[key]) { agg[key] = { display: p.text, qty: 0, discountPercent: null }; order.push(key); }
       agg[key].qty += p.qty;
+      if (agg[key].discountPercent == null && p.discountPercent != null) {
+        agg[key].discountPercent = p.discountPercent;
+      }
     });
 
     return {
       customerName: customerName,
-      lines: order.map(function (key) { return { partNumber: key, display: agg[key].display, qty: agg[key].qty }; })
+      lines: order.map(function (key) { return { partNumber: key, display: agg[key].display, qty: agg[key].qty, discountPercent: agg[key].discountPercent }; })
     };
   }
 
@@ -320,8 +353,10 @@
   // and in-browser cross-origin fetches, and a browser extension that could
   // read it directly is blocked by enterprise install policy on managed
   // laptops. The workbook lists part number, quantity, a Discount % column
-  // for the quote preparer to fill in, and a direct ifm.com link for each
-  // line; list price is filled in afterward.
+  // (pre-filled per part from a nearby "Discount: X%" label, or from a
+  // single such label applied to every line - see parseDiagramXml - and
+  // left blank otherwise) for the quote preparer to fill in or adjust, and
+  // a direct ifm.com link for each line; list price is filled in afterward.
   function buildWorkbook(lines, customerName) {
     var headerRows = [
       ["Customer:", customerName || "(add a \"Customer: <name>\" label to the diagram)"],
@@ -334,7 +369,7 @@
 
     lines.forEach(function (l) {
       var link = "https://www.ifm.com/us/en/product/" + encodeURIComponent(l.partNumber);
-      bomRows.push([n, l.partNumber, l.qty, "", { f: '=HYPERLINK("' + link + '","View")' }]);
+      bomRows.push([n, l.partNumber, l.qty, l.discountPercent != null ? l.discountPercent : "", { f: '=HYPERLINK("' + link + '","View")' }]);
       n++;
     });
 
