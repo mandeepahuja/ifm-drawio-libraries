@@ -46,13 +46,27 @@
   }
   #toast.error { border-left-color: #D32F2F; }
   #toast.success { border-left-color: #2E9E5B; }
+  #restoreBanner {
+    position: fixed; top: 64px; right: 16px; max-width: 360px;
+    background: #202833; color: #fff; border-left: 4px solid var(--ifm-orange);
+    padding: 12px 14px; border-radius: 6px; font-size: 13px; box-shadow: 0 4px 14px rgba(0,0,0,.3);
+    display: none; z-index: 51;
+  }
+  #restoreBanner .actions { margin-top: 8px; display: flex; gap: 8px; }
+  #restoreBanner button {
+    background: var(--ifm-orange); color: #fff; border: 0; border-radius: 4px;
+    padding: 6px 10px; font-size: 12px; font-weight: 600; cursor: pointer;
+  }
+  #restoreBanner button.secondary { background: #3C4454; }
 </style>
 </head>
 <body>
   <div id="topbar">
     <span class="title">ifm Architecture &amp; Quote Generator</span>
     <button id="btnOpen">Open .drawio</button>
+    <button id="btnTemplate">Load Starter Template</button>
     <button id="btnCablesFront">Bring Cables to Front</button>
+    <button id="btnExportPng">Export Diagram (.png)</button>
     <button id="btnQuote" class="primary">Generate Quote (.xlsx)</button>
   </div>
   <div id="frameWrap">
@@ -62,6 +76,13 @@
   </div>
   <input type="file" id="fileOpen" accept=".drawio,.xml" style="display:none" />
   <div id="toast"></div>
+  <div id="restoreBanner">
+    <div>We found unsaved work from last time.</div>
+    <div class="actions">
+      <button id="btnRestore">Restore</button>
+      <button id="btnDismissRestore" class="secondary">Dismiss</button>
+    </div>
+  </div>
 
 <script>
 (function () {
@@ -101,6 +122,20 @@
         startArrow: "oval", startFill: "1", startSize: "7",
         endArrow: "oval", endFill: "1", endSize: "7"
       },
+      // Replaces the default "blank rectangle" quick-insert (double-click
+      // canvas, or the direction arrows on hover) with plain text presets
+      // for the labeling conventions this tool actually reads (part number,
+      // qty., Customer:, Discount:). Devices themselves still come from the
+      // sidebar libraries - these are just fast ways to add the labels next
+      // to them, with no image data so no config bloat.
+      shapePicker: {
+        shapes: [
+          { style: "text;html=1;align=center;verticalAlign=middle;", width: 100, height: 30, value: "" },
+          { style: "text;html=1;align=center;verticalAlign=middle;", width: 80, height: 30, value: "qty. " },
+          { style: "text;html=1;align=center;verticalAlign=middle;", width: 160, height: 30, value: "Customer: " },
+          { style: "text;html=1;align=center;verticalAlign=middle;", width: 140, height: 30, value: "Discount: " }
+        ]
+      },
       defaultLibraries: "ifm-all;general",
       libraries: [{ title: { main: "ifm" }, entries: [{
         id: "ifm-all", title: { main: "ifm All Libraries" },
@@ -134,6 +169,47 @@
     frame.contentWindow.postMessage(JSON.stringify(msg), editorOrigin);
   }
 
+  // ---------------------------------------------------------------------
+  // Auto-recovery: every change is stashed to this browser's localStorage,
+  // so closing the tab or an accidental refresh doesn't lose work. Nothing
+  // is uploaded anywhere - it never leaves this browser.
+  // ---------------------------------------------------------------------
+  var AUTOSAVE_KEY = "ifm_quote_autosave_v1";
+
+  function stashAutosave(xml) {
+    if (!xml || !/\b(vertex|edge)="1"/.test(xml)) return; // skip essentially-blank diagrams
+    try {
+      localStorage.setItem(AUTOSAVE_KEY, JSON.stringify({ xml: xml, savedAt: new Date().toISOString() }));
+    } catch (e) { /* storage full/unavailable - recovery simply won't be offered */ }
+  }
+
+  function checkForRecovery() {
+    var raw;
+    try { raw = localStorage.getItem(AUTOSAVE_KEY); } catch (e) { return; }
+    if (!raw) return;
+    var stash;
+    try { stash = JSON.parse(raw); } catch (e) { return; }
+    if (!stash || !stash.xml) return;
+    document.getElementById("restoreBanner").style.display = "block";
+  }
+
+  document.getElementById("btnRestore").addEventListener("click", function () {
+    var raw;
+    try { raw = localStorage.getItem(AUTOSAVE_KEY); } catch (e) { raw = null; }
+    document.getElementById("restoreBanner").style.display = "none";
+    if (!raw) return;
+    var stash;
+    try { stash = JSON.parse(raw); } catch (e) { stash = null; }
+    if (!stash || !stash.xml) return;
+    post({ action: "load", xml: stash.xml, autosave: 1 });
+    toast("Restored your last diagram.", "success");
+  });
+
+  document.getElementById("btnDismissRestore").addEventListener("click", function () {
+    document.getElementById("restoreBanner").style.display = "none";
+    try { localStorage.removeItem(AUTOSAVE_KEY); } catch (e) { /* ignore */ }
+  });
+
   window.addEventListener("message", function (evt) {
     if (evt.origin !== editorOrigin) return;
     var msg;
@@ -144,8 +220,14 @@
     } else if (msg.event === "init") {
       ready = true;
       post({ action: "load", xml: "", autosave: 1 });
+      checkForRecovery();
+    } else if (msg.event === "autosave") {
+      stashAutosave(msg.xml);
     } else if (msg.event === "export" && msg.format === "xml") {
       handleExportedXml(msg.xml);
+    } else if (msg.event === "export" && msg.format === "png") {
+      downloadDataUri(msg.data, "ifm-diagram-" + new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-") + ".png");
+      toast("Diagram image downloaded.", "success", 4000);
     } else if (msg.event === "save") {
       // User clicked the editor's own "Save" button: offer a normal
       // .drawio file download since this standalone page has no backend.
@@ -165,6 +247,15 @@
     setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
   }
 
+  function downloadDataUri(dataUri, filename) {
+    var a = document.createElement("a");
+    a.href = dataUri;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  }
+
   // ---------------------------------------------------------------------
   // "Open .drawio" — load a local file into the embedded editor
   // ---------------------------------------------------------------------
@@ -180,6 +271,38 @@
     };
     reader.readAsText(f);
     fileOpen.value = "";
+  });
+
+  // ---------------------------------------------------------------------
+  // "Load Starter Template" — fetches a small real example diagram
+  // (IO-Link master + 2 sensors, with Customer/Discount/qty labels already
+  // placed) from this same site, so a new engineer can see every labeling
+  // convention in one working diagram and adapt it instead of starting
+  // from a blank canvas. Same-origin fetch, so no CORS issue.
+  // ---------------------------------------------------------------------
+  document.getElementById("btnTemplate").addEventListener("click", function () {
+    if (!ready) { toast("Editor still loading, try again in a moment.", "error"); return; }
+    fetch("templates/starter-io-link-system.drawio")
+      .then(function (resp) {
+        if (!resp.ok) throw new Error("HTTP " + resp.status);
+        return resp.text();
+      })
+      .then(function (xml) {
+        post({ action: "load", xml: xml, autosave: 1 });
+        toast("Loaded starter template.", "success");
+      })
+      .catch(function (err) {
+        toast("Could not load template: " + err.message, "error", 8000);
+      });
+  });
+
+  // ---------------------------------------------------------------------
+  // "Export Diagram (.png)" — downloads a picture of the current diagram,
+  // so it can go in an email/proposal alongside the Excel BOM.
+  // ---------------------------------------------------------------------
+  document.getElementById("btnExportPng").addEventListener("click", function () {
+    if (!ready) { toast("Editor still loading, try again in a moment.", "error"); return; }
+    post({ action: "export", format: "png", background: "#ffffff", border: 8 });
   });
 
   // ---------------------------------------------------------------------
