@@ -8,9 +8,11 @@
     "strokeColor": "#2E2E2E",
     "startArrow": "oval",
     "startFill": "1",
+    "startFillColor": "#F28C28",
     "startSize": "7",
     "endArrow": "oval",
     "endFill": "1",
+    "endFillColor": "#F28C28",
     "endSize": "7"
   },
   "defaultLibraries": "ifm-all;general",
