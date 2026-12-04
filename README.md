@@ -84,6 +84,22 @@ not automatic/continuous — draw.io doesn't support loading a custom plugin
 in either Desktop or the hosted web editor, which is what true "always on
 top while you edit" behaviour would require.
 
+### Other quote-editor conveniences
+- **Load Starter Template** drops in a small, already-labeled example diagram
+  (IO-Link master + sensors, `Customer:`/`Discount:`/qty labels, cables
+  connected to the real M12 points) — a quick way to see the labeling
+  conventions in action or as a starting point for a new drawing.
+- **Export Diagram (.png)** downloads a flattened image of the current
+  canvas, handy for pasting into an email or a customer-facing doc.
+- **Double-click empty canvas** opens draw.io's own shape picker with
+  quick-insert text presets for `qty.`, `Customer:`, and `Discount:` labels,
+  so you don't have to type the keywords from scratch every time.
+- **Auto-recovery**: the editor stashes your diagram to this browser's
+  `localStorage` as you work (nothing is uploaded anywhere) and offers a
+  **Restore** banner if you come back to a blank editor after an accidental
+  tab close/refresh. This is a convenience safety net, not a substitute for
+  using **Save**/**Open .drawio** to keep your own copy of important work.
+
 ### Notes
 - **No pricing is pulled automatically.** `ifm.com/us` blocks both automated
   requests and in-browser cross-origin fetches from a plain webpage, so a
