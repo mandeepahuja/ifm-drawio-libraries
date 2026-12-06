@@ -49,13 +49,16 @@ a small text box next to it. Two ways to indicate quantity are supported:
 
 | What you type | Result |
 | --- | --- |
-| `AL1602` | 1 unit of `AL1602` |
-| `AL1602 x2` or `AL1602 (qty. 2)` | 2 units of `AL1602`, in a single label |
-| `AL1602` **and**, placed nearby, a separate label `qty. 2` or `x2` | 2 units of `AL1602` — the quantity label is matched to the closest part-number label on the canvas |
+| `AL1602` or `AL1602 - Master` | 1 unit of `AL1602` |
+| `AL1602 x2`, `2x AL1602`, or `AL1602 (qty. 2)` | 2 units of `AL1602`, in a single label |
+| `AL1602` **and**, placed nearby (or on the next line of the same box), `qty. 2` or `x2` | 2 units of `AL1602` — matched 1-to-1 to the closest part-number label on the same page |
 
-If no quantity is given, the tool assumes **quantity 1**. The same part
-number used multiple times anywhere in the diagram is automatically summed
-into one line item.
+If no quantity is given, the tool assumes **quantity 1**. Plain diagram notes,
+titles, IP addresses, third-party PLC names (`S7-1500`), and the wire
+`Legend` block are automatically ignored so you can annotate freely without
+polluting the BOM. The same part number used multiple times with the same
+discount is summed into one line item (or listed on separate rows if given
+different per-part discounts).
 
 Add a label anywhere on the canvas like **`Customer: Acme Corp`** (or
 `Customer Name: Acme Corp`) to put the customer's name on the quote and in

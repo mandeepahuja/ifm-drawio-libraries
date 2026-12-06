@@ -38,20 +38,20 @@
   #topbar button:disabled { opacity: 0.45; cursor: not-allowed; }
   #frameWrap { position: absolute; top: 52px; left: 0; right: 0; bottom: 0; }
   #editorFrame { width: 100%; height: 100%; border: 0; }
-  #toast {
+  #notifications {
     position: fixed; top: 64px; right: 16px; max-width: 360px;
+    display: flex; flex-direction: column; gap: 8px; z-index: 50;
+    pointer-events: none;
+  }
+  #toast, #restoreBanner {
+    pointer-events: auto;
     background: #202833; color: #fff; border-left: 4px solid var(--ifm-orange);
     padding: 12px 14px; border-radius: 6px; font-size: 13px; box-shadow: 0 4px 14px rgba(0,0,0,.3);
-    display: none; z-index: 50; white-space: pre-line;
+    display: none;
   }
+  #toast { white-space: pre-line; }
   #toast.error { border-left-color: #D32F2F; }
   #toast.success { border-left-color: #2E9E5B; }
-  #restoreBanner {
-    position: fixed; top: 64px; right: 16px; max-width: 360px;
-    background: #202833; color: #fff; border-left: 4px solid var(--ifm-orange);
-    padding: 12px 14px; border-radius: 6px; font-size: 13px; box-shadow: 0 4px 14px rgba(0,0,0,.3);
-    display: none; z-index: 51;
-  }
   #restoreBanner .actions { margin-top: 8px; display: flex; gap: 8px; }
   #restoreBanner button {
     background: var(--ifm-orange); color: #fff; border: 0; border-radius: 4px;
@@ -76,13 +76,15 @@
     </iframe>
   </div>
   <input type="file" id="fileOpen" accept=".drawio,.xml" style="display:none" />
-  <div id="toast"></div>
-  <div id="restoreBanner">
-    <div>We found unsaved work from last time.</div>
-    <div class="actions">
-      <button id="btnRestore">Restore</button>
-      <button id="btnDismissRestore" class="secondary">Dismiss</button>
+  <div id="notifications">
+    <div id="restoreBanner">
+      <div>We found unsaved work from last time.</div>
+      <div class="actions">
+        <button id="btnRestore">Restore</button>
+        <button id="btnDismissRestore" class="secondary">Dismiss</button>
+      </div>
     </div>
+    <div id="toast"></div>
   </div>
 
 <script>
@@ -165,9 +167,28 @@
   var frame = document.getElementById("editorFrame");
   var editorOrigin = "https://embed.diagrams.net";
   var ready = false;
+  var currentDocTitle = "";
+  var hasCanvasContent = false;
+  var pendingLoad = null;
 
   function post(msg) {
     frame.contentWindow.postMessage(JSON.stringify(msg), editorOrigin);
+  }
+
+  function hasDiagramCells(xml) {
+    return Boolean(xml && (/\b(vertex|edge)="1"/.test(xml) || /<diagram[^>]*>[^<\s]{20,}/.test(xml)));
+  }
+
+  function loadDiagramIntoEditor(xml, title) {
+    currentDocTitle = title || "";
+    hasCanvasContent = hasDiagramCells(xml);
+    var payload = { action: "load", xml: xml || "", autosave: 1 };
+    if (currentDocTitle) payload.title = currentDocTitle;
+    if (ready) {
+      post(payload);
+    } else {
+      pendingLoad = payload;
+    }
   }
 
   // ---------------------------------------------------------------------
@@ -178,9 +199,10 @@
   var AUTOSAVE_KEY = "ifm_quote_autosave_v1";
 
   function stashAutosave(xml) {
-    if (!xml || !/\b(vertex|edge)="1"/.test(xml)) return; // skip essentially-blank diagrams
+    hasCanvasContent = hasDiagramCells(xml);
+    if (!hasCanvasContent) return; // skip essentially-blank diagrams
     try {
-      localStorage.setItem(AUTOSAVE_KEY, JSON.stringify({ xml: xml, savedAt: new Date().toISOString() }));
+      localStorage.setItem(AUTOSAVE_KEY, JSON.stringify({ xml: xml, title: currentDocTitle, savedAt: new Date().toISOString() }));
     } catch (e) { /* storage full/unavailable - recovery simply won't be offered */ }
   }
 
@@ -194,6 +216,10 @@
     document.getElementById("restoreBanner").style.display = "block";
   }
 
+  // Show any recovery prompt immediately rather than waiting for all 12
+  // remote shape libraries to finish loading inside the iframe.
+  checkForRecovery();
+
   document.getElementById("btnRestore").addEventListener("click", function () {
     var raw;
     try { raw = localStorage.getItem(AUTOSAVE_KEY); } catch (e) { raw = null; }
@@ -202,7 +228,7 @@
     var stash;
     try { stash = JSON.parse(raw); } catch (e) { stash = null; }
     if (!stash || !stash.xml) return;
-    post({ action: "load", xml: stash.xml, autosave: 1 });
+    loadDiagramIntoEditor(stash.xml, stash.title || "");
     toast("Restored your last diagram.", "success");
   });
 
@@ -220,8 +246,12 @@
       post({ action: "configure", config: buildEditorConfig() });
     } else if (msg.event === "init") {
       ready = true;
-      post({ action: "load", xml: "", autosave: 1 });
-      checkForRecovery();
+      if (pendingLoad) {
+        post(pendingLoad);
+        pendingLoad = null;
+      } else {
+        post({ action: "load", xml: "", autosave: 1 });
+      }
     } else if (msg.event === "autosave") {
       stashAutosave(msg.xml);
     } else if (msg.event === "export" && msg.format === "xml") {
@@ -232,8 +262,11 @@
     } else if (msg.event === "save") {
       // User clicked the editor's own "Save" button: offer a normal
       // .drawio file download since this standalone page has no backend.
-      downloadText(msg.xml, (msg.title || "diagram") + (/\.drawio$/i.test(msg.title || "") ? "" : ".drawio"));
+      var saveTitle = msg.title || currentDocTitle || "diagram";
+      downloadText(msg.xml, saveTitle + (/\.drawio$/i.test(saveTitle) ? "" : ".drawio"));
       post({ action: "status", message: "Saved", modified: false });
+      document.getElementById("restoreBanner").style.display = "none";
+      try { localStorage.removeItem(AUTOSAVE_KEY); } catch (e) { /* ignore */ }
     }
   });
 
@@ -261,13 +294,18 @@
   // "Open .drawio" — load a local file into the embedded editor
   // ---------------------------------------------------------------------
   var fileOpen = document.getElementById("fileOpen");
-  document.getElementById("btnOpen").addEventListener("click", function () { fileOpen.click(); });
+  document.getElementById("btnOpen").addEventListener("click", function () {
+    if (hasCanvasContent && !window.confirm("Replace the current diagram with a file from disk?")) return;
+    fileOpen.click();
+  });
   fileOpen.addEventListener("change", function () {
     var f = fileOpen.files[0];
     if (!f) return;
     var reader = new FileReader();
     reader.onload = function () {
-      post({ action: "load", xml: reader.result, autosave: 1 });
+      var baseName = f.name.replace(/\.(drawio|xml)$/i, "");
+      document.getElementById("restoreBanner").style.display = "none";
+      loadDiagramIntoEditor(reader.result, baseName);
       toast("Opened " + f.name, "success");
     };
     reader.readAsText(f);
@@ -283,13 +321,15 @@
   // ---------------------------------------------------------------------
   document.getElementById("btnTemplate").addEventListener("click", function () {
     if (!ready) { toast("Editor still loading, try again in a moment.", "error"); return; }
+    if (hasCanvasContent && !window.confirm("Replace the current diagram with the starter template?")) return;
     fetch("templates/starter-io-link-system.drawio")
       .then(function (resp) {
         if (!resp.ok) throw new Error("HTTP " + resp.status);
         return resp.text();
       })
       .then(function (xml) {
-        post({ action: "load", xml: xml, autosave: 1 });
+        document.getElementById("restoreBanner").style.display = "none";
+        loadDiagramIntoEditor(xml, "starter-io-link-system");
         toast("Loaded starter template.", "success");
       })
       .catch(function (err) {
@@ -307,18 +347,16 @@
   });
 
   // ---------------------------------------------------------------------
-  // "Bring Cables to Front" — selects every edge (cable) and brings them
-  // to the front of the z-order, so a device dropped or moved on top of a
-  // cable never visually covers it. This is a one-click, on-demand action
-  // using the embed editor's documented invokeAction mechanism
-  // (selectEdges -> toFront); there is no supported way to make this fully
-  // automatic/continuous without a loadable editor plugin, which neither
-  // draw.io Desktop nor the hosted/embedded web editor support.
+  // "Bring Cables to Front" — selects every edge (cable), brings them to
+  // the front of the z-order, and clears selection so an immediate
+  // keypress doesn't edit/delete every cable. One-click action via
+  // invokeAction (selectEdges -> toFront -> selectNone).
   // ---------------------------------------------------------------------
   document.getElementById("btnCablesFront").addEventListener("click", function () {
     if (!ready) { toast("Editor still loading, try again in a moment.", "error"); return; }
     post({ action: "invokeAction", actionName: "selectEdges" });
     post({ action: "invokeAction", actionName: "toFront" });
+    post({ action: "invokeAction", actionName: "selectNone" });
     toast("Cables brought to front.", "success", 3000);
   });
 
@@ -351,135 +389,294 @@
   // ---------------------------------------------------------------------
   // Parse exported diagram XML -> aggregated BOM lines
   // ---------------------------------------------------------------------
-  // Convention (documented to the user):
-  //   - A bare label like "AL1602" on or near a shape -> qty 1.
-  //   - A combined label "AL1602 x2" / "AL1602 (qty. 2)" -> qty 2 on that line.
-  //   - A standalone label "qty. 2" / "x2" near a part-number label is bound
-  //     to the nearest part-number label (within MAX_BIND_DIST px).
-  //   - A label "Discount: 10%" near one part-number label applies only to
-  //     that part's line (bound by the same proximity rule as quantity). If
-  //     the diagram has exactly one "Discount: X%" label in total, it is
-  //     applied to every line instead, regardless of distance. Discount
-  //     labels are excluded from part-number parsing.
-  var QTY_ONLY_RE = /^\s*(?:qty\.?|quantity)\s*[:#]?\s*(\d+)\s*$/i;
+  // Part numbers come ONLY from text labels the user enters on the page
+  // (never from shape library XML). Conventions supported:
+  //   - Bare label: "AL1602" -> qty 1.
+  //   - Combined label: "AL1602 x2", "AL1602 (qty. 2)", or "2x AL1602" -> qty 2.
+  //   - Standalone label "qty. 2" / "x2" near a part label -> 1-to-1 closest
+  //     match on the same diagram page (within MAX_BIND_DIST px).
+  //   - "Discount: 10%" near a part label -> per-part 1-to-1 closest match
+  //     on the same page; if the entire diagram has exactly one Discount
+  //     label, it applies globally to every line.
+  //   - Non-part diagram text (e.g. the Legend block's "IO-Link"/"Fieldbus"/
+  //     "+24 V DC", notes, titles, IP addresses, port tags) is ignored.
+  var QTY_ONLY_RE = /^\s*(?:qty\.?|quantity)\s*[:#-]?\s*(\d+)\s*$/i;
   var QTY_ONLY_X_RE = /^\s*(?:[x\u00d7]\s*(\d+)|(\d+)\s*[x\u00d7])\s*$/i;
-  var PART_WITH_QTY_RE = /^(.*?)\s*[\(\[]?\s*(?:qty\.?|quantity|[x\u00d7])\s*[:#]?\s*(\d+)\s*[\)\]]?\s*$/i;
+  // Require whitespace or '(' / '[' before 'x'/'qty' so part numbers with 'X'
+  // + digits (e.g. PX3224, DX2000) are never split into bogus quantities.
+  var PART_TRAILING_QTY_RE = /^(.+?)(?:\s+[\(\[]?\s*(?:qty\.?|quantity|[x\u00d7])\s*[:#-]?\s*(\d+)\s*[\)\]]?|\s*[\(\[]\s*(?:qty\.?|quantity|[x\u00d7])\s*[:#-]?\s*(\d+)\s*[\)\]])\s*$/i;
+  var PART_LEADING_QTY_RE = /^(?:(\d+)\s*[x\u00d7]|(?:qty\.?|quantity)\s*[:#-]?\s*(\d+))\s+(.+?)\s*$/i;
   var CUSTOMER_RE = /^\s*customer(?:\s*name)?\s*[:#-]\s*(.+)$/i;
-  var DISCOUNT_RE = /^\s*discount\s*[:#-]?\s*(\d+(?:\.\d+)?)\s*%?\s*$/i;
+  var DISCOUNT_RE = /^\s*(?:discount|disc\.?)\s*[:#-]?\s*(\d+(?:\.\d+)?)\s*%?\s*$/i;
+  var NON_PART_TOKENS_RE = /^(?:IP6[56789]K?|IP20|RJ45|RS232|RS485|RS422|CAT5E?|CAT6A?|J1939)$/i;
   var MAX_BIND_DIST = 160; // px, canvas units
 
-  function stripHtml(s) {
-    return String(s).replace(/<[^>]*>/g, " ").replace(/&nbsp;/gi, " ").replace(/\s+/g, " ").trim();
+  var htmlDecoder = document.createElement("textarea");
+  function decodeEntities(s) {
+    htmlDecoder.innerHTML = s;
+    return htmlDecoder.value;
+  }
+
+  function htmlToLines(raw) {
+    var withBreaks = String(raw)
+      .replace(/<\s*br\s*\/?>/gi, "\n")
+      .replace(/<\/\s*(?:div|p|li|tr|h[1-6])\s*>/gi, "\n")
+      .replace(/<[^>]*>/g, " ");
+    return decodeEntities(withBreaks)
+      .replace(/\u00a0/g, " ")
+      .split(/\r?\n/)
+      .map(function (line) { return line.replace(/\s+/g, " ").trim(); })
+      .filter(Boolean);
+  }
+
+  function normalizePartToken(rawPart) {
+    var cleaned = String(rawPart).trim()
+      .replace(/\s+[-–—:]\s+.*$/, "")
+      .replace(/\s*\([^)]*\)\s*$/, "")
+      .trim();
+    if (!/^[A-Za-z][A-Za-z0-9]{4,19}$/.test(cleaned)) return null;
+    if (!/\d/.test(cleaned)) return null;
+    if (NON_PART_TOKENS_RE.test(cleaned)) return null;
+    return cleaned.toUpperCase();
+  }
+
+  function getDirectGeometry(cell) {
+    for (var c = cell.firstChild; c; c = c.nextSibling) {
+      if (c.nodeType === 1 && c.nodeName === "mxGeometry") return c;
+    }
+    return null;
+  }
+
+  function findGeometryPoint(geo, role) {
+    if (!geo) return null;
+    for (var c = geo.firstChild; c; c = c.nextSibling) {
+      if (c.nodeType === 1 && c.nodeName === "mxPoint" && c.getAttribute("as") === role) {
+        return { x: parseFloat(c.getAttribute("x")) || 0, y: parseFloat(c.getAttribute("y")) || 0 };
+      }
+    }
+    return null;
+  }
+
+  function resolvePageGeometry(cells) {
+    var cellById = {};
+    for (var i = 0; i < cells.length; i++) {
+      var cell = cells[i];
+      var pNode = cell.parentNode;
+      var isWrapper = pNode && /^(?:object|UserObject)$/i.test(pNode.nodeName);
+      var id = cell.getAttribute("id") || (isWrapper ? pNode.getAttribute("id") : "");
+      if (id) cellById[id] = cell;
+    }
+
+    function getOrigin(cell, seen) {
+      if (!cell) return { x: 0, y: 0 };
+      var pNode = cell.parentNode;
+      var isWrapper = pNode && /^(?:object|UserObject)$/i.test(pNode.nodeName);
+      var id = cell.getAttribute("id") || (isWrapper ? pNode.getAttribute("id") : "") || "";
+      if (id && seen[id]) return { x: 0, y: 0 };
+      if (id) seen[id] = true;
+
+      var parentId = cell.getAttribute("parent");
+      var parentCell = (parentId && parentId !== "0" && parentId !== "1") ? cellById[parentId] : null;
+      var pOrigin = parentCell ? getOrigin(parentCell, seen) : { x: 0, y: 0 };
+      var geo = getDirectGeometry(cell);
+      if (!geo || geo.getAttribute("relative") === "1" || cell.getAttribute("edge") === "1") {
+        return pOrigin;
+      }
+      return {
+        x: pOrigin.x + (parseFloat(geo.getAttribute("x")) || 0),
+        y: pOrigin.y + (parseFloat(geo.getAttribute("y")) || 0)
+      };
+    }
+
+    function getCenter(cell, depth) {
+      if (!cell || depth > 12) return { x: 0, y: 0 };
+      var geo = getDirectGeometry(cell);
+      var parentId = cell.getAttribute("parent");
+      var parentCell = (parentId && parentId !== "0" && parentId !== "1") ? cellById[parentId] : null;
+
+      if (cell.getAttribute("edge") === "1") {
+        var pOrigin = parentCell ? getOrigin(parentCell, {}) : { x: 0, y: 0 };
+        var srcCell = cell.getAttribute("source") ? cellById[cell.getAttribute("source")] : null;
+        var tgtCell = cell.getAttribute("target") ? cellById[cell.getAttribute("target")] : null;
+        var sp = srcCell ? getCenter(srcCell, depth + 1) : findGeometryPoint(geo, "sourcePoint");
+        var tp = tgtCell ? getCenter(tgtCell, depth + 1) : findGeometryPoint(geo, "targetPoint");
+        if (sp && !srcCell) sp = { x: sp.x + pOrigin.x, y: sp.y + pOrigin.y };
+        if (tp && !tgtCell) tp = { x: tp.x + pOrigin.x, y: tp.y + pOrigin.y };
+        if (sp && tp) return { x: (sp.x + tp.x) / 2, y: (sp.y + tp.y) / 2 };
+        if (sp) return sp;
+        if (tp) return tp;
+        return pOrigin;
+      }
+
+      if (geo && geo.getAttribute("relative") === "1" && parentCell) {
+        var base = getCenter(parentCell, depth + 1);
+        var off = findGeometryPoint(geo, "offset") || { x: 0, y: 0 };
+        return { x: base.x + off.x, y: base.y + off.y };
+      }
+
+      var origin = getOrigin(cell, {});
+      var w = geo ? (parseFloat(geo.getAttribute("width")) || 0) : 0;
+      var h = geo ? (parseFloat(geo.getAttribute("height")) || 0) : 0;
+      return { x: origin.x + w / 2, y: origin.y + h / 2 };
+    }
+
+    return { getCenter: function (cell) { return getCenter(cell, 0); } };
+  }
+
+  function bindClosestOneToOne(modifiers, parts, canUsePart, applyFn) {
+    var pairs = [];
+    for (var i = 0; i < modifiers.length; i++) {
+      for (var j = 0; j < parts.length; j++) {
+        if (!canUsePart(parts[j])) continue;
+        var d = Math.hypot(parts[j].x - modifiers[i].x, parts[j].y - modifiers[i].y);
+        if (d <= MAX_BIND_DIST) pairs.push({ modIdx: i, partIdx: j, dist: d });
+      }
+    }
+    pairs.sort(function (a, b) { return a.dist - b.dist; });
+    var usedMod = {};
+    var usedPart = {};
+    pairs.forEach(function (pair) {
+      if (usedMod[pair.modIdx] || usedPart[pair.partIdx]) return;
+      usedMod[pair.modIdx] = true;
+      usedPart[pair.partIdx] = true;
+      applyFn(modifiers[pair.modIdx], parts[pair.partIdx]);
+    });
   }
 
   function parseDiagramXml(xmlText) {
     var doc = new DOMParser().parseFromString(xmlText, "text/xml");
-    var cells = doc.getElementsByTagName("mxCell");
-    var partLabels = [];  // {text, qty, x, y}
-    var qtyLabels = [];   // {qty, x, y, used}
-    var discountLabels = []; // {percent, x, y, used}
+    var diagramNodes = doc.getElementsByTagName("diagram");
+    var scopes = diagramNodes.length ? Array.prototype.slice.call(diagramNodes) : [doc];
+
+    var allPartLabels = [];
+    var allDiscountCount = 0;
+    var singleDiscountValue = null;
+    var pageBuckets = [];
     var customerName = "";
 
-    for (var i = 0; i < cells.length; i++) {
-      var cell = cells[i];
-      var raw = cell.getAttribute("value");
-      if (!raw) continue;
-      var text = stripHtml(raw);
-      if (!text) continue;
+    scopes.forEach(function (scopeNode) {
+      var cells = scopeNode.getElementsByTagName("mxCell");
+      var geom = resolvePageGeometry(cells);
+      var pageParts = [];
+      var pageQtys = [];
+      var pageDiscounts = [];
 
-      // Geometry: prefer the cell's own mxGeometry; for edge labels fall back to 0,0.
-      var x = 0, y = 0;
-      var geo = cell.getElementsByTagName("mxGeometry")[0];
-      if (geo) {
-        var w = parseFloat(geo.getAttribute("width")) || 0;
-        var h = parseFloat(geo.getAttribute("height")) || 0;
-        x = (parseFloat(geo.getAttribute("x")) || 0) + w / 2;
-        y = (parseFloat(geo.getAttribute("y")) || 0) + h / 2;
+      for (var i = 0; i < cells.length; i++) {
+        var cell = cells[i];
+        var pNode = cell.parentNode;
+        var isWrapper = pNode && /^(?:object|UserObject)$/i.test(pNode.nodeName);
+        var raw = cell.getAttribute("value");
+        if ((raw == null || raw === "") && isWrapper) {
+          raw = pNode.getAttribute("label");
+        }
+        if (!raw) continue;
+
+        var lines = htmlToLines(raw);
+        if (!lines.length) continue;
+
+        var center = geom.getCenter(cell);
+
+        for (var li = 0; li < lines.length; li++) {
+          var text = lines[li];
+
+          var mCustomer = text.match(CUSTOMER_RE);
+          if (mCustomer) {
+            if (!customerName) customerName = mCustomer[1].trim();
+            continue;
+          }
+
+          var mDiscount = text.match(DISCOUNT_RE);
+          if (mDiscount) {
+            var pct = parseFloat(mDiscount[1]);
+            pageDiscounts.push({ percent: pct, x: center.x, y: center.y });
+            allDiscountCount++;
+            singleDiscountValue = pct;
+            continue;
+          }
+
+          var mQtyOnly = text.match(QTY_ONLY_RE) || text.match(QTY_ONLY_X_RE);
+          if (mQtyOnly) {
+            var q = parseInt(mQtyOnly[1] || mQtyOnly[2], 10);
+            if (q > 0) { pageQtys.push({ qty: q, x: center.x, y: center.y }); continue; }
+          }
+
+          var rawCandidate = text;
+          var qty = 1;
+          var inlineQty = false;
+
+          var mTrailing = text.match(PART_TRAILING_QTY_RE);
+          if (mTrailing && mTrailing[1]) {
+            rawCandidate = mTrailing[1].trim();
+            qty = parseInt(mTrailing[2] || mTrailing[3], 10) || 1;
+            inlineQty = true;
+          } else {
+            var mLeading = text.match(PART_LEADING_QTY_RE);
+            if (mLeading && mLeading[3]) {
+              rawCandidate = mLeading[3].trim();
+              qty = parseInt(mLeading[1] || mLeading[2], 10) || 1;
+              inlineQty = true;
+            }
+          }
+
+          var partToken = normalizePartToken(rawCandidate);
+          if (!partToken) continue;
+
+          var entry = {
+            partNumber: partToken,
+            qty: qty,
+            x: center.x,
+            y: center.y,
+            inlineQty: inlineQty,
+            discountPercent: null
+          };
+          pageParts.push(entry);
+          allPartLabels.push(entry);
+        }
       }
 
-      var mCustomer = text.match(CUSTOMER_RE);
-      if (mCustomer) {
-        if (!customerName) customerName = mCustomer[1].trim();
-        continue;
-      }
+      // Bind standalone qty labels 1-to-1 to the closest part on the SAME page
+      bindClosestOneToOne(
+        pageQtys,
+        pageParts,
+        function (p) { return !p.inlineQty; },
+        function (ql, p) { p.qty = ql.qty; }
+      );
 
-      var mDiscount = text.match(DISCOUNT_RE);
-      if (mDiscount) {
-        discountLabels.push({ percent: parseFloat(mDiscount[1]), x: x, y: y, used: false });
-        continue;
-      }
-
-      var mQtyOnly = text.match(QTY_ONLY_RE) || text.match(QTY_ONLY_X_RE);
-      if (mQtyOnly) {
-        var q = parseInt(mQtyOnly[1] || mQtyOnly[2], 10);
-        if (q > 0) { qtyLabels.push({ qty: q, x: x, y: y, used: false }); continue; }
-      }
-
-      var mCombined = text.match(PART_WITH_QTY_RE);
-      var partText, qty, inlineQty;
-      if (mCombined && mCombined[1]) {
-        partText = mCombined[1].trim();
-        qty = parseInt(mCombined[2], 10) || 1;
-        inlineQty = true;
-      } else {
-        partText = text;
-        qty = 1;
-        inlineQty = false;
-      }
-      if (!partText) continue;
-      partLabels.push({ text: partText, qty: qty, x: x, y: y, inlineQty: inlineQty, discountPercent: null });
-    }
-
-    // Bind standalone qty labels (e.g. "qty. 2") to the nearest part-number
-    // label that does NOT already have its own inline quantity, so a
-    // combined label like "AL1602 x2" is never overridden by a stray
-    // nearby "qty. 3" annotation meant for a different device.
-    qtyLabels.forEach(function (ql) {
-      var best = null, bestDist = Infinity;
-      partLabels.forEach(function (p) {
-        if (p.inlineQty) return;
-        var d = Math.hypot(p.x - ql.x, p.y - ql.y);
-        if (d < bestDist && d <= MAX_BIND_DIST) { best = p; bestDist = d; }
-      });
-      if (best) { best.qty = ql.qty; ql.used = true; }
+      pageBuckets.push({ parts: pageParts, discounts: pageDiscounts });
     });
 
-    // Discount labels: with exactly one on the whole canvas, treat it as a
-    // global discount for every part (no distance check - the user placed
-    // one label meaning "this applies to the whole quote"). With more than
-    // one, each binds only to its nearest part label, same proximity rule
-    // as quantity, so different parts can carry different discounts.
-    if (discountLabels.length === 1) {
-      var globalDiscount = discountLabels[0].percent;
-      partLabels.forEach(function (p) { p.discountPercent = globalDiscount; });
-    } else if (discountLabels.length > 1) {
-      discountLabels.forEach(function (dl) {
-        var best = null, bestDist = Infinity;
-        partLabels.forEach(function (p) {
-          var d = Math.hypot(p.x - dl.x, p.y - dl.y);
-          if (d < bestDist && d <= MAX_BIND_DIST) { best = p; bestDist = d; }
-        });
-        if (best) { best.discountPercent = dl.percent; dl.used = true; }
+    // Discount rule: a single Discount label anywhere applies globally to all
+    // lines; multiple Discount labels bind 1-to-1 per part on the same page.
+    if (allDiscountCount === 1) {
+      allPartLabels.forEach(function (p) { p.discountPercent = singleDiscountValue; });
+    } else if (allDiscountCount > 1) {
+      pageBuckets.forEach(function (bucket) {
+        bindClosestOneToOne(
+          bucket.discounts,
+          bucket.parts,
+          function () { return true; },
+          function (dl, p) { p.discountPercent = dl.percent; }
+        );
       });
     }
 
-    // Aggregate by uppercased part text. If the same part number appears
-    // more than once with different bound discounts, the first one found
-    // wins for that aggregated line.
+    // Aggregate by (partNumber + discountPercent) so identical parts with
+    // different discounts stay on distinct rows rather than overwriting one.
     var agg = {};
     var order = [];
-    partLabels.forEach(function (p) {
-      var key = p.text.toUpperCase();
-      if (!agg[key]) { agg[key] = { display: p.text, qty: 0, discountPercent: null }; order.push(key); }
-      agg[key].qty += p.qty;
-      if (agg[key].discountPercent == null && p.discountPercent != null) {
-        agg[key].discountPercent = p.discountPercent;
+    allPartLabels.forEach(function (p) {
+      var discKey = p.discountPercent != null ? String(p.discountPercent) : "";
+      var key = p.partNumber + "|" + discKey;
+      if (!agg[key]) {
+        agg[key] = { partNumber: p.partNumber, qty: 0, discountPercent: p.discountPercent };
+        order.push(key);
       }
+      agg[key].qty += p.qty;
     });
 
     return {
       customerName: customerName,
-      lines: order.map(function (key) { return { partNumber: key, display: agg[key].display, qty: agg[key].qty, discountPercent: agg[key].discountPercent }; })
+      lines: order.map(function (key) { return agg[key]; })
     };
   }
 
@@ -495,7 +692,15 @@
       toast("No part-number labels found. Type a part number (e.g. \"AL1602\") near or on each device, then try again.", "error", 9000);
       return;
     }
-    buildWorkbook(parsed.lines, parsed.customerName);
+    if (typeof XLSX === "undefined") {
+      toast("Excel export library could not be loaded. Check your internet connection and reload the page.", "error", 9000);
+      return;
+    }
+    try {
+      buildWorkbook(parsed.lines, parsed.customerName);
+    } catch (e) {
+      toast("Failed to generate Excel workbook: " + e.message, "error", 8000);
+    }
   }
 
 
@@ -515,7 +720,9 @@
     var bomRows = [["#", "Part Number", "Qty", "Discount %", "ifm.com Link"]];
     var n = 1;
 
-    lines.sort(function (a, b) { return a.partNumber.localeCompare(b.partNumber); });
+    lines.sort(function (a, b) {
+      return a.partNumber.localeCompare(b.partNumber) || ((a.discountPercent || 0) - (b.discountPercent || 0));
+    });
 
     lines.forEach(function (l) {
       var link = "https://www.ifm.com/us/en/product/" + encodeURIComponent(l.partNumber);
