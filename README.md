@@ -84,6 +84,22 @@ not automatic/continuous — draw.io doesn't support loading a custom plugin
 in either Desktop or the hosted web editor, which is what true "always on
 top while you edit" behaviour would require.
 
+### Missing a part?
+Two options, depending on how soon you need it:
+- **For today's diagram**: draw.io has a built-in **Scratchpad** (top of the
+  left shape panel). Drag any image onto the canvas (even a plain screenshot
+  of the part), optionally right-click it → **Edit Connection Points** to add
+  M12/cable snap points, then drag it onto the Scratchpad. It's saved to
+  *your own browser* from then on — nothing is uploaded, and it's there the
+  next time you open this tool on the same computer/browser.
+- **To get it added to the shared library for everyone**: click
+  **Request Missing Part**, type the part number, and your email client opens
+  a pre-filled message with the part number and ifm.com product link ready to
+  send. A fully automatic "type a part number and it just appears" isn't
+  possible — `ifm.com` blocks cross-origin requests from any webpage (ours
+  included) to both its product pages and its internal APIs, so a browser has
+  no way to fetch it directly.
+
 ### Other quote-editor conveniences
 - **Load Starter Template** drops in a small, already-labeled example diagram
   (IO-Link master + sensors, `Customer:`/`Discount:`/qty labels, cables
