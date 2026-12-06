@@ -67,6 +67,7 @@
     <button id="btnTemplate">Load Starter Template</button>
     <button id="btnCablesFront">Bring Cables to Front</button>
     <button id="btnExportPng">Export Diagram (.png)</button>
+    <button id="btnRequestPart">Request Missing Part</button>
     <button id="btnQuote" class="primary">Generate Quote (.xlsx)</button>
   </div>
   <div id="frameWrap">
@@ -319,6 +320,32 @@
     post({ action: "invokeAction", actionName: "selectEdges" });
     post({ action: "invokeAction", actionName: "toFront" });
     toast("Cables brought to front.", "success", 3000);
+  });
+
+  // ---------------------------------------------------------------------
+  // "Request Missing Part" - ifm.com blocks cross-origin reads of both its
+  // product pages and its internal REST APIs (confirmed directly), so a
+  // part can't be auto-fetched into a sales engineer's browser. Instead,
+  // this opens a pre-filled email so the part gets added to the shared
+  // library the usual way (with its connector points properly verified).
+  // ---------------------------------------------------------------------
+  var REQUEST_PART_EMAIL = "mandeep.ahuja@ifm.com";
+  document.getElementById("btnRequestPart").addEventListener("click", function () {
+    var partNo = window.prompt("Part number to request (e.g. AL1602):");
+    if (!partNo) return;
+    partNo = partNo.trim();
+    if (!partNo) return;
+    var subject = "ifm draw.io library - missing part: " + partNo;
+    var body =
+      "Part number: " + partNo + "\n" +
+      "Product page: https://www.ifm.com/us/en/product/" + partNo.toUpperCase() + "\n\n" +
+      "Requested from the ifm Architecture & Quote Generator.";
+    var mailto =
+      "mailto:" + REQUEST_PART_EMAIL +
+      "?subject=" + encodeURIComponent(subject) +
+      "&body=" + encodeURIComponent(body);
+    window.location.href = mailto;
+    toast("Opening an email to request " + partNo + ".", "success", 4000);
   });
 
   // ---------------------------------------------------------------------
