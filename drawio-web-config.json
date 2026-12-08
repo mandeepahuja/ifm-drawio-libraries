@@ -85,6 +85,12 @@
             },
             {
               "title": {
+                "main": "ifm - Motion control sensors"
+              },
+              "url": "https://mandeepahuja.github.io/ifm-drawio-libraries/ifm%20-%20Motion%20control%20sensors.xml"
+            },
+            {
+              "title": {
                 "main": "ifm - Display, signalling & converters"
               },
               "url": "https://mandeepahuja.github.io/ifm-drawio-libraries/ifm%20-%20Display%2C%20signalling%20%26%20converters.xml"
