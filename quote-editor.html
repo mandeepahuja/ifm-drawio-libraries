@@ -10,26 +10,27 @@
     --ifm-orange: #F28C28;
     --ifm-dark: #181E28;
   }
-  html, body { margin: 0; padding: 0; height: 100%; font-family: "Segoe UI", Arial, sans-serif; }
+  html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; font-family: "Segoe UI", Arial, sans-serif; }
   #topbar {
     height: 52px;
     background: var(--ifm-dark);
     border-bottom: 3px solid var(--ifm-orange);
     display: flex;
     align-items: center;
-    gap: 10px;
-    padding: 0 14px;
+    gap: 8px;
+    padding: 0 12px;
     box-sizing: border-box;
     overflow-x: auto;
+    scrollbar-width: thin;
   }
-  #topbar .title { color: #fff; font-weight: 600; font-size: 15px; margin-right: 12px; white-space: nowrap; }
+  #topbar .title { color: #fff; font-weight: 600; font-size: 14px; margin-right: 8px; white-space: nowrap; }
   #topbar button {
     background: #2A313D;
     color: #fff;
     border: 1px solid #3C4454;
     border-radius: 5px;
-    padding: 8px 14px;
-    font-size: 13px;
+    padding: 7px 11px;
+    font-size: 12.5px;
     font-weight: 600;
     cursor: pointer;
     white-space: nowrap;
