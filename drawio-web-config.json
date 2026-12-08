@@ -79,6 +79,12 @@
             },
             {
               "title": {
+                "main": "ifm - Position sensors"
+              },
+              "url": "https://mandeepahuja.github.io/ifm-drawio-libraries/ifm%20-%20Position%20sensors.xml"
+            },
+            {
+              "title": {
                 "main": "ifm - Vibration & condition monitoring"
               },
               "url": "https://mandeepahuja.github.io/ifm-drawio-libraries/ifm%20-%20Vibration%20%26%20condition%20monitoring.xml"
