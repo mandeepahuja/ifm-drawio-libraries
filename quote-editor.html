@@ -104,6 +104,7 @@
   var LIBRARY_FILES = [
     "ifm - IO-Link masters, hubs & switches.xml",
     "ifm - Sensors.xml",
+    "ifm - Pressure sensors.xml",
     "ifm - Vibration & condition monitoring.xml",
     "ifm - Power supplies & distribution.xml",
     "ifm - Cables & connectors.xml",
@@ -414,7 +415,7 @@
   var CUSTOMER_RE = /^\s*customer(?:\s*name)?\s*[:#-]\s*(.+)$/i;
   var DISCOUNT_RE = /^\s*(?:discount|disc\.?)\s*[:#-]?\s*(\d+(?:\.\d+)?)\s*%?\s*$/i;
   var NON_PART_TOKENS_RE = /^(?:IP6[56789]K?|IP20|RJ45|RS232|RS485|RS422|CAT5E?|CAT6A?|J1939|24VDC|12VDC|120VAC|240VAC)$/i;
-  var FAMILY_WILDCARD_RE = /^[A-Za-z]{2,3}[A-Za-z0-9]?(?:xx|xxx)$/i;
+  var FAMILY_WILDCARD_RE = /^[A-Za-z]{2,4}[A-Za-z0-9]*(?:xx|xxx|xxxx)$/i;
   var MAX_BIND_DIST = 160; // px, canvas units
 
   var htmlDecoder = document.createElement("textarea");
