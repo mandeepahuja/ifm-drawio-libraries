@@ -4,7 +4,7 @@
 <meta charset="UTF-8" />
 <title>ifm Architecture &amp; Quote Generator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
 <style>
   :root {
     --ifm-orange: #F28C28;
@@ -715,37 +715,152 @@
   // No pricing is looked up here: ifm.com blocks both server-side scraping
   // and in-browser cross-origin fetches, and a browser extension that could
   // read it directly is blocked by enterprise install policy on managed
-  // laptops. The workbook lists part number, quantity, a Discount % column
-  // (pre-filled per part from a nearby "Discount: X%" label, or from a
-  // single such label applied to every line - see parseDiagramXml - and
-  // left blank otherwise) for the quote preparer to fill in or adjust, and
-  // a direct ifm.com link for each line; list price is filled in afterward.
+  // laptops. The workbook includes List Price (blank, formatted as currency),
+  // Discount % (pre-filled as decimal 0.0% from "Discount: X%" labels or left
+  // blank), live Cost (=List*(1-Discount)) and Total (=Qty*Cost) formulas,
+  // a bottom Total row (=SUM(...)), and direct ifm.com product links.
   function buildWorkbook(lines, customerName) {
-    var headerRows = [
-      ["Customer:", customerName || "(add a \"Customer: <name>\" label to the diagram)"],
-      []
-    ];
-    var bomRows = [["#", "Part Number", "Qty", "Discount %", "ifm.com Link"]];
-    var n = 1;
-
     lines.sort(function (a, b) {
       return a.partNumber.localeCompare(b.partNumber) || ((a.discountPercent || 0) - (b.discountPercent || 0));
     });
 
-    lines.forEach(function (l) {
-      var link = "https://www.ifm.com/us/en/product/" + encodeURIComponent(l.partNumber);
-      bomRows.push([n, l.partNumber, l.qty, l.discountPercent != null ? l.discountPercent : "", { f: '=HYPERLINK("' + link + '","View")' }]);
-      n++;
+    var thinGray = { style: "thin", color: { rgb: "D9DEE6" } };
+    var borderData = { top: thinGray, bottom: thinGray, left: thinGray, right: thinGray };
+    var borderHeader = {
+      top: { style: "thin", color: { rgb: "181E28" } },
+      bottom: { style: "medium", color: { rgb: "F28C28" } },
+      left: { style: "thin", color: { rgb: "2A313D" } },
+      right: { style: "thin", color: { rgb: "2A313D" } }
+    };
+    var borderTotal = {
+      top: { style: "thin", color: { rgb: "181E28" } },
+      bottom: { style: "double", color: { rgb: "181E28" } },
+      left: thinGray,
+      right: thinGray
+    };
+    var fontBase = { name: "Calibri", sz: 11, color: { rgb: "181E28" } };
+    var fontBold = { name: "Calibri", sz: 11, bold: true, color: { rgb: "181E28" } };
+    var fontHeader = { name: "Calibri", sz: 11, bold: true, color: { rgb: "FFFFFF" } };
+    var fontLink = { name: "Calibri", sz: 11, underline: true, color: { rgb: "0563C1" } };
+    var fillHeader = { fgColor: { rgb: "181E28" } };
+    var fillStripe = { fgColor: { rgb: "F7F9FC" } };
+    var fillTotal = { fgColor: { rgb: "EEF2F6" } };
+
+    var ws = {};
+    function setCell(r, c, cellObj) {
+      ws[XLSX.utils.encode_cell({ r: r, c: c })] = cellObj;
+    }
+
+    // Row 1 (0-based r=0): Customer
+    setCell(0, 0, { v: "Customer:", t: "s", s: { font: fontBold, alignment: { horizontal: "left", vertical: "center" } } });
+    setCell(0, 1, {
+      v: customerName || "(add a \"Customer: <name>\" label to the diagram)",
+      t: "s",
+      s: {
+        font: customerName ? fontBold : { name: "Calibri", sz: 11, italic: true, color: { rgb: "6B7280" } },
+        alignment: { horizontal: "left", vertical: "center" }
+      }
     });
 
+    // Row 3 (r=2): Table header
+    var headers = ["#", "Part Number", "Qty", "List Price", "Discount %", "Cost", "Total", "ifm.com Link"];
+    headers.forEach(function (h, c) {
+      setCell(2, c, {
+        v: h,
+        t: "s",
+        s: {
+          font: fontHeader,
+          fill: fillHeader,
+          border: borderHeader,
+          alignment: { horizontal: "center", vertical: "center" }
+        }
+      });
+    });
+
+    // Rows 4..(3+N) (r=3..2+N): Line items
+    var firstDataRow = 4; // 1-based Excel row
+    lines.forEach(function (l, idx) {
+      var r0 = 3 + idx;
+      var xlRow = firstDataRow + idx;
+      var rowFill = (idx % 2 === 1) ? fillStripe : undefined;
+      var baseStyle = function (horiz) {
+        var st = { font: fontBase, border: borderData, alignment: { horizontal: horiz, vertical: "center" } };
+        if (rowFill) st.fill = rowFill;
+        return st;
+      };
+
+      setCell(r0, 0, { v: idx + 1, t: "n", s: baseStyle("center") });
+      setCell(r0, 1, { v: l.partNumber, t: "s", s: baseStyle("left") });
+      setCell(r0, 2, { v: l.qty, t: "n", z: "0", s: baseStyle("center") });
+
+      // List Price (blank, pre-formatted as currency; t:"s" preserves border/fill/numFmt in xlsx-js-style)
+      setCell(r0, 3, { v: "", t: "s", z: "$#,##0.00", s: baseStyle("right") });
+
+      // Discount % (decimal fraction so 35.0% works directly in (1 - N(E{row})))
+      if (l.discountPercent != null) {
+        setCell(r0, 4, { v: l.discountPercent / 100, t: "n", z: "0.0%", s: baseStyle("right") });
+      } else {
+        setCell(r0, 4, { v: "", t: "s", z: "0.0%", s: baseStyle("right") });
+      }
+
+      // Cost = List Price * (1 - Discount %), blank until List Price is entered
+      setCell(r0, 5, {
+        t: "n",
+        f: 'IF(D' + xlRow + '="","",D' + xlRow + '*(1-N(E' + xlRow + ')))',
+        z: "$#,##0.00",
+        s: baseStyle("right")
+      });
+
+      // Total = Qty * Cost, blank until Cost is calculated
+      setCell(r0, 6, {
+        t: "n",
+        f: 'IF(F' + xlRow + '="","",C' + xlRow + '*F' + xlRow + ')',
+        z: "$#,##0.00",
+        s: baseStyle("right")
+      });
+
+      // ifm.com Link
+      var link = "https://www.ifm.com/us/en/product/" + encodeURIComponent(l.partNumber);
+      var linkStyle = { font: fontLink, border: borderData, alignment: { horizontal: "center", vertical: "center" } };
+      if (rowFill) linkStyle.fill = rowFill;
+      setCell(r0, 7, { t: "s", f: 'HYPERLINK("' + link + '","View")', s: linkStyle });
+    });
+
+    // Bottom Total row
+    var lastDataRow = firstDataRow + lines.length - 1;
+    var totR0 = 3 + lines.length;
+    var totalStyle = function (horiz) {
+      return { font: fontBold, fill: fillTotal, border: borderTotal, alignment: { horizontal: horiz, vertical: "center" } };
+    };
+    for (var tc = 0; tc < headers.length; tc++) {
+      setCell(totR0, tc, { v: "", t: "s", s: totalStyle("center") });
+    }
+    setCell(totR0, 1, { v: "Total", t: "s", s: totalStyle("left") });
+    setCell(totR0, 2, { t: "n", f: "SUM(C" + firstDataRow + ":C" + lastDataRow + ")", z: "0", s: totalStyle("center") });
+    setCell(totR0, 6, { t: "n", f: "SUM(G" + firstDataRow + ":G" + lastDataRow + ")", z: "$#,##0.00", s: totalStyle("right") });
+
+    ws["!ref"] = XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: totR0, c: headers.length - 1 } });
+    ws["!cols"] = [
+      { wch: 5 },  // #
+      { wch: 16 }, // Part Number
+      { wch: 8 },  // Qty
+      { wch: 14 }, // List Price
+      { wch: 13 }, // Discount %
+      { wch: 14 }, // Cost
+      { wch: 15 }, // Total
+      { wch: 14 }  // ifm.com Link
+    ];
+    var rowHeights = [{ hpt: 22 }, { hpt: 8 }, { hpt: 24 }];
+    for (var ri = 0; ri < lines.length; ri++) rowHeights.push({ hpt: 20 });
+    rowHeights.push({ hpt: 24 });
+    ws["!rows"] = rowHeights;
+
     var wb = XLSX.utils.book_new();
-    var wsBom = XLSX.utils.aoa_to_sheet(headerRows.concat(bomRows));
-    wsBom["!cols"] = [{ wch: 4 }, { wch: 14 }, { wch: 6 }, { wch: 12 }, { wch: 10 }];
-    XLSX.utils.book_append_sheet(wb, wsBom, "Quote");
+    XLSX.utils.book_append_sheet(wb, ws, "Quote");
 
     var stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
     var customerSlug = customerName ? "-" + customerName.replace(/[\\/:*?"<>|]+/g, "").trim().replace(/\s+/g, "-") : "";
-    XLSX.writeFile(wb, "ifm-Quote" + customerSlug + "-" + stamp + ".xlsx");
+    XLSX.writeFile(wb, "ifm-Quote" + customerSlug + "-" + stamp + ".xlsx", { sheetStubs: true });
     toast("Quote generated: " + lines.length + " line item(s)" + (customerName ? " for " + customerName : "") + ".", "success", 6000);
   }
 

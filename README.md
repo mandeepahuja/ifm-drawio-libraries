@@ -76,10 +76,14 @@ every line instead. With no discount label, the column is left blank to
 fill in manually.
 
 ### 2. Generate the quote
-Click **Generate Quote (.xlsx)**. A workbook downloads with the customer
-name at the top and one **Quote** sheet: part number, quantity, a blank
-**Discount %** column for the quote preparer to fill in, and a clickable
-link to that part's `ifm.com` product page.
+Click **Generate Quote (.xlsx)**. A formatted workbook downloads with the
+customer name at the top, one **Quote** sheet containing **#**, **Part
+Number**, **Qty**, **List Price** (blank, currency-formatted), **Discount %**
+(pre-filled from any `Discount:` labels or blank, formatted as `0.0%`), live
+**Cost** (`= List Price * (1 - Discount %)`) and **Total** (`= Qty * Cost`)
+formulas, clickable `ifm.com` product links, and a bottom **Total** row with
+`SUM` formulas. As soon as you type a List Price, Cost, line Total, and the
+grand Total calculate automatically.
 
 ### Keeping cables on top
 When a device is dropped onto the canvas on top of an existing M12 cable, or
