@@ -392,8 +392,10 @@
   // ---------------------------------------------------------------------
   // Parse exported diagram XML -> aggregated BOM lines
   // ---------------------------------------------------------------------
-  // Part numbers come ONLY from text labels the user enters on the page
-  // (never from shape library XML). Conventions supported:
+  // Reads editable part-number labels on the page (either pre-populated
+  // from part-specific shapes when dropped, or typed/edited by the user).
+  // ifm part numbers are always 6 alphanumeric characters (plus 6-char
+  // family placeholders like "SUCxxx" or "AL19xx"). Conventions supported:
   //   - Bare label: "AL1602" -> qty 1.
   //   - Combined label: "AL1602 x2", "AL1602 (qty. 2)", or "2x AL1602" -> qty 2.
   //   - Standalone label "qty. 2" / "x2" near a part label -> 1-to-1 closest
@@ -411,7 +413,8 @@
   var PART_LEADING_QTY_RE = /^(?:(\d+)\s*[x\u00d7]|(?:qty\.?|quantity)\s*[:#-]?\s*(\d+))\s+(.+?)\s*$/i;
   var CUSTOMER_RE = /^\s*customer(?:\s*name)?\s*[:#-]\s*(.+)$/i;
   var DISCOUNT_RE = /^\s*(?:discount|disc\.?)\s*[:#-]?\s*(\d+(?:\.\d+)?)\s*%?\s*$/i;
-  var NON_PART_TOKENS_RE = /^(?:IP6[56789]K?|IP20|RJ45|RS232|RS485|RS422|CAT5E?|CAT6A?|J1939)$/i;
+  var NON_PART_TOKENS_RE = /^(?:IP6[56789]K?|IP20|RJ45|RS232|RS485|RS422|CAT5E?|CAT6A?|J1939|24VDC|12VDC|120VAC|240VAC)$/i;
+  var FAMILY_WILDCARD_RE = /^[A-Za-z]{2,3}[A-Za-z0-9]?(?:xx|xxx)$/i;
   var MAX_BIND_DIST = 160; // px, canvas units
 
   var htmlDecoder = document.createElement("textarea");
@@ -437,9 +440,11 @@
       .replace(/\s+[-–—:]\s+.*$/, "")
       .replace(/\s*\([^)]*\)\s*$/, "")
       .trim();
-    if (!/^[A-Za-z][A-Za-z0-9]{4,19}$/.test(cleaned)) return null;
-    if (!/\d/.test(cleaned)) return null;
+    if (cleaned.length !== 6) return null;
+    if (!/^[A-Za-z0-9]{6}$/.test(cleaned)) return null;
     if (NON_PART_TOKENS_RE.test(cleaned)) return null;
+    if (FAMILY_WILDCARD_RE.test(cleaned)) return cleaned.toUpperCase();
+    if (!/[A-Za-z]/.test(cleaned) || !/\d/.test(cleaned)) return null;
     return cleaned.toUpperCase();
   }
 

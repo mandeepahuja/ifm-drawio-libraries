@@ -42,10 +42,13 @@ anywhere. Pricing is not included (see [Notes](#notes) below for why) — fill
 it in afterward from the linked product pages or your own price list.
 
 ### 1. Label your diagram
-Since the same shape (e.g. a generic IO-Link master or sensor icon) can
-represent many different part numbers, **you tell the tool which part number
-each device is** by typing it as a label, either directly on the shape or in
-a small text box next to it. Two ways to indicate quantity are supported:
+Part-specific shapes in the libraries (like `AL1602`, `O6D100`, `SUCxxx`,
+`CR1142`, etc.) **automatically show their 6-character ifm part number
+underneath the icon** when you drop them onto the canvas — double-click the
+shape at any time to change it (e.g. `SUCxxx` → `SUC200` or `AL1602 x2`).
+For generic shapes (like a generic pressure sensor or PLC), type the
+6-character ifm part number directly on the shape or in a text box next to
+it. Two ways to indicate quantity are supported:
 
 | What you type | Result |
 | --- | --- |
