@@ -61,15 +61,9 @@
             },
             {
               "title": {
-                "main": "ifm - Flow sensors"
+                "main": "ifm - Flow & analytical sensors"
               },
-              "url": "https://mandeepahuja.github.io/ifm-drawio-libraries/ifm%20-%20Flow%20sensors.xml"
-            },
-            {
-              "title": {
-                "main": "ifm - Analytical sensors"
-              },
-              "url": "https://mandeepahuja.github.io/ifm-drawio-libraries/ifm%20-%20Analytical%20sensors.xml"
+              "url": "https://mandeepahuja.github.io/ifm-drawio-libraries/ifm%20-%20Flow%20%26%20analytical%20sensors.xml"
             },
             {
               "title": {
@@ -88,6 +82,12 @@
                 "main": "ifm - Motion control sensors"
               },
               "url": "https://mandeepahuja.github.io/ifm-drawio-libraries/ifm%20-%20Motion%20control%20sensors.xml"
+            },
+            {
+              "title": {
+                "main": "ifm - Identification systems"
+              },
+              "url": "https://mandeepahuja.github.io/ifm-drawio-libraries/ifm%20-%20Identification%20systems.xml"
             },
             {
               "title": {
