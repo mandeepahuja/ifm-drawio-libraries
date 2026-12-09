@@ -1,10 +1,11 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8" />
 <title>ifm Architecture &amp; Quote Generator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
+<script src="diagram-engine.js?v=3"></script>
 <style>
   :root {
     --ifm-orange: #F28C28;
@@ -68,11 +69,11 @@
   #qbModal {
     background: #1F2633; color: #F1F5F9; border: 1px solid #384357;
     border-top: 4px solid var(--ifm-orange); border-radius: 8px;
-    width: 520px; max-width: calc(100vw - 32px); padding: 18px 20px;
-    box-shadow: 0 12px 36px rgba(0,0,0,.45); font-size: 13px;
+    width: 720px; max-width: calc(100vw - 32px); max-height: calc(100vh - 40px); overflow-y: auto;
+    padding: 18px 20px; box-shadow: 0 12px 36px rgba(0,0,0,.45); font-size: 13px;
   }
   #qbModal h3 { margin: 0 0 6px; font-size: 16px; color: #fff; }
-  #qbModal p.hint { margin: 0 0 14px; color: #94A3B8; font-size: 12px; line-height: 1.4; }
+  #qbModal p.hint { margin: 0 0 12px; color: #94A3B8; font-size: 12px; line-height: 1.4; }
   #qbModal .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px; }
   #qbModal label { display: block; font-size: 11.5px; font-weight: 600; color: #CBD5E1; margin-bottom: 4px; }
   #qbModal input, #qbModal textarea {
@@ -80,7 +81,7 @@
     border: 1px solid #3C4454; border-radius: 5px; padding: 7px 9px;
     font-family: inherit; font-size: 13px;
   }
-  #qbModal textarea { min-height: 76px; resize: vertical; }
+  #qbModal textarea { min-height: 64px; resize: vertical; }
   #qbModal .actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px; }
   #qbModal button {
     background: #2A313D; color: #fff; border: 1px solid #3C4454;
@@ -88,6 +89,23 @@
   }
   #qbModal button.primary { background: var(--ifm-orange); border-color: var(--ifm-orange); }
   #qbModal button.primary:hover { background: #ff9c3f; }
+  #qbModal .descRow { display: flex; gap: 8px; margin-top: 6px; align-items: center; }
+  #qbModal .section { margin-top: 12px; padding-top: 10px; border-top: 1px solid #323B4D; }
+  #qbPreview { margin-top: 6px; font-size: 12px; }
+  .qbTable { width: 100%; border-collapse: collapse; margin-bottom: 8px; }
+  .qbTable th { text-align: left; color: #94A3B8; font-weight: 600; padding: 4px 6px; border-bottom: 1px solid #323B4D; }
+  .qbTable td { padding: 5px 6px; border-bottom: 1px solid #28303F; vertical-align: top; }
+  .qbBadge { display: inline-block; padding: 1px 7px; border-radius: 9px; font-size: 11px; font-weight: 700; margin-right: 4px; }
+  .qbBadge.ok { background: #1F5E3A; color: #CFF5DD; }
+  .qbBadge.warn { background: #6B5314; color: #FFE9A8; }
+  .qbBadge.bad { background: #7A2630; color: #FFD3D8; }
+  .qbDim { color: #94A3B8; }
+  .qbCap { padding: 3px 0; color: #CBD5E1; }
+  .qbCap.bad { color: #FF9AA5; font-weight: 700; }
+  .qbWarn { background: #3A3120; border-left: 3px solid #F2B63C; padding: 6px 9px; margin-top: 6px; border-radius: 3px; color: #FFE9B8; }
+  .qbEmpty { color: #94A3B8; padding: 8px 0; }
+  .qbAlt { margin-top: 3px; color: #94A3B8; }
+  #qbModal button.qbChip { padding: 1px 7px; font-size: 11px; margin: 0 3px 2px 0; border-radius: 9px; }
 </style>
 </head>
 <body>
@@ -104,45 +122,59 @@
   </div>
   <div id="qbBackdrop">
     <div id="qbModal">
-      <h3>Quick Build IO-Link Architecture</h3>
-      <p class="hint">Enter ifm part numbers (supports quantities like <code>2x PN2094</code>) to auto-generate an M12-wired diagram — or copy a shareable link for Copilot / Teams.</p>
-      <div class="row">
-        <div>
-          <label for="qbPlc">PLC / Controller (or none)</label>
-          <input id="qbPlc" type="text" value="ControlLogix" placeholder="ControlLogix, S7-1500, CR1203, none" />
-        </div>
-        <div>
-          <label for="qbPsu">24V DC Power Supply (or none)</label>
-          <input id="qbPsu" type="text" value="DN4012" placeholder="DN4012, DN4218, none" />
-        </div>
+      <h3>Quick Build</h3>
+      <p class="hint">Describe the system in plain English, or type ifm part numbers. Check the preview, then build an M12-wired diagram. Use <code>AL2301(4x PN2094, SM6020)</code> to put sensors on a hub.</p>
+      <label for="qbDesc">Describe your system</label>
+      <textarea id="qbDesc" placeholder="e.g. ControlLogix PLC, 24V power supply, 1 IO-Link master with 4 pressure sensors, 2 flow meters and a vibration sensor. Customer: Acme Foods, 10% discount"></textarea>
+      <div class="descRow">
+        <button id="qbUnderstand">Fill in parts from description</button>
+        <button id="qbExample">Try an example</button>
       </div>
-      <div class="row">
-        <div>
-          <label for="qbMaster">IO-Link Master(s)</label>
-          <input id="qbMaster" type="text" value="AL1422" placeholder="AL1422, 2x AL1122" />
+      <div class="section">
+        <div class="row">
+          <div>
+            <label for="qbPlc">PLC / Controller / Switch</label>
+            <input id="qbPlc" type="text" placeholder="ControlLogix, S7-1500, CR1203, AL3050" />
+          </div>
+          <div>
+            <label for="qbPsu">24V DC Power Supply</label>
+            <input id="qbPsu" type="text" placeholder="DN4012, DN4218" />
+          </div>
         </div>
-        <div>
-          <label for="qbTitle">Diagram Title</label>
-          <input id="qbTitle" type="text" value="IO-Link System Architecture" />
+        <div class="row">
+          <div>
+            <label for="qbMaster">IO-Link Master(s)</label>
+            <input id="qbMaster" type="text" placeholder="AL1422, 2x AL1122" />
+          </div>
+          <div>
+            <label for="qbTitle">Diagram Title</label>
+            <input id="qbTitle" type="text" value="IO-Link System Architecture" />
+          </div>
         </div>
+        <div class="row">
+          <div>
+            <label for="qbCustomer">Customer Name (optional)</label>
+            <input id="qbCustomer" type="text" placeholder="e.g. Acme Manufacturing" />
+          </div>
+          <div>
+            <label for="qbDiscount">Discount % (optional)</label>
+            <input id="qbDiscount" type="text" placeholder="e.g. 15" />
+          </div>
+        </div>
+        <label for="qbSensors">Sensors / Hubs / Devices</label>
+        <textarea id="qbSensors" placeholder="PN2094, SM6020, VVB306, O6D100, AL2301(4x PN2094)"></textarea>
       </div>
-      <div class="row">
-        <div>
-          <label for="qbCustomer">Customer Name (optional)</label>
-          <input id="qbCustomer" type="text" value="" placeholder="e.g. Acme Manufacturing" />
-        </div>
-        <div>
-          <label for="qbDiscount">Discount % (optional)</label>
-          <input id="qbDiscount" type="text" value="" placeholder="e.g. 15" />
-        </div>
-      </div>
-      <div>
-        <label for="qbSensors">Sensors / Hubs / Devices (comma or newline separated)</label>
-        <textarea id="qbSensors" placeholder="PN2094, SM6020, VVB306, O6D100">PN2094, SM6020, VVB306, O6D100</textarea>
+      <div class="section">
+        <label>Preview</label>
+        <div id="qbPreview"></div>
       </div>
       <label style="display:flex;align-items:center;gap:7px;margin-top:10px;cursor:pointer;font-weight:500;">
         <input id="qbAppend" type="checkbox" style="width:auto;margin:0;" />
         Append as a new skid / zone next to the existing diagram (keep current canvas)
+      </label>
+      <label style="display:flex;align-items:center;gap:7px;margin-top:6px;cursor:pointer;font-weight:500;">
+        <input id="qbGuess" type="checkbox" style="width:auto;margin:0;" />
+        Use the closest catalog picture for part numbers that were not found (off = orange placeholder box)
       </label>
       <div class="actions">
         <button id="qbCancel">Cancel</button>
@@ -390,7 +422,7 @@
   }
 
   // ---------------------------------------------------------------------
-  // "Open .drawio" — load a local file into the embedded editor
+  // "Open .drawio" â€” load a local file into the embedded editor
   // ---------------------------------------------------------------------
   var fileOpen = document.getElementById("fileOpen");
   document.getElementById("btnOpen").addEventListener("click", function () {
@@ -412,7 +444,7 @@
   });
 
   // ---------------------------------------------------------------------
-  // "Load Starter Template" — fetches a small real example diagram
+  // "Load Starter Template" â€” fetches a small real example diagram
   // (IO-Link master + 2 sensors, with Customer/Discount/qty labels already
   // placed) from this same site, so a new engineer can see every labeling
   // convention in one working diagram and adapt it instead of starting
@@ -437,7 +469,7 @@
   });
 
   // ---------------------------------------------------------------------
-  // "Export Diagram (.png)" — downloads a picture of the current diagram,
+  // "Export Diagram (.png)" â€” downloads a picture of the current diagram,
   // so it can go in an email/proposal alongside the Excel BOM.
   // ---------------------------------------------------------------------
   document.getElementById("btnExportPng").addEventListener("click", function () {
@@ -446,7 +478,7 @@
   });
 
   // ---------------------------------------------------------------------
-  // "Bring Cables to Front" — selects every edge (cable), brings them to
+  // "Bring Cables to Front" â€” selects every edge (cable), brings them to
   // the front of the z-order, and clears selection so an immediate
   // keypress doesn't edit/delete every cable. One-click action via
   // invokeAction (selectEdges -> toFront -> selectNone).
@@ -533,7 +565,7 @@
 
   function normalizePartToken(rawPart) {
     var cleaned = String(rawPart).trim()
-      .replace(/\s+[-–—:]\s+.*$/, "")
+      .replace(/\s+[-â€“â€”:]\s+.*$/, "")
       .replace(/\s*\([^)]*\)\s*$/, "")
       .trim();
     if (cleaned.length !== 6) return null;
@@ -975,575 +1007,11 @@
   });
 
   // ---------------------------------------------------------------------
-  // Auto-Wire Canvas: reads all placed devices on the current diagram,
-  // classifies them (PLC, PSU, Switch, Master, Hub, Display, Sensor),
-  // respects existing cables, and wires unconnected ports with M12 cables.
+  // Shared helpers for Quick Build and Auto-Wire. Layout and wiring come
+  // from diagram-engine.js (IfmEngine), so both buttons behave the same.
   // ---------------------------------------------------------------------
-  function parseStylePoints(style) {
-    var pts = [];
-    if (!style) return pts;
-    var m = style.match(/points=\[(.*?)\];/);
-    if (!m) return pts;
-    var re = /\[([0-9.]+),([0-9.]+),/g, hit;
-    while ((hit = re.exec(m[1])) !== null) {
-      pts.push([parseFloat(hit[1]), parseFloat(hit[2])]);
-    }
-    return pts;
-  }
+  var Engine = window.IfmEngine;
 
-  function stripHtmlText(raw) {
-    if (!raw) return "";
-    return raw.replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim();
-  }
-
-  function classifyCanvasDevice(label, style, pts) {
-    var s = (label || "").toUpperCase();
-    if (/M12PLUG=1/.test(style.toUpperCase())) return "ignore";
-    if (!/shape=image/i.test(style)) {
-      if (/\bMANAGED\s*SWITCH\b|\bETHERNET\s*SWITCH\b/.test(s)) return "switch";
-      if (/\bPLC\b|CONTROLLOGIX|S7-1500|S7-1200/.test(s)) return "plc";
-      return "ignore";
-    }
-    if (/\b(AL11|AL13|AL14|AL15|AL16|AL19|AL4)\w{2}/.test(s)) return "master";
-    if (/\b(AL30|AL31)\w{2}/.test(s)) return "switch";
-    if (/\b(AL2\d|AL5\d)\w{2}/.test(s)) return "hub";
-    if (/\b(DN4\d|DN1\d|E84\d|E801)\w{2}/.test(s) || /POWER\s*SUPPLY/.test(s)) return "psu";
-    if (/\b(CR1\d|E2M\d)\w{2}/.test(s)) return "cr_display";
-    if (/\b(CR7\d|CR4\d|CR0\d|CR25|AE24|QHA2)\w{2}/.test(s) || /CONTROLLOGIX|ROCKWELL|SIEMENS|S7-1500|S7-1200|LOGO!|SINUMERIK|EDGE\s*PC|\bPLC\b/.test(s)) return "plc";
-    if (/\b(AC505|AC295|EBC17|EBF01)\w/.test(s)) return "psu";
-    if (pts.length >= 10) return "master";
-    if (pts.length > 0) return "sensor";
-    return "ignore";
-  }
-
-  function autoWireDiagramXml(xml) {
-    var parser = new DOMParser();
-    var doc = parser.parseFromString(xml, "text/xml");
-    var model = doc.querySelector("mxGraphModel");
-    if (!model) {
-      toast("Auto-Wire could not read the diagram XML.", "error", 5000);
-      return;
-    }
-    var root = model.querySelector("root");
-    if (!root) return;
-
-    // Remove ALL existing edges (and their child m12plug vertices) so stale
-    // waypoints never survive a re-layout; Auto-Wire rebuilds every cable cleanly.
-    var allCells = Array.from(root.querySelectorAll("mxCell"));
-    var edgeIds = {};
-    for (var rc = 0; rc < allCells.length; rc++) {
-      if (allCells[rc].getAttribute("edge") === "1") {
-        edgeIds[allCells[rc].getAttribute("id") || ""] = true;
-      }
-    }
-    for (var rc2 = 0; rc2 < allCells.length; rc2++) {
-      var rid = allCells[rc2].getAttribute("id") || "";
-      var rpar = allCells[rc2].getAttribute("parent") || "";
-      if (edgeIds[rid] || edgeIds[rpar] || rid.indexOf("aw_") === 0 || rpar.indexOf("aw_") === 0) {
-        allCells[rc2].parentNode.removeChild(allCells[rc2]);
-      }
-    }
-
-    var cells = Array.from(root.querySelectorAll("mxCell"));
-    var maxId = 100;
-    var textLabels = [];
-    var rawNodes = [];
-    var existingEdges = [];
-
-    for (var i = 0; i < cells.length; i++) {
-      var c = cells[i];
-      var idStr = c.getAttribute("id") || "";
-      var numId = parseInt(idStr, 10);
-      if (!isNaN(numId) && numId >= maxId) maxId = numId + 1;
-
-      var geo = c.querySelector("mxGeometry");
-      var style = c.getAttribute("style") || "";
-      var val = stripHtmlText(c.getAttribute("value") || "");
-
-      if (c.getAttribute("edge") === "1") {
-        existingEdges.push({
-          source: c.getAttribute("source") || "",
-          target: c.getAttribute("target") || "",
-          style: style
-        });
-        continue;
-      }
-      if (c.getAttribute("vertex") !== "1" || c.getAttribute("parent") !== "1" || !geo) continue;
-
-      var x = parseFloat(geo.getAttribute("x") || "0");
-      var y = parseFloat(geo.getAttribute("y") || "0");
-      var w = parseFloat(geo.getAttribute("width") || "0");
-      var h = parseFloat(geo.getAttribute("height") || "0");
-      if (w <= 0 || h <= 0) continue;
-
-      if (!/shape=image/i.test(style) && val && !/\b(MANAGED\s*SWITCH|ETHERNET\s*SWITCH|PLC|CONTROLLOGIX|S7-1500|S7-1200)\b/i.test(val)) {
-        textLabels.push({ cell: c, geo: geo, val: val, x: x, y: y, cx: x + w / 2, cy: y + h / 2 });
-        continue;
-      }
-
-      rawNodes.push({
-        cell: c, geo: geo,
-        id: idStr, val: val, style: style,
-        x: x, y: y, w: w, h: h,
-        cx: x + w / 2, cy: y + h / 2,
-        points: parseStylePoints(style),
-        attachedLabel: null
-      });
-    }
-
-    // Attach nearest orphan text label to unlabeled image shapes (and move with device)
-    var usedLabelIdx = {};
-    for (var ni = 0; ni < rawNodes.length; ni++) {
-      var nd = rawNodes[ni];
-      if (!nd.val) {
-        var bestDist = 145, bestLbl = null, bestTi = -1;
-        for (var ti = 0; ti < textLabels.length; ti++) {
-          if (usedLabelIdx[ti]) continue;
-          var tl = textLabels[ti];
-          if (/^\s*(customer|discount|qty\.?)\b/i.test(tl.val)) continue;
-          var dx = Math.abs(tl.cx - nd.cx);
-          var dy = (tl.cy < nd.y) ? (nd.y - tl.cy) : (tl.cy > nd.y + nd.h ? (tl.cy - (nd.y + nd.h)) : 0);
-          var d = Math.hypot(dx, dy);
-          if (d < bestDist) { bestDist = d; bestLbl = tl; bestTi = ti; }
-        }
-        if (bestLbl) {
-          usedLabelIdx[bestTi] = true;
-          nd.val = bestLbl.val;
-          nd.attachedLabel = bestLbl;
-        }
-      }
-      nd.role = classifyCanvasDevice(nd.val, nd.style, nd.points);
-    }
-
-    var plcs = [], psus = [], switches = [], masters = [], crDisplays = [], ioDevices = [];
-    for (var ri = 0; ri < rawNodes.length; ri++) {
-      var n = rawNodes[ri];
-      if (n.role === "plc") plcs.push(n);
-      else if (n.role === "cr_display") crDisplays.push(n);
-      else if (n.role === "psu") psus.push(n);
-      else if (n.role === "switch") switches.push(n);
-      else if (n.role === "master") masters.push(n);
-      else if (n.role === "sensor" || n.role === "hub") ioDevices.push(n);
-    }
-
-    // CR1xxx ecomatDisplays are also programmable controllers: promote to PLC slot
-    // when no separate PLC is on the canvas (and still power them from the PSU).
-    var displays = [];
-    if (!plcs.length && crDisplays.length) {
-      crDisplays[0].isCrController = true;
-      plcs.push(crDisplays[0]);
-      displays = crDisplays.slice(1);
-    } else {
-      displays = crDisplays;
-    }
-
-    if (!masters.length && !switches.length && !psus.length && !plcs.length) {
-      toast("Place at least one controller, IO-Link master, switch, or power supply on the canvas first.", "error", 5000);
-      return;
-    }
-
-    // --- Auto-Arrange all classified devices into a clean architecture grid ---
-    function moveNode(node, nx, ny) {
-      var dx = nx - node.x;
-      var dy = ny - node.y;
-      node.x = Math.round(nx);
-      node.y = Math.round(ny);
-      node.cx = node.x + node.w / 2;
-      node.cy = node.y + node.h / 2;
-      node.geo.setAttribute("x", String(node.x));
-      node.geo.setAttribute("y", String(node.y));
-      if (node.attachedLabel) {
-        var lx = Math.round(node.attachedLabel.x + dx);
-        var ly = Math.round(node.attachedLabel.y + dy);
-        node.attachedLabel.x = lx;
-        node.attachedLabel.y = ly;
-        node.attachedLabel.geo.setAttribute("x", String(lx));
-        node.attachedLabel.geo.setAttribute("y", String(ly));
-      }
-    }
-
-    masters.sort(function (a, b) { return a.cx - b.cx; });
-    ioDevices.sort(function (a, b) { return a.cx - b.cx; });
-
-    var numMasters = Math.max(1, masters.length);
-    var perMaster = Math.ceil(ioDevices.length / numMasters);
-    var sensorGap = 150;
-    var hasLeftCol = plcs.length > 0 || psus.length > 0 || displays.length > 0;
-    var swColW = switches.length ? 160 : 0;
-    var leftColW = hasLeftCol ? 250 : 40;
-    var masterAreaX = leftColW + swColW;
-
-    // Place left column: PLCs / CR controllers at top, PSUs middle, extra Displays bottom
-    var leftY = 110;
-    for (var pi0 = 0; pi0 < plcs.length; pi0++) {
-      moveNode(plcs[pi0], 60, leftY);
-      leftY += plcs[pi0].h + 55;
-    }
-    var psuStartY = Math.max(330, leftY);
-    for (var pu0 = 0; pu0 < psus.length; pu0++) {
-      moveNode(psus[pu0], 70, psuStartY);
-      psuStartY += psus[pu0].h + 50;
-    }
-    var dispY = Math.max(520, psuStartY);
-    for (var di0 = 0; di0 < displays.length; di0++) {
-      moveNode(displays[di0], 60, dispY);
-      dispY += displays[di0].h + 50;
-    }
-
-    // Place Switches in their own clean column between PLC and Masters
-    for (var swi = 0; swi < switches.length; swi++) {
-      moveNode(switches[swi], leftColW + 20, 145 + swi * 210);
-    }
-
-    // Starter-template style split-row placement per Master:
-    // - Bottom-M12 sensors (port y > 0.5, e.g. O6D100, R1D102, PN2094) go in a TOP ROW
-    //   to the right of the master -> single clean L-bend UP into their bottom M12!
-    // - Top-M12 sensors (port y <= 0.5, e.g. VVB306, PQC612, TW7000) go in a BOTTOM ROW
-    //   below the master -> single clean L-bend DOWN into their top M12!
-    var masterY = 230;
-    var topSensorY = 95;
-    var bottomSensorY = 540;
-    var ioBuckets = [];
-    var cursor = 0;
-    var blockCursorX = masterAreaX;
-
-    for (var mIdx = 0; mIdx < masters.length; mIdx++) {
-      var m = masters[mIdx];
-      var countHere = (mIdx === masters.length - 1) ? (ioDevices.length - cursor) : Math.min(perMaster, ioDevices.length - cursor);
-      var bucket = ioDevices.slice(cursor, cursor + countHere);
-      cursor += countHere;
-
-      var topRowDevs = [];
-      var botRowDevs = [];
-      for (var bk = 0; bk < bucket.length; bk++) {
-        var dp0 = bucket[bk].points.length ? bucket[bk].points[0] : [0.5, 0.02];
-        if (dp0[1] > 0.5) topRowDevs.push(bucket[bk]);
-        else botRowDevs.push(bucket[bk]);
-      }
-
-      // Position master on left side of its zone (giving room to the right for top-row sensors,
-      // and left-offset room if bottom-row has sensors on the left)
-      var leftLead = botRowDevs.length >= 2 ? 120 : 60;
-      var mxPos = blockCursorX + leftLead;
-      moveNode(m, mxPos, masterY);
-
-      // Top row (bottom-M12 sensors): neatly spaced to the right of the master
-      var topStartX = mxPos + m.w + 100;
-      for (var tIdx = 0; tIdx < topRowDevs.length; tIdx++) {
-        var td = topRowDevs[tIdx];
-        moveNode(td, topStartX + tIdx * sensorGap + Math.round((80 - td.w) / 2), topSensorY + (100 - td.h));
-      }
-
-      // Bottom row (top-M12 sensors): 1st sits slightly left of master, rest flow to the right
-      var botStartX = (botRowDevs.length >= 2) ? (mxPos - 105) : (mxPos + m.w + 80);
-      for (var bIdx = 0; bIdx < botRowDevs.length; bIdx++) {
-        var bd = botRowDevs[bIdx];
-        moveNode(bd, botStartX + bIdx * sensorGap + Math.round((80 - bd.w) / 2), bottomSensorY);
-      }
-
-      ioBuckets.push({ top: topRowDevs, bottom: botRowDevs });
-      var rightMost = Math.max(
-        mxPos + m.w + 120,
-        topRowDevs.length ? (topStartX + topRowDevs.length * sensorGap) : 0,
-        botRowDevs.length ? (botStartX + botRowDevs.length * sensorGap) : 0
-      );
-      blockCursorX = rightMost + 60;
-    }
-    // If sensors exist with no master, line them up cleanly
-    if (!masters.length && ioDevices.length) {
-      for (var fi = 0; fi < ioDevices.length; fi++) {
-        moveNode(ioDevices[fi], masterAreaX + fi * sensorGap, 220);
-      }
-      blockCursorX = masterAreaX + ioDevices.length * sensorGap + 80;
-    }
-
-    // Resize page to fit cleanly
-    var pageW = Math.max(1120, blockCursorX + 40);
-    var pageH = Math.max(760, dispY + 60, bottomSensorY + 180);
-    model.setAttribute("pageWidth", String(pageW));
-    model.setAttribute("pageHeight", String(pageH));
-
-    // Track already-connected pairs & occupied ports from user-drawn edges
-    var wiredPair = {};
-    var usedPorts = {};
-    var hasEthIn = {}, hasPwrIn = {}, hasIoIn = {};
-
-    function markPortUsed(devId, pt) {
-      if (!devId || !pt) return;
-      usedPorts[devId + "@" + pt[0].toFixed(2) + "," + pt[1].toFixed(2)] = true;
-    }
-    function isPortUsed(devId, pt) {
-      return !!usedPorts[devId + "@" + pt[0].toFixed(2) + "," + pt[1].toFixed(2)];
-    }
-
-    for (var ei = 0; ei < existingEdges.length; ei++) {
-      var e = existingEdges[ei];
-      if (e.source && e.target) {
-        wiredPair[e.source + "->" + e.target] = true;
-        wiredPair[e.target + "->" + e.source] = true;
-      }
-      var colM = e.style.match(/strokeColor=([^;]+)/i);
-      var col = colM ? colM[1].toUpperCase() : "";
-      var exM = e.style.match(/exitX=([0-9.]+);exitY=([0-9.]+)/);
-      var enM = e.style.match(/entryX=([0-9.]+);entryY=([0-9.]+)/);
-      if (exM && e.source) markPortUsed(e.source, [parseFloat(exM[1]), parseFloat(exM[2])]);
-      if (enM && e.target) markPortUsed(e.target, [parseFloat(enM[1]), parseFloat(enM[2])]);
-      if (col === "#FF0000" || col === "#E53935") { hasPwrIn[e.target] = true; hasPwrIn[e.source] = true; }
-      else if (col === "#5FB98E" || col === "#00A651") { hasEthIn[e.target] = true; }
-      else { hasIoIn[e.target] = true; hasIoIn[e.source] = true; }
-    }
-
-    function nextUid() { return "aw_" + (maxId++); }
-    var addedEth = 0, addedPwr = 0, addedIo = 0, unwiredIo = 0;
-
-    function appendCable(src, tgt, color, ex, ey, enx, eny, waypoints, plugStart, plugEnd, srcDir, tgtDir) {
-      if (wiredPair[src + "->" + tgt]) return false;
-      wiredPair[src + "->" + tgt] = true;
-      wiredPair[tgt + "->" + src] = true;
-      markPortUsed(src, [ex, ey]);
-      markPortUsed(tgt, [enx, eny]);
-
-      var cid = nextUid();
-      var edge = doc.createElement("mxCell");
-      edge.setAttribute("id", cid);
-      edge.setAttribute("value", "");
-      var dirStyle = (srcDir ? "sourcePortConstraint=" + srcDir + ";" : "") + (tgtDir ? "targetPortConstraint=" + tgtDir + ";" : "");
-      edge.setAttribute("style",
-        "edgeStyle=orthogonalEdgeStyle;rounded=1;arcSize=20;jettySize=10;html=1;endArrow=none;startArrow=none;strokeWidth=4;strokeColor=" + color + ";" +
-        "exitX=" + ex.toFixed(3) + ";exitY=" + ey.toFixed(3) + ";exitDx=0;exitDy=0;exitPerimeter=0;" +
-        "entryX=" + enx.toFixed(3) + ";entryY=" + eny.toFixed(3) + ";entryDx=0;entryDy=0;entryPerimeter=0;" +
-        dirStyle
-      );
-      edge.setAttribute("edge", "1");
-      edge.setAttribute("parent", "1");
-      edge.setAttribute("source", src);
-      edge.setAttribute("target", tgt);
-      var g = doc.createElement("mxGeometry");
-      g.setAttribute("relative", "1");
-      g.setAttribute("as", "geometry");
-      if (waypoints && waypoints.length) {
-        var arr = doc.createElement("Array");
-        arr.setAttribute("as", "points");
-        for (var wi = 0; wi < waypoints.length; wi++) {
-          var ptEl = doc.createElement("mxPoint");
-          ptEl.setAttribute("x", String(Math.round(waypoints[wi][0])));
-          ptEl.setAttribute("y", String(Math.round(waypoints[wi][1])));
-          arr.appendChild(ptEl);
-        }
-        g.appendChild(arr);
-      }
-      edge.appendChild(g);
-      root.appendChild(edge);
-
-      var pStyle = makeM12PlugStyle(color);
-      function addPlug(pos) {
-        var pc = doc.createElement("mxCell");
-        pc.setAttribute("id", nextUid());
-        pc.setAttribute("value", "");
-        pc.setAttribute("style", pStyle);
-        pc.setAttribute("vertex", "1");
-        pc.setAttribute("connectable", "0");
-        pc.setAttribute("parent", cid);
-        var pg = doc.createElement("mxGeometry");
-        pg.setAttribute("x", String(pos));
-        pg.setAttribute("relative", "1");
-        pg.setAttribute("width", "12");
-        pg.setAttribute("height", "12");
-        pg.setAttribute("as", "geometry");
-        var off = doc.createElement("mxPoint");
-        off.setAttribute("x", "-6");
-        off.setAttribute("y", "-6");
-        off.setAttribute("as", "offset");
-        pg.appendChild(off);
-        pc.appendChild(pg);
-        root.appendChild(pc);
-      }
-      if (plugStart) addPlug(-1);
-      if (plugEnd) addPlug(1);
-      return true;
-    }
-
-    function masterPorts(m) {
-      var pts = m.points || [];
-      var ethIn = pts[0] || [0.255, 0.188];
-      var ethOut = pts[1] || [0.745, 0.188];
-      var pwrIn = pts[2] || [0.255, 0.342];
-      var canDaisyPwr = /\b(AL14|AL15|AL16)\w{2}/i.test(m.val || "") || pts.length >= 12;
-      var pwrOut = canDaisyPwr ? (pts[3] || [0.745, 0.342]) : null;
-      var ioStart = (pts.length >= 12) ? 4 : (pts.length >= 7 ? 3 : 0);
-      var io = pts.slice(ioStart);
-      if (!io.length) io = [[0.255, 0.480], [0.745, 0.480], [0.255, 0.612], [0.745, 0.612], [0.255, 0.742], [0.745, 0.742], [0.255, 0.874], [0.745, 0.874]];
-      return { ethIn: ethIn, ethOut: ethOut, pwrIn: pwrIn, pwrOut: pwrOut, io: io };
-    }
-
-    function nearest(node, list) {
-      var best = null, bd = Infinity;
-      for (var k = 0; k < list.length; k++) {
-        var d = Math.hypot(list[k].cx - node.cx, list[k].cy - node.cy);
-        if (d < bd) { bd = d; best = list[k]; }
-      }
-      return best;
-    }
-
-    // 1. Wire Ethernet (green #5FB98E) with clean non-overlapping elbows
-    if (switches.length) {
-      var sw = switches[0];
-      var swIsM12 = sw.points.length >= 4;
-      var swEthPorts = swIsM12 ? sw.points.slice(1) : [[0, 0.5], [1, 0.5], [0.5, 0], [0.5, 1]];
-      var swPortIdx = 0;
-      function nextSwPort() {
-        var p = swEthPorts[swPortIdx % swEthPorts.length];
-        swPortIdx++;
-        return p;
-      }
-      if (plcs.length) {
-        var p0 = plcs[0];
-        var plcPt = p0.isCrController ? [0.65, 0.98] : (p0.points.length ? p0.points[0] : [1.0, 0.5]);
-        var sp = nextSwPort();
-        var swY = sw.y + sw.h * sp[1];
-        if (appendCable(p0.id, sw.id, "#5FB98E", plcPt[0], plcPt[1], sp[0], sp[1], [[sw.x - 28, swY]], p0.points.length > 0, swIsM12, p0.isCrController ? "south" : "east", "west")) addedEth++;
-      }
-      for (var mi = 0; mi < masters.length; mi++) {
-        if (hasEthIn[masters[mi].id]) continue;
-        var mp = masterPorts(masters[mi]);
-        var sp2 = nextSwPort();
-        var mEthY = masters[mi].y + masters[mi].h * mp.ethIn[1];
-        if (appendCable(sw.id, masters[mi].id, "#5FB98E", sp2[0], sp2[1], mp.ethIn[0], mp.ethIn[1], [[masters[mi].x - 44, mEthY]], swIsM12, true, "east", "west")) addedEth++;
-      }
-      for (var di = 0; di < displays.length; di++) {
-        if (hasEthIn[displays[di].id]) continue;
-        var dp = [0.65, 0.98];
-        var sp3 = nextSwPort();
-        if (appendCable(sw.id, displays[di].id, "#5FB98E", sp3[0], sp3[1], dp[0], dp[1], [[sw.x - 22, displays[di].y + displays[di].h + 24]], swIsM12, true, "west", "south")) addedEth++;
-      }
-    } else if (masters.length) {
-      if (plcs.length && !hasEthIn[masters[0].id]) {
-        var plc0 = plcs[0];
-        var plcPt0 = plc0.isCrController ? [0.65, 0.98] : (plc0.points.length ? plc0.points[0] : [1.0, 0.5]);
-        var mp0 = masterPorts(masters[0]);
-        var ethY = masters[0].y + masters[0].h * mp0.ethIn[1];
-        var ethWps = plc0.isCrController
-          ? [[plc0.x + plc0.w * 0.65, plc0.y + plc0.h + 22], [masters[0].x - 52, plc0.y + plc0.h + 22], [masters[0].x - 52, ethY]]
-          : [[masters[0].x - 52, ethY]];
-        if (appendCable(plc0.id, masters[0].id, "#5FB98E", plcPt0[0], plcPt0[1], mp0.ethIn[0], mp0.ethIn[1], ethWps, plc0.points.length > 0, true, plc0.isCrController ? "south" : "east", "west")) addedEth++;
-      }
-      for (var mj = 1; mj < masters.length; mj++) {
-        if (hasEthIn[masters[mj].id]) continue;
-        var prevM = masterPorts(masters[mj - 1]);
-        var currM = masterPorts(masters[mj]);
-        if (appendCable(masters[mj - 1].id, masters[mj].id, "#5FB98E", prevM.ethOut[0], prevM.ethOut[1], currM.ethIn[0], currM.ethIn[1], null, true, true, "east", "west")) addedEth++;
-      }
-    }
-
-    // 2. Wire 24V DC Power (red #FF0000) — daisy-chain AL14xx/AL15xx/AL16xx masters (XD2 -> XD1)
-    for (var mPwr = 1; mPwr < masters.length; mPwr++) {
-      if (hasPwrIn[masters[mPwr].id]) continue;
-      var prevMPorts = masterPorts(masters[mPwr - 1]);
-      if (prevMPorts.pwrOut) {
-        var currMPorts = masterPorts(masters[mPwr]);
-        if (appendCable(masters[mPwr - 1].id, masters[mPwr].id, "#FF0000", prevMPorts.pwrOut[0], prevMPorts.pwrOut[1], currMPorts.pwrIn[0], currMPorts.pwrIn[1], null, true, true, "east", "west")) {
-          addedPwr++;
-          hasPwrIn[masters[mPwr].id] = true;
-        }
-      }
-    }
-    if (psus.length) {
-      var crControllers = plcs.filter(function (p) { return p.isCrController; });
-      var pwrTargets = masters.concat(switches, displays, crControllers);
-      for (var ptIdx = 0; ptIdx < pwrTargets.length; ptIdx++) {
-        var tgt = pwrTargets[ptIdx];
-        if (hasPwrIn[tgt.id]) continue;
-        var psu = nearest(tgt, psus);
-        var psuPts = psu.points.length ? psu.points : [[1.0, 0.5]];
-        var psuPt = psuPts[ptIdx % psuPts.length];
-        var tgtPt = (tgt.role === "master") ? masterPorts(tgt).pwrIn
-          : (tgt.isCrController || tgt.role === "cr_display" ? [0.35, 0.98] : (tgt.points.length ? tgt.points[0] : [0.5, 1.0]));
-        var wpsPwr = null;
-        var pwrTgtDir = (tgt.role === "master" || tgt.role === "switch") ? "west" : "south";
-        if (tgt.role === "master") {
-          var py = tgt.y + tgt.h * tgtPt[1];
-          var busY = Math.max(psu.y + psu.h * 0.5, 365) + ptIdx * 16;
-          wpsPwr = [[tgt.x - 36, busY], [tgt.x - 36, py]];
-        } else if (tgt.isCrController) {
-          wpsPwr = [[tgt.x + tgt.w * 0.35, psu.y - 22]];
-        }
-        if (appendCable(psu.id, tgt.id, "#FF0000", psuPt[0], psuPt[1], tgtPt[0], tgtPt[1], wpsPwr, psu.points.length > 0, tgt.points.length > 0, psuPt[1] > 0.8 ? "south" : "east", pwrTgtDir)) addedPwr++;
-      }
-    }
-
-    // 3. Wire IO-Link Sensors & Hubs with single-elbow L-bends (Starter-Template style!)
-    for (var bm = 0; bm < masters.length; bm++) {
-      var m = masters[bm];
-      var mIo = masterPorts(m).io;
-      var bkt = ioBuckets[bm] || { top: [], bottom: [] };
-      var leftIoPorts = mIo.filter(function (p) { return p[0] < 0.5 && !isPortUsed(m.id, p); });
-      var rightIoPorts = mIo.filter(function (p) { return p[0] >= 0.5 && !isPortUsed(m.id, p); });
-
-      // Top row (bottom-M12 sensors, left to right): connect to UPPER right ports -> single L-bend UP!
-      for (var tr = 0; tr < bkt.top.length; tr++) {
-        var devT = bkt.top[tr];
-        var chT = rightIoPorts.shift() || leftIoPorts.shift();
-        if (!chT) { unwiredIo++; continue; }
-        var devPtT = devT.points.length ? devT.points[0] : [0.5, 0.98];
-        var portYT = m.y + m.h * chT[1];
-        var devAxT = devT.x + devT.w * devPtT[0];
-        var isLPT = chT[0] < 0.5;
-        var wpsT = isLPT
-          ? [[m.x - 24 - tr * 14, portYT], [m.x - 24 - tr * 14, devT.y + devT.h + 24 + tr * 12], [devAxT, devT.y + devT.h + 24 + tr * 12]]
-          : [[devAxT, portYT]];
-        if (appendCable(m.id, devT.id, "#2E2E2E", chT[0], chT[1], devPtT[0], devPtT[1], wpsT, true, true, isLPT ? "west" : "east", "south")) addedIo++;
-      }
-
-      // Bottom row (top-M12 sensors):
-      // Sensors positioned left of master -> lower LEFT port (single L-bend DOWN)
-      // Sensors positioned right of master -> remaining RIGHT ports (outermost sensor gets higher port -> zero crossings!)
-      var botLeft = bkt.bottom.filter(function (d) { return d.cx < m.cx; });
-      var botRight = bkt.bottom.filter(function (d) { return d.cx >= m.cx; });
-
-      for (var bl = 0; bl < botLeft.length; bl++) {
-        var devBL = botLeft[bl];
-        var chBL = leftIoPorts.pop() || rightIoPorts.pop();
-        if (!chBL) { unwiredIo++; continue; }
-        var devPtBL = devBL.points.length ? devBL.points[0] : [0.5, 0.02];
-        var portYBL = m.y + m.h * chBL[1];
-        var devAxBL = devBL.x + devBL.w * devPtBL[0];
-        if (appendCable(m.id, devBL.id, "#2E2E2E", chBL[0], chBL[1], devPtBL[0], devPtBL[1], [[devAxBL, portYBL]], true, true, chBL[0] < 0.5 ? "west" : "east", "north")) addedIo++;
-      }
-
-      // Right-of-master bottom sensors: wire rightmost first with highest remaining right port -> nested L-bends, ZERO crossings!
-      for (var br = botRight.length - 1; br >= 0; br--) {
-        var devBR = botRight[br];
-        var chBR = rightIoPorts.shift() || leftIoPorts.pop();
-        if (!chBR) { unwiredIo++; continue; }
-        var devPtBR = devBR.points.length ? devBR.points[0] : [0.5, 0.02];
-        var portYBR = m.y + m.h * chBR[1];
-        var devAxBR = devBR.x + devBR.w * devPtBR[0];
-        var isLPBR = chBR[0] < 0.5;
-        var wpsBR = isLPBR
-          ? [[m.x - 24 - br * 14, portYBR], [m.x - 24 - br * 14, devBR.y - 24 - br * 12], [devAxBR, devBR.y - 24 - br * 12]]
-          : [[devAxBR, portYBR]];
-        if (appendCable(m.id, devBR.id, "#2E2E2E", chBR[0], chBR[1], devPtBR[0], devPtBR[1], wpsBR, true, true, isLPBR ? "west" : "east", "north")) addedIo++;
-      }
-    }
-
-    var totalAdded = addedEth + addedPwr + addedIo;
-    var newXml = new XMLSerializer().serializeToString(doc);
-    loadDiagramIntoEditor(newXml, currentDocTitle);
-    var summary = "Auto-arranged & wired " + totalAdded + " cable(s) (" + addedEth + " Ethernet, " + addedPwr + " 24VDC, " + addedIo + " IO-Link).";
-    if (unwiredIo) {
-      toast(summary + "\n" + unwiredIo + " device(s) had no free IO-Link port — add another master or hub.", "error", 7000);
-    } else {
-      toast(summary, "success", 5000);
-    }
-  }
-
-  // ---------------------------------------------------------------------
-  // Quick Build & URL Auto-Builder (?plc=...&psu=...&master=...&sensors=...)
-  // Lets sales engineers or Copilot generate a complete M12-wired draw.io
-  // diagram directly from part numbers using our hosted shape libraries.
-  // ---------------------------------------------------------------------
-  var catalogIndexCache = null;
-  var libraryXmlCache = {};
   function makeM12PlugStyle(cableColor) {
     var fill = (cableColor && cableColor.toUpperCase() !== "#2E2E2E") ? cableColor : "#F28C28";
     return "ellipse;html=1;aspect=fixed;fillColor=" + fill + ";strokeColor=#8C8C8C;strokeWidth=2.5;m12plug=1;movable=0;resizable=0;rotatable=0;deletable=0;editable=0;cloneable=0;";
@@ -1558,73 +1026,161 @@
       .replace(/\n/g, "&#xa;");
   }
 
-  function parseSpecList(raw) {
-    var out = [];
-    if (!raw) return out;
-    var parts = String(raw).split(/[\n,;]+/);
-    for (var i = 0; i < parts.length; i++) {
-      var tok = parts[i].trim();
-      if (!tok || /^none$/i.test(tok)) continue;
-      var qty = 1;
-      var mLead = tok.match(/^(\d+)\s*[xX×]\s*(.+)$/);
-      var mTrail = !mLead && tok.match(/^(.+?)\s*[xX×]\s*(\d+)$/);
-      if (mLead) { qty = Math.min(32, Math.max(1, parseInt(mLead[1], 10))); tok = mLead[2].trim(); }
-      else if (mTrail) { qty = Math.min(32, Math.max(1, parseInt(mTrail[2], 10))); tok = mTrail[1].trim(); }
-      for (var q = 0; q < qty; q++) out.push(tok);
-    }
-    return out;
+  function parseStylePoints(style) {
+    var pts = [];
+    if (!style) return pts;
+    var m = style.match(/points=\[(.*?)\];/);
+    if (!m) return pts;
+    var re = /\[([0-9.]+),([0-9.]+),/g, hit;
+    while ((hit = re.exec(m[1])) !== null) pts.push([parseFloat(hit[1]), parseFloat(hit[2])]);
+    return pts;
   }
+
+  function stripHtmlText(raw) {
+    if (!raw) return "";
+    return raw.replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim();
+  }
+
+  // One M12 cable (plus its two connector dots) as draw.io XML.
+  // dx/dy shift the engine's local coordinates (used when appending a zone).
+  function cableToXml(c, id, dx, dy) {
+    var dirStyle = (c.srcDir ? "sourcePortConstraint=" + c.srcDir + ";" : "") + (c.tgtDir ? "targetPortConstraint=" + c.tgtDir + ";" : "");
+    var style =
+      "edgeStyle=orthogonalEdgeStyle;rounded=1;arcSize=20;jettySize=10;html=1;endArrow=none;startArrow=none;strokeWidth=4;strokeColor=" + c.color + ";" +
+      "exitX=" + c.ex.toFixed(3) + ";exitY=" + c.ey.toFixed(3) + ";exitDx=0;exitDy=0;exitPerimeter=0;" +
+      "entryX=" + c.enx.toFixed(3) + ";entryY=" + c.eny.toFixed(3) + ";entryDx=0;entryDy=0;entryPerimeter=0;" + dirStyle;
+    var pts = "";
+    if (c.wps && c.wps.length) {
+      pts = '<Array as="points">' + c.wps.map(function (p) {
+        return '<mxPoint x="' + Math.round(p.x + (dx || 0)) + '" y="' + Math.round(p.y + (dy || 0)) + '"/>';
+      }).join("") + "</Array>";
+    }
+    var xml = '<mxCell id="' + id + '" value="" style="' + escapeXmlAttr(style) + '" edge="1" parent="1" source="' + c.src + '" target="' + c.tgt + '">' +
+      '<mxGeometry relative="1" as="geometry">' + pts + "</mxGeometry></mxCell>";
+    var plug = makeM12PlugStyle(c.color);
+    if (c.plugStart) xml += '<mxCell id="' + id + '_a" value="" style="' + plug + '" vertex="1" connectable="0" parent="' + id + '"><mxGeometry x="-1" relative="1" width="12" height="12" as="geometry"><mxPoint x="-6" y="-6" as="offset"/></mxGeometry></mxCell>';
+    if (c.plugEnd) xml += '<mxCell id="' + id + '_b" value="" style="' + plug + '" vertex="1" connectable="0" parent="' + id + '"><mxGeometry x="1" relative="1" width="12" height="12" as="geometry"><mxPoint x="-6" y="-6" as="offset"/></mxGeometry></mxCell>';
+    return xml;
+  }
+
+  function planSummary(plan) {
+    var s = plan.stats;
+    return "Wired " + (s.eth + s.pwr + s.io) + " cable(s): " + s.eth + " Ethernet, " + s.pwr + " 24 V DC, " + s.io + " IO-Link.";
+  }
+
+  // ---------------------------------------------------------------------
+  // Auto-Wire: reads the devices already on the canvas, arranges them and
+  // wires every port with the same engine Quick Build uses.
+  // ---------------------------------------------------------------------
+  function autoWireDiagramXml(xml) {
+    var doc = new DOMParser().parseFromString(xml, "text/xml");
+    var model = doc.querySelector("mxGraphModel");
+    var root = model && model.querySelector("root");
+    if (!root) { toast("Auto-Wire could not read the diagram XML.", "error", 5000); return; }
+
+    // drop every existing cable (and its connector dots) so stale waypoints never survive a re-layout
+    var all = Array.from(root.querySelectorAll("mxCell"));
+    var edgeIds = {};
+    all.forEach(function (c) { if (c.getAttribute("edge") === "1") edgeIds[c.getAttribute("id") || ""] = true; });
+    all.forEach(function (c) {
+      if (edgeIds[c.getAttribute("id") || ""] || edgeIds[c.getAttribute("parent") || ""]) c.parentNode.removeChild(c);
+    });
+
+    var items = [], textLabels = [];
+    Array.from(root.querySelectorAll("mxCell")).forEach(function (c) {
+      if (c.getAttribute("vertex") !== "1" || c.getAttribute("parent") !== "1") return;
+      var geo = c.querySelector("mxGeometry");
+      if (!geo) return;
+      var style = c.getAttribute("style") || "";
+      if (/m12plug=1/i.test(style)) return;
+      var w = parseFloat(geo.getAttribute("width") || "0"), h = parseFloat(geo.getAttribute("height") || "0");
+      if (w <= 0 || h <= 0) return;
+      var x = parseFloat(geo.getAttribute("x") || "0"), y = parseFloat(geo.getAttribute("y") || "0");
+      var val = stripHtmlText(c.getAttribute("value") || "");
+      if (!/shape=image/i.test(style)) {
+        var r = Engine.classifyLabel(val);
+        var isBlock = !/^text;/.test(style) && /fillColor=/.test(style);
+        if (isBlock && (r === "switch" || r === "plc")) {
+          items.push({ cell: c, geo: geo, id: c.getAttribute("id"), val: val, style: style, x: x, y: y, w: w, h: h, points: [], role: r });
+        } else if (val) {
+          textLabels.push({ geo: geo, val: val, x: x, y: y, cx: x + w / 2, cy: y + h / 2, used: false });
+        }
+        return;
+      }
+      items.push({ cell: c, geo: geo, id: c.getAttribute("id"), val: val, style: style, x: x, y: y, w: w, h: h, points: parseStylePoints(style) });
+    });
+
+    // unlabeled devices pick up the nearest free text label (it then moves with the device)
+    items.forEach(function (it) {
+      if (it.val) return;
+      var best = null, bd = 145;
+      textLabels.forEach(function (t) {
+        if (t.used || /^\s*(customer|discount|qty\.?)\b/i.test(t.val)) return;
+        var dx = Math.abs(t.cx - it.x - it.w / 2);
+        var dy = t.cy < it.y ? it.y - t.cy : (t.cy > it.y + it.h ? t.cy - (it.y + it.h) : 0);
+        var d = Math.hypot(dx, dy);
+        if (d < bd) { bd = d; best = t; }
+      });
+      if (best) { best.used = true; it.val = best.val; it.label = best; }
+    });
+
+    var nodes = [];
+    items.forEach(function (it) {
+      var role = it.role || Engine.classifyLabel(it.val) || (it.points.length >= 10 ? "master" : (it.points.length ? "sensor" : null));
+      if (!role) return;
+      var hubTag = it.style.match(/qbhub=([^;]+)/);
+      nodes.push({ id: it.id, label: it.val, role: role, w: it.w, h: it.h, x: it.x, y: it.y, points: it.points, hubId: hubTag ? hubTag[1] : null, _it: it });
+    });
+    if (!nodes.some(function (n) { return n.role === "master" || n.role === "switch" || n.role === "psu" || n.role === "plc" || n.role === "cr"; })) {
+      toast("Place at least one controller, IO-Link master, switch, or power supply on the canvas first.", "error", 5000);
+      return;
+    }
+
+    var plan = Engine.plan(nodes, { sequential: false });
+
+    plan.nodes.forEach(function (n) {
+      var it = n._it;
+      var dx = n.x - it.x, dy = n.y - it.y;
+      it.geo.setAttribute("x", String(Math.round(n.x)));
+      it.geo.setAttribute("y", String(Math.round(n.y)));
+      if (it.label) {
+        it.label.geo.setAttribute("x", String(Math.round(it.label.x + dx)));
+        it.label.geo.setAttribute("y", String(Math.round(it.label.y + dy)));
+      }
+    });
+
+    var prefix = "aw" + Date.now().toString(36) + "_";
+    var xmlCables = plan.cables.map(function (c, i) { return cableToXml(c, prefix + i, 0, 0); }).join("");
+    var frag = new DOMParser().parseFromString("<wrap>" + xmlCables + "</wrap>", "text/xml");
+    Array.from(frag.documentElement.children).forEach(function (n) { root.appendChild(doc.importNode(n, true)); });
+
+    model.setAttribute("pageWidth", String(Math.round(plan.bounds.w)));
+    model.setAttribute("pageHeight", String(Math.round(plan.bounds.h)));
+    loadDiagramIntoEditor(new XMLSerializer().serializeToString(doc), currentDocTitle);
+
+    var msg = "Auto-arranged. " + planSummary(plan);
+    if (plan.warnings.length) toast(msg + "\n" + plan.warnings.join("\n"), "error", 9000);
+    else toast(msg, "success", 5000);
+  }
+
+  // ---------------------------------------------------------------------
+  // Quick Build: part-number resolution
+  // ---------------------------------------------------------------------
+  var catalogIndexCache = null;
+  var libraryXmlCache = {};
 
   function fetchCatalogIndex() {
     if (catalogIndexCache) return Promise.resolve(catalogIndexCache);
-    var url = (location.protocol === "http:" || location.protocol === "https:")
-      ? "catalog-index.json"
-      : (BASE_URL + "catalog-index.json");
+    var url = (location.protocol === "http:" || location.protocol === "https:") ? "catalog-index.json" : (BASE_URL + "catalog-index.json");
     return fetch(url).then(function (r) {
       if (!r.ok) throw new Error("Could not load catalog-index.json (" + r.status + ")");
       return r.json();
-    }).then(function (idx) {
-      catalogIndexCache = idx;
-      return idx;
-    });
-  }
-
-  function lookupInIndex(idx, token) {
-    var u = token.trim().toUpperCase();
-    if (!u) return null;
-    if (idx.aliases && idx.aliases[u]) return idx.aliases[u];
-    if (idx.skus && idx.skus[u]) return idx.skus[u];
-    // Try wildcard family fallbacks (e.g. PN2099 -> PN20XX -> PN2XXX -> PNXXXX)
-    if (/^[A-Z0-9]{6}$/.test(u)) {
-      var tries = [
-        u.slice(0, 5) + "X",
-        u.slice(0, 4) + "XX",
-        u.slice(0, 3) + "XXX",
-        u.slice(0, 2) + "XXXX",
-        u.slice(0, 4) + "X" + u.slice(5)
-      ];
-      for (var i = 0; i < tries.length; i++) {
-        if (idx.skus[tries[i]]) return idx.skus[tries[i]];
-      }
-    }
-    // Longest prefix match against indexed SKUs (min 3 chars)
-    if (u.length >= 3) {
-      var keys = Object.keys(idx.skus);
-      for (var len = Math.min(5, u.length); len >= 3; len--) {
-        var pref = u.slice(0, len);
-        for (var k = 0; k < keys.length; k++) {
-          if (keys[k].slice(0, len) === pref) return idx.skus[keys[k]];
-        }
-      }
-    }
-    return null;
+    }).then(function (idx) { catalogIndexCache = idx; return idx; });
   }
 
   function fetchLibraryItems(libFile) {
     if (libraryXmlCache[libFile]) return Promise.resolve(libraryXmlCache[libFile]);
-    var url = (location.protocol === "http:" || location.protocol === "https:")
-      ? encodeURIComponent(libFile)
-      : (BASE_URL + encodeURIComponent(libFile));
+    var url = (location.protocol === "http:" || location.protocol === "https:") ? encodeURIComponent(libFile) : (BASE_URL + encodeURIComponent(libFile));
     return fetch(url).then(function (r) {
       if (!r.ok) throw new Error("Could not load library " + libFile);
       return r.text();
@@ -1636,446 +1192,560 @@
     });
   }
 
-  function extractShapeMeta(item) {
-    var xml = item.xml || "";
-    var mStyle = xml.match(/style="([^"]+)"/);
-    var style = mStyle ? mStyle[1] : "";
-    var pts = [];
-    var mPts = style.match(/points=\[(.*?)\];/);
-    if (mPts) {
-      var re = /\[([0-9.]+),([0-9.]+),/g, m;
-      while ((m = re.exec(mPts[1])) !== null) {
-        pts.push([parseFloat(m[1]), parseFloat(m[2])]);
-      }
-    }
-    return {
-      style: style,
-      w: Number(item.w) || 80,
-      h: Number(item.h) || 80,
-      title: item.title || "",
-      points: pts
-    };
+  function titleOfHit(idx, hit) {
+    var t = hit && idx.t && idx.t[hit[0] + "," + hit[1]];
+    return t ? t[0] : "";
   }
 
-  function makeDevStyle(baseStyle, topLabel) {
-    var s = baseStyle
-      .replace(/verticalLabelPosition=[^;]*;?/g, "")
-      .replace(/verticalAlign=[^;]*;?/g, "");
-    if (topLabel) {
-      return s + "verticalLabelPosition=top;verticalAlign=bottom;labelPosition=center;align=center;fontSize=12;fontStyle=1;fontColor=#1A1A1A;spacingBottom=4;";
+  // status: exact (typed SKU/family is in the catalog), family (matched by a wildcard family
+  // such as AL14x2), guess (only a prefix matched - never used for a picture unless allowed), none
+  function resolveToken(idx, tok) {
+    var u = String(tok || "").trim().toUpperCase();
+    if (!u) return { status: "none" };
+    if (idx.aliases && idx.aliases[u]) return { status: "exact", hit: idx.aliases[u] };
+    if (idx.skus[u]) return { status: "exact", hit: idx.skus[u] };
+    if (/^[A-Z0-9]{6}$/.test(u)) {
+      var tries = [u.slice(0, 5) + "X", u.slice(0, 4) + "XX", u.slice(0, 3) + "XXX", u.slice(0, 2) + "XXXX",
+        u.slice(0, 4) + "X" + u.slice(5), u.slice(0, 3) + "X" + u.slice(4)];
+      for (var i = 0; i < tries.length; i++) {
+        if (idx.skus[tries[i]]) return { status: "family", hit: idx.skus[tries[i]], via: tries[i] };
+      }
     }
-    return s + "verticalLabelPosition=bottom;verticalAlign=top;labelPosition=center;align=center;fontSize=12;fontStyle=1;fontColor=#1A1A1A;spacingTop=4;";
-  }
-
-  function buildQuickDiagram(spec, existingXmlToAppend) {
-    var plcList = parseSpecList(spec.plc);
-    var psuList = parseSpecList(spec.psu);
-    var masterList = parseSpecList(spec.master);
-    var sensorList = parseSpecList(spec.sensors);
-    var titleText = (spec.title || "IO-Link System Architecture").trim();
-    var customerText = (spec.customer || "").trim();
-    var discountRaw = String(spec.discount == null ? "" : spec.discount).replace(/%/g, "").trim();
-    var discountNum = discountRaw && !isNaN(parseFloat(discountRaw)) ? parseFloat(discountRaw) : null;
-    var isAppend = !!existingXmlToAppend;
-
-    if (!plcList.length && !psuList.length && !masterList.length && !sensorList.length) {
-      toast("Enter at least one part number to build a diagram.", "error");
-      return Promise.resolve();
-    }
-
-    toast((isAppend ? "Appending zone" : "Building diagram") + " from " + (plcList.length + psuList.length + masterList.length + sensorList.length) + " device(s)...", "", 4000);
-
-    return fetchCatalogIndex().then(function (idx) {
-      var allTokens = plcList.concat(psuList, masterList, sensorList);
-      var resolved = {};
-      var neededLibIdxs = {};
-      var missing = [];
-
-      for (var i = 0; i < allTokens.length; i++) {
-        var tok = allTokens[i];
-        var hit = lookupInIndex(idx, tok);
-        if (hit) {
-          resolved[tok] = hit;
-          neededLibIdxs[hit[0]] = true;
-        } else if (missing.indexOf(tok) === -1) {
-          missing.push(tok);
+    if (u.length >= 3) {
+      var keys = Object.keys(idx.skus);
+      for (var len = Math.min(5, u.length); len >= 3; len--) {
+        var pref = u.slice(0, len);
+        for (var k = 0; k < keys.length; k++) {
+          if (keys[k].slice(0, len) === pref) return { status: "guess", hit: idx.skus[keys[k]], via: keys[k] };
         }
       }
+    }
+    return { status: "none" };
+  }
 
-      // Also include ifm logo if indexed (for fresh diagrams)
-      var logoHit = !isAppend && idx.aliases && idx.aliases.IFM_LOGO;
-      if (logoHit) neededLibIdxs[logoHit[0]] = true;
+  // "AL2301(4x PN2094, SM6020), 2x O6D100" -> entries, with hub groups
+  function splitTop(raw) {
+    var out = [], depth = 0, cur = "";
+    String(raw || "").split("").forEach(function (ch) {
+      if (ch === "(") depth++;
+      if (ch === ")") depth = Math.max(0, depth - 1);
+      if ((ch === "," || ch === ";" || ch === "\n") && depth === 0) { out.push(cur); cur = ""; }
+      else cur += ch;
+    });
+    out.push(cur);
+    return out.map(function (s) { return s.trim(); }).filter(Boolean);
+  }
 
-      var libPromises = Object.keys(neededLibIdxs).map(function (li) {
-        return fetchLibraryItems(idx.libs[Number(li)]).then(function (items) {
-          return { li: Number(li), items: items };
-        });
-      });
+  function parseEntries(raw) {
+    var entries = [];
+    splitTop(raw).forEach(function (piece) {
+      if (/^none$/i.test(piece)) return;
+      var kids = null, head = piece;
+      var g = piece.match(/^(.*?)\((.*)\)\s*$/);
+      if (g) { head = g[1].trim(); kids = parseEntries(g[2]); }
+      var qty = 1, tok = head;
+      var lead = head.match(/^(\d+)\s*[xX\u00D7]\s+(.+)$/) || head.match(/^(\d+)\s*[xX\u00D7](?=[A-Za-z])(.+)$/);
+      var trail = !lead && head.match(/^(.+?)\s+[xX\u00D7]\s*(\d+)$/);
+      if (lead) { qty = Math.min(32, Math.max(1, parseInt(lead[1], 10))); tok = lead[2].trim(); }
+      else if (trail) { qty = Math.min(32, Math.max(1, parseInt(trail[2], 10))); tok = trail[1].trim(); }
+      if (tok) entries.push({ token: tok, qty: qty, kids: kids });
+    });
+    return entries;
+  }
 
-      return Promise.all(libPromises).then(function (loaded) {
-        var byLib = {};
-        for (var j = 0; j < loaded.length; j++) byLib[loaded[j].li] = loaded[j].items;
-
-        function getMeta(tok) {
-          var h = resolved[tok];
-          if (!h) return null;
-          var it = byLib[h[0]] && byLib[h[0]][h[1]];
-          return it ? extractShapeMeta(it) : null;
-        }
-
-        // If appending, measure existing diagram's rightmost edge and prepare unique ID prefix
-        var offsetX = 0;
-        var existingDoc = null;
-        var existingRoot = null;
-        var existingModel = null;
-        var idPrefix = isAppend ? ("qb" + Date.now().toString(36) + "_") : "";
-        if (isAppend) {
-          existingDoc = new DOMParser().parseFromString(existingXmlToAppend, "text/xml");
-          existingModel = existingDoc.querySelector("mxGraphModel");
-          existingRoot = existingModel && existingModel.querySelector("root");
-          if (existingRoot) {
-            var maxRight = 0;
-            var exCells = existingRoot.querySelectorAll("mxCell[vertex='1'][parent='1']");
-            for (var ec = 0; ec < exCells.length; ec++) {
-              var eg = exCells[ec].querySelector("mxGeometry");
-              if (!eg) continue;
-              var ex = parseFloat(eg.getAttribute("x") || "0");
-              var ew = parseFloat(eg.getAttribute("width") || "0");
-              if (ex + ew > maxRight) maxRight = ex + ew;
-            }
-            offsetX = maxRight > 0 ? Math.round(maxRight + 90) : 0;
-          } else {
-            isAppend = false;
-          }
-        }
-
-        var cells = [];
-        var cid = 2;
-        function nextId() { return idPrefix + (cid++); }
-
-        function addVertex(val, style, x, y, w, h) {
-          var id = nextId();
-          cells.push(
-            '<mxCell id="' + id + '" value="' + escapeXmlAttr(val) + '" style="' + escapeXmlAttr(style) + '" vertex="1" parent="1">' +
-            '<mxGeometry x="' + Math.round(x + offsetX) + '" y="' + Math.round(y) + '" width="' + Math.round(w) + '" height="' + Math.round(h) + '" as="geometry"/></mxCell>'
-          );
-          return id;
-        }
-
-        function addM12Cable(src, tgt, color, ex, ey, enx, eny, waypoints, plugStart, plugEnd, srcDir, tgtDir) {
-          var id = nextId();
-          var dirStyle = (srcDir ? "sourcePortConstraint=" + srcDir + ";" : "") + (tgtDir ? "targetPortConstraint=" + tgtDir + ";" : "");
-          var style =
-            "edgeStyle=orthogonalEdgeStyle;rounded=1;arcSize=20;jettySize=10;html=1;endArrow=none;startArrow=none;strokeWidth=4;strokeColor=" + color + ";" +
-            "exitX=" + ex.toFixed(3) + ";exitY=" + ey.toFixed(3) + ";exitDx=0;exitDy=0;exitPerimeter=0;" +
-            "entryX=" + enx.toFixed(3) + ";entryY=" + eny.toFixed(3) + ";entryDx=0;entryDy=0;entryPerimeter=0;" +
-            dirStyle;
-          var ptsXml = "";
-          if (waypoints && waypoints.length) {
-            ptsXml = '<Array as="points">' + waypoints.map(function (p) {
-              return '<mxPoint x="' + Math.round(p[0] + offsetX) + '" y="' + Math.round(p[1]) + '"/>';
-            }).join("") + "</Array>";
-          }
-          cells.push(
-            '<mxCell id="' + id + '" value="" style="' + escapeXmlAttr(style) + '" edge="1" parent="1" source="' + src + '" target="' + tgt + '">' +
-            '<mxGeometry relative="1" as="geometry">' + ptsXml + "</mxGeometry></mxCell>"
-          );
-          var plugStyle = makeM12PlugStyle(color);
-          if (plugStart) {
-            cells.push('<mxCell id="' + nextId() + '" value="" style="' + plugStyle + '" vertex="1" connectable="0" parent="' + id + '"><mxGeometry x="-1" relative="1" width="12" height="12" as="geometry"><mxPoint x="-6" y="-6" as="offset"/></mxGeometry></mxCell>');
-          }
-          if (plugEnd) {
-            cells.push('<mxCell id="' + nextId() + '" value="" style="' + plugStyle + '" vertex="1" connectable="0" parent="' + id + '"><mxGeometry x="1" relative="1" width="12" height="12" as="geometry"><mxPoint x="-6" y="-6" as="offset"/></mxGeometry></mxCell>');
-          }
-          return id;
-        }
-
-        function placeDevice(tok, x, y, topLabel) {
-          var meta = getMeta(tok);
-          if (!meta) {
-            var pid = addVertex(tok, "rounded=1;whiteSpace=wrap;html=1;fillColor=#FFF3E0;strokeColor=#F28C28;strokeWidth=2;fontSize=12;fontStyle=1;fontColor=#1A1A1A;", x, y, 90, 64);
-            return { id: pid, x: x, y: y, w: 90, h: 64, points: [[0.5, 0.0], [0.5, 1.0]] };
-          }
-          var id = addVertex(tok, makeDevStyle(meta.style, topLabel), x, y, meta.w, meta.h);
-          return { id: id, x: x, y: y, w: meta.w, h: meta.h, points: meta.points };
-        }
-
-        // Compute dynamic zone / canvas size
-        var numMasters = Math.max(1, masterList.length);
-        var sensorsPerMaster = Math.ceil(sensorList.length / numMasters);
-        var sensorColGap = 135;
-        var masterBlockW = Math.max(360, Math.max(2, sensorsPerMaster) * sensorColGap + 80);
-        var leftColW = (plcList.length || psuList.length) ? 260 : 40;
-        var zoneW = Math.max(isAppend ? 540 : 1120, leftColW + numMasters * masterBlockW + 60);
-        var pageW = zoneW;
-        var pageH = 780;
-
-        if (isAppend) {
-          // Subtle dashed zone container for the appended skid/zone
-          addVertex("", "rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#94A3B8;strokeWidth=1.5;dashed=1;", 12, 74, zoneW - 24, 590);
-          addVertex(titleText, "text;html=1;align=left;verticalAlign=middle;fontSize=16;fontStyle=1;fontColor=#334155;", 24, 80, Math.min(520, zoneW - 48), 28);
-        } else {
-          // Title bar & ifm logo
-          addVertex("", "rounded=0;whiteSpace=wrap;html=1;fillColor=#F58220;strokeColor=none;", 32, 12, 180, 12);
-          addVertex(titleText, "text;html=1;align=left;verticalAlign=middle;fontSize=22;fontStyle=1;fontColor=#333333;", 32, 28, 620, 34);
-          var metaX = 32;
-          if (customerText) {
-            addVertex("Customer: " + customerText, "text;html=1;align=left;verticalAlign=middle;fontSize=12;fontStyle=1;fontColor=#475569;", metaX, 64, 280, 22);
-            metaX += 290;
-          }
-          if (discountNum !== null && discountNum > 0) {
-            addVertex("Discount: " + discountNum + "%", "text;html=1;align=left;verticalAlign=middle;fontSize=12;fontStyle=1;fontColor=#475569;", metaX, 64, 140, 22);
-          }
-          if (logoHit && byLib[logoHit[0]] && byLib[logoHit[0]][logoHit[1]]) {
-            var lm = extractShapeMeta(byLib[logoHit[0]][logoHit[1]]);
-            addVertex("", lm.style, pageW - 96, 14, 68, 68);
-          }
-
-          // Compact legend (top-right next to logo)
-          var legX = pageW - 320;
-          addVertex("", "rounded=1;whiteSpace=wrap;html=1;fillColor=#F8FAFC;strokeColor=#CBD5E1;strokeWidth=1;", legX, 14, 210, 74);
-          var legRows = [
-            { y: 28, col: "#5FB98E", txt: "Ethernet (M12)" },
-            { y: 50, col: "#FF0000", txt: "24V DC Power" },
-            { y: 72, col: "#2E2E2E", txt: "IO-Link (M12)" }
-          ];
-          for (var lr = 0; lr < legRows.length; lr++) {
-            var lid = nextId();
-            cells.push('<mxCell id="' + lid + '" value="" style="endArrow=none;startArrow=none;html=1;strokeColor=' + legRows[lr].col + ';strokeWidth=4;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="' + (legX + 12) + '" y="' + legRows[lr].y + '" as="sourcePoint"/><mxPoint x="' + (legX + 74) + '" y="' + legRows[lr].y + '" as="targetPoint"/></mxGeometry></mxCell>');
-            addVertex(legRows[lr].txt, "text;html=1;align=left;verticalAlign=middle;fontSize=11;fontColor=#334155;", legX + 82, legRows[lr].y - 10, 120, 20);
-          }
-        }
-
-        // Left column: PLC (top) + PSU (bottom)
-        var plcNode = null, psuNode = null;
-        if (plcList.length) {
-          plcNode = placeDevice(plcList[0], 56, 130, true);
-        }
-        if (psuList.length) {
-          psuNode = placeDevice(psuList[0], 68, 360, false);
-        }
-
-        // Place masters + their sensors
-        var masterNodes = [];
-        var sensorCursor = 0;
-        for (var mi = 0; mi < masterList.length; mi++) {
-          var blockX = leftColW + mi * masterBlockW;
-          var mTok = masterList[mi];
-          var mMeta = getMeta(mTok);
-          var mw = mMeta ? mMeta.w : 60;
-          var mx = blockX + Math.round((masterBlockW - mw) / 2);
-          var my = 155;
-          var mNode = placeDevice(mTok, mx, my, true);
-          masterNodes.push(mNode);
-
-          // Identify Master Ethernet / Power / IO-Link ports from its verified points
-          var mPts = mNode.points || [];
-          var ethIn = mPts[0] || [0.255, 0.188];
-          var ethOut = mPts[1] || [0.745, 0.188];
-          var pwrIn = mPts[2] || [0.255, 0.342];
-          // 12-port masters have XD2 at index 3; 11-port have X01 at index 3
-          var ioStart = (mPts.length >= 12) ? 4 : 3;
-          var ioPorts = mPts.slice(ioStart);
-          if (!ioPorts.length) ioPorts = [[0.255, 0.480], [0.745, 0.480], [0.255, 0.612], [0.745, 0.612], [0.255, 0.742], [0.745, 0.742], [0.255, 0.874], [0.745, 0.874]];
-
-          // Wire Ethernet: PLC -> Master 0, or Master i-1 -> Master i
-          if (mi === 0 && plcNode) {
-            var pEx = plcNode.points.length ? plcNode.points[0][0] : 1.0;
-            var pEy = plcNode.points.length ? plcNode.points[0][1] : 0.5;
-          addM12Cable(plcNode.id, mNode.id, "#5FB98E", pEx, pEy, ethIn[0], ethIn[1], [[mx - 40, my + mNode.h * ethIn[1]]], false, true, "east", "west");
-          } else if (mi > 0) {
-            var prev = masterNodes[mi - 1];
-            var prevOut = (prev.points && prev.points[1]) || [0.745, 0.188];
-          addM12Cable(prev.id, mNode.id, "#5FB98E", prevOut[0], prevOut[1], ethIn[0], ethIn[1], null, true, true, "east", "west");
-          }
-
-          // Wire 24V DC Power: daisy-chain XD2 -> XD1 for AL14xx/AL15xx/AL16xx, else PSU -> XD1
-          var prevCanDaisyPwr = (mi > 0) && /\b(AL14|AL15|AL16)\w{2}/i.test(masterList[mi - 1] || "");
-          if (prevCanDaisyPwr) {
-            var prevMP = masterNodes[mi - 1];
-            var prevPwrOut = (prevMP.points && prevMP.points[3]) || [0.745, 0.342];
-          addM12Cable(prevMP.id, mNode.id, "#FF0000", prevPwrOut[0], prevPwrOut[1], pwrIn[0], pwrIn[1], null, true, true, "east", "west");
-          } else if (psuNode) {
-            var psPt = (psuNode.points && psuNode.points[psuNode.points.length - 1]) || [1.0, 0.5];
-            var pwrY = my + mNode.h * pwrIn[1];
-            var busY = 395 + mi * 18;
-          addM12Cable(psuNode.id, mNode.id, "#FF0000", psPt[0], psPt[1], pwrIn[0], pwrIn[1], [[mx - 32, busY], [mx - 32, pwrY]], psuNode.points.length > 0, true, psPt[1] > 0.8 ? "south" : "east", "west");
-          }
-
-        // Place & wire sensors for this master with zero-crossing nested lanes
-          var countHere = (mi === masterList.length - 1) ? (sensorList.length - sensorCursor) : Math.min(sensorsPerMaster, sensorList.length - sensorCursor);
-          var rowY = 525;
-          var totalRowW = Math.max(0, countHere - 1) * sensorColGap;
-          var rowStartX = blockX + Math.round((masterBlockW - totalRowW) / 2) - 40;
-          var placedHere = [];
-
-          for (var si = 0; si < countHere; si++) {
-            var sTok = sensorList[sensorCursor++];
-            var sMeta = getMeta(sTok);
-            var sw = sMeta ? sMeta.w : 80;
-            var sx = rowStartX + si * sensorColGap + Math.round((80 - sw) / 2);
-            placedHere.push(placeDevice(sTok, sx, rowY, false));
-          }
-
-          var leftPorts = ioPorts.filter(function (p) { return p[0] < 0.5; });
-          var rightPorts = ioPorts.filter(function (p) { return p[0] >= 0.5; });
-          var midIdx = Math.ceil(placedHere.length / 2);
-          var leftSensors = placedHere.slice(0, midIdx);
-          var rightSensors = placedHere.slice(midIdx);
-
-        function routeQbIo(portPt, sn, depth, preferRight) {
-          var sp = (sn.points && sn.points[0]) || [0.500, 0.020];
-          var isLP = portPt[0] < 0.5;
-          var laneX = isLP ? (mx - 24 - depth * 16) : (mx + mNode.w + 24 + depth * 16);
-          var sAx = sn.x + sn.w * sp[0];
-          var isBot = sp[1] > 0.5;
-          var upperY = rowY - 26 - depth * 14;
-          var wps;
-          if (isBot) {
-            var sideGapX = preferRight ? (sn.x + sn.w + 14) : (sn.x - 14);
-            var underY = sn.y + sn.h + 22;
-            wps = [[laneX, my + mNode.h * portPt[1]], [laneX, upperY], [sideGapX, upperY], [sideGapX, underY], [sAx, underY]];
-          } else {
-            wps = [[laneX, my + mNode.h * portPt[1]], [laneX, upperY], [sAx, upperY]];
-          }
-          addM12Cable(mNode.id, sn.id, "#2E2E2E", portPt[0], portPt[1], sp[0], sp[1], wps, true, true, isLP ? "west" : "east", isBot ? "south" : "north");
-        }
-
-          for (var ls = 0; ls < leftSensors.length; ls++) {
-            var mpL = leftPorts[ls] || ioPorts[ls % ioPorts.length];
-          routeQbIo(mpL, leftSensors[ls], leftSensors.length - 1 - ls, false);
-          }
-
-          for (var rs = 0; rs < rightSensors.length; rs++) {
-          var rankFromRight = rightSensors.length - 1 - rs;
-            var mpR = rightPorts[rankFromRight] || ioPorts[(leftSensors.length + rs) % ioPorts.length];
-          routeQbIo(mpR, rightSensors[rs], rs, true);
-          }
-        }
-
-        // If sensors were entered with no master, place them in a neat row
-        if (!masterList.length && sensorList.length) {
-          for (var k = 0; k < sensorList.length; k++) {
-            placeDevice(sensorList[k], leftColW + k * 140, 220, false);
-          }
-        }
-
-        var xmlDoc;
-        if (isAppend && existingDoc && existingRoot && existingModel) {
-          var fragDoc = new DOMParser().parseFromString("<wrap>" + cells.join("") + "</wrap>", "text/xml");
-          var newNodes = Array.from(fragDoc.documentElement.children);
-          for (var nn = 0; nn < newNodes.length; nn++) {
-            existingRoot.appendChild(existingDoc.importNode(newNodes[nn], true));
-          }
-          var oldPw = parseFloat(existingModel.getAttribute("pageWidth") || "1120");
-          var oldPh = parseFloat(existingModel.getAttribute("pageHeight") || "740");
-          existingModel.setAttribute("pageWidth", String(Math.max(oldPw, offsetX + zoneW + 40)));
-          existingModel.setAttribute("pageHeight", String(Math.max(oldPh, pageH)));
-          xmlDoc = new XMLSerializer().serializeToString(existingDoc);
-        } else {
-          xmlDoc =
-            '<?xml version="1.0" encoding="UTF-8"?>\n' +
-            '<mxfile host="app.diagrams.net" type="device">\n' +
-            '  <diagram id="quick-build" name="' + escapeXmlAttr(titleText) + '">\n' +
-            '    <mxGraphModel dx="' + pageW + '" dy="' + pageH + '" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="' + pageW + '" pageHeight="' + pageH + '" math="0" shadow="0">\n' +
-            '      <root>\n        <mxCell id="0"/>\n        <mxCell id="1" parent="0"/>\n        ' +
-            cells.join("\n        ") +
-            '\n      </root>\n    </mxGraphModel>\n  </diagram>\n</mxfile>';
-        }
-
-        document.getElementById("restoreBanner").style.display = "none";
-        loadDiagramIntoEditor(xmlDoc, isAppend ? currentDocTitle : titleText.replace(/[^A-Za-z0-9_-]+/g, "-"));
-        if (missing.length) {
-          toast((isAppend ? "Zone appended! " : "Diagram built! ") + "Placeholder used for unknown part(s): " + missing.join(", "), "error", 7000);
-        } else {
-          toast((isAppend ? "Appended zone with " : "Diagram built with ") + allTokens.length + " ifm devices & M12 cables!", "success", 5000);
+  // flat list of devices from the form fields, with explicit hub groups
+  function specToItems(spec) {
+    var items = [], seq = 0;
+    function add(token, fieldRole, hubId) {
+      var role = Engine.classifyLabel(token) || fieldRole;
+      var it = { id: "q" + (seq++), token: token, role: role, hubId: hubId || null };
+      items.push(it);
+      return it;
+    }
+    function addEntries(entries, fieldRole, hubId) {
+      entries.forEach(function (e) {
+        for (var i = 0; i < e.qty; i++) {
+          var it = add(e.token, fieldRole, hubId);
+          if (e.kids && i === 0) addEntries(e.kids, "sensor", it.id);
         }
       });
-    }).catch(function (err) {
-      toast("Quick Build failed: " + err.message, "error", 6000);
+    }
+    addEntries(parseEntries(spec.plc), "plc");
+    addEntries(parseEntries(spec.psu), "psu");
+    addEntries(parseEntries(spec.master), "master");
+    addEntries(parseEntries(spec.sensors), "sensor");
+    return items;
+  }
+
+  function resolveItems(idx, items, allowGuess) {
+    items.forEach(function (it) {
+      var r = resolveToken(idx, it.token);
+      it.status = r.status;
+      it.via = r.via || "";
+      it.hit = (r.status === "exact" || r.status === "family" || (r.status === "guess" && allowGuess)) ? r.hit : null;
+      it.guessHit = r.status === "guess" ? r.hit : null;
+      it.matched = titleOfHit(idx, r.hit);
     });
   }
 
-  // Modal wiring
-  var qbBackdrop = document.getElementById("qbBackdrop");
-  document.getElementById("btnQuickBuild").addEventListener("click", function () {
-    qbBackdrop.style.display = "flex";
-  });
-  document.getElementById("qbCancel").addEventListener("click", function () {
-    qbBackdrop.style.display = "none";
-  });
-  qbBackdrop.addEventListener("click", function (e) {
-    if (e.target === qbBackdrop) qbBackdrop.style.display = "none";
-  });
-  document.getElementById("qbBuild").addEventListener("click", function () {
-    qbBackdrop.style.display = "none";
-    var spec = {
+  // ---------------------------------------------------------------------
+  // Quick Build: plain-English description -> part fields
+  // ---------------------------------------------------------------------
+  var NUM_WORDS = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12 };
+  var STOP = { the: 1, of: 1, for: 1, to: 1, in: 1, on: 1, sensor: 1, sensors: 1, a: 1, an: 1, with: 1, and: 1, ifm: 1, io: 1, link: 1, io_link: 1, each: 1, system: 1, build: 1, me: 1, i: 1, need: 1, want: 1, diagram: 1, make: 1 };
+  var SYN = { temp: "temperature", tank: "level", proximity: "inductive", photo: "photoelectric", optical: "photoelectric", distance: "distance",
+    camera: "vision", vision: "vision", barcode: "code", rfid: "rfid", tag: "rfid", speed: "speed", rpm: "speed", tilt: "inclination", angle: "inclination",
+    conductive: "conductivity", ph: "analytical", humidity: "humidity" };
+  var SKIP_LIBS = /Cables|Starter|M12 cables|Wires|Protocols|Controllers|Machines|Icons|IO-Link masters|Power supplies|Mobile automation/;
+
+  function stem(w) { return w.length > 4 && /s$/.test(w) && !/ss$/.test(w) ? w.slice(0, -1) : w; }
+
+  function codeOfTitle(title) {
+    var toks = String(title).match(/\b[A-Za-z0-9]{6}\b/g) || [];
+    for (var i = 0; i < toks.length; i++) {
+      if (/[A-Za-z]/.test(toks[i]) && (/\d/.test(toks[i]) || /x{2,}$/i.test(toks[i]))) return toks[i];
+    }
+    return String(title).split(/\s+/)[0];
+  }
+
+  function bestShapes(idx, phrase, libFilter, max) {
+    var words = phrase.toLowerCase().replace(/[^a-z0-9\/ -]/g, " ").split(/\s+/).filter(Boolean)
+      .map(stem).map(function (w) { return SYN[w] || w; }).filter(function (w) { return !STOP[w] && w.length > 1; });
+    if (!words.length) return [];
+    var scored = [];
+    Object.keys(idx.t).forEach(function (key) {
+      var li = parseInt(key.split(",")[0], 10);
+      var lib = idx.libs[li];
+      if (libFilter ? !libFilter.test(lib) : SKIP_LIBS.test(lib)) return;
+      var title = idx.t[key][0].toLowerCase(), score = 0;
+      words.forEach(function (w) { if (title.indexOf(w) >= 0) score += w.length > 3 ? 10 : 4; });
+      if (!score) return;
+      var models = parseInt((title.match(/\((\d+) models?\)/) || [0, 0])[1], 10) || 0;
+      score += Math.min(models, 100) / 100 * 3 - li * 0.01;
+      scored.push({ key: key, score: score, title: idx.t[key][0] });
+    });
+    scored.sort(function (a, b) { return b.score - a.score; });
+    var seen = {}, out = [];
+    scored.forEach(function (s) {
+      var code = codeOfTitle(s.title);
+      if (seen[code] || out.length >= max) return;
+      seen[code] = 1; out.push({ code: code, title: s.title, score: s.score });
+    });
+    return out;
+  }
+
+  function parseDescription(text, idx) {
+    var res = { plc: [], psu: [], master: [], sensors: [], title: "", customer: "", discount: "", notes: [], alts: {} };
+    var t = String(text || "");
+    var mc = t.match(/customer\s*(?:name)?\s*[:=-]\s*([^,;\n]+)/i);
+    if (mc) { res.customer = mc[1].trim(); t = t.replace(mc[0], " "); }
+    var md = t.match(/discount\s*[:=-]?\s*(\d+(?:\.\d+)?)\s*%?/i) || t.match(/(\d+(?:\.\d+)?)\s*%\s*(?:discount)?/i);
+    if (md) { res.discount = md[1]; t = t.replace(md[0], " "); }
+
+    var protocolPlc = null;
+    if (/ethernet\s*\/?\s*ip|rockwell|allen/i.test(t)) protocolPlc = "ControlLogix";
+    else if (/profinet|siemens|\bs7\b/i.test(t)) protocolPlc = /s7-?1200/i.test(t) ? "S7-1200" : "S7-1500";
+
+    var phrases = t.split(/\s*(?:,|;|\n|\band\b|\bwith\b|\bplus\b|\+|\bincluding\b)\s*/i).map(function (s) { return s.trim().replace(/[.]+$/, ""); }).filter(Boolean);
+    phrases.forEach(function (p) {
+      var qty = 1, rest = p;
+      var qm = p.match(/^(\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s*x?\s+(.*)$/i);
+      if (qm) { qty = /^\d+$/.test(qm[1]) ? parseInt(qm[1], 10) : NUM_WORDS[qm[1].toLowerCase()]; rest = qm[2]; }
+      else {
+        var tm = p.match(/^(.*?)\s*x\s*(\d+)$/i);
+        if (tm) { qty = parseInt(tm[2], 10); rest = tm[1]; }
+      }
+      qty = Math.min(32, Math.max(1, qty));
+      var lower = rest.toLowerCase();
+      function put(list, code, n) { list.push((n > 1 ? n + "x " : "") + code); }
+
+      var skuTok = (rest.match(/\b[A-Za-z0-9]{6}\b/g) || []).filter(function (s) { return /[A-Za-z]/.test(s) && /\d/.test(s) && resolveToken(idx, s).status !== "none"; })[0];
+      if (skuTok) {
+        var r0 = Engine.classifyLabel(skuTok);
+        put(r0 === "master" ? res.master : (r0 === "psu" ? res.psu : (r0 === "plc" || r0 === "switch" || r0 === "cr" ? res.plc : res.sensors)), skuTok.toUpperCase(), qty);
+        return;
+      }
+      if (/\bmasters?\b/.test(lower)) {
+        var masterOpts = bestShapes(idx, "io-link master", /IO-Link masters/, 40).filter(function (s) { return /master/i.test(s.title); });
+        var mm = lower.match(/\b(4|8|16)\s*[- ]?\s*(?:port|p)\b/);
+        var wantP = mm ? mm[1] + "P" : "8P";
+        var pick = null;
+        [new RegExp("PerformanceLine " + wantP + " \\(orange\\)", "i"), new RegExp("StandardLine " + wantP + " \\(orange\\)", "i"), new RegExp(wantP, "i")].forEach(function (re) {
+          if (!pick) pick = masterOpts.filter(function (s) { return re.test(s.title); })[0] || null;
+        });
+        pick = pick || masterOpts[0];
+        if (pick) {
+          put(res.master, pick.code, qty);
+          res.alts[pick.code] = masterOpts.map(function (s) { return s.code; }).filter(function (c) { return c !== pick.code; }).slice(0, 5);
+        }
+        return;
+      }
+      if (/\bhubs?\b|i\/o module|io module/.test(lower)) {
+        var bh = bestShapes(idx, "i/o module", /IO-Link masters/, 1)[0];
+        if (bh) put(res.sensors, bh.code, qty);
+        return;
+      }
+      if (/power supply|\bpsu\b|\b24\s?v/.test(lower)) {
+        var bp = bestShapes(idx, "switched-mode power supply", /Power supplies/, 1)[0];
+        if (bp) put(res.psu, bp.code, qty);
+        return;
+      }
+      if (/\bswitch(es)?\b/.test(lower)) {
+        var bs = bestShapes(idx, "ethernet switch", /IO-Link masters/, 1)[0];
+        if (bs) put(res.plc, bs.code, 1);
+        return;
+      }
+      if (/\bplc\b|controllogix|rockwell|siemens|\bs7\b|controller/.test(lower)) {
+        put(res.plc, /s7-?1200/.test(lower) ? "S7-1200" : (/siemens|s7/.test(lower) ? "S7-1500" : "ControlLogix"), 1);
+        return;
+      }
+      if (/ethernet\s*\/?\s*ip|profinet|ethercat|modbus/.test(lower) && lower.split(/\s+/).length <= 3) return;
+      if (/\b(hmi|display|touch ?screen)\b/.test(lower)) {
+        var bd = bestShapes(idx, "ecomatDisplay hmi", /Mobile automation/, 1)[0];
+        if (bd) put(res.plc, bd.code, 1);
+        return;
+      }
+      var cands = bestShapes(idx, rest, null, 5);
+      if (cands.length) {
+        put(res.sensors, cands[0].code, qty);
+        res.alts[cands[0].code] = cands.slice(1).map(function (s) { return s.code; });
+      } else {
+        res.notes.push("Could not match \"" + p + "\" to a product family.");
+      }
+    });
+    if (!res.plc.length && protocolPlc) res.plc.push(protocolPlc);
+    return res;
+  }
+
+  // ---------------------------------------------------------------------
+  // Quick Build: preview (match confidence + port capacity, no library download)
+  // ---------------------------------------------------------------------
+  var descAlts = {};
+  var previewTimer = null;
+
+  function readSpec() {
+    return {
       plc: document.getElementById("qbPlc").value,
       psu: document.getElementById("qbPsu").value,
       master: document.getElementById("qbMaster").value,
       sensors: document.getElementById("qbSensors").value,
       title: document.getElementById("qbTitle").value,
       customer: document.getElementById("qbCustomer").value,
-      discount: document.getElementById("qbDiscount").value
+      discount: document.getElementById("qbDiscount").value,
+      allowGuess: document.getElementById("qbGuess").checked
     };
-    var wantAppend = document.getElementById("qbAppend").checked;
-    if (wantAppend && ready) {
-      pendingExportMode = "quickbuild-append";
-      pendingQuickBuildSpec = spec;
-      post({ action: "export", format: "xml" });
-    } else {
-      buildQuickDiagram(spec);
-    }
+  }
+
+  function htmlEsc(s) { return escapeXmlAttr(s); }
+
+  function renderPreview() {
+    var box = document.getElementById("qbPreview");
+    var spec = readSpec();
+    var items = specToItems(spec);
+    if (!items.length) { box.innerHTML = '<div class="qbEmpty">Nothing to build yet. Describe the system above or fill in part numbers.</div>'; return; }
+    fetchCatalogIndex().then(function (idx) {
+      resolveItems(idx, items, spec.allowGuess);
+      var counts = { exact: 0, family: 0, guess: 0, none: 0 };
+      var rows = items.filter(function (it) { return !it.hubId; });
+      // collapse repeats
+      var groups = [], byKey = {};
+      items.forEach(function (it) {
+        var k = it.role + "|" + it.token.toUpperCase() + "|" + (it.hubId || "");
+        counts[it.status]++;
+        if (byKey[k]) { byKey[k].qty++; return; }
+        byKey[k] = { it: it, qty: 1 };
+        groups.push(byKey[k]);
+      });
+      var html = '<table class="qbTable"><tr><th>Qty</th><th>Part</th><th>Role</th><th>Match</th></tr>';
+      groups.forEach(function (g) {
+        var it = g.it;
+        var badge = { exact: ["ok", "Exact"], family: ["warn", "Family"], guess: ["bad", "Not found"], none: ["bad", "Not found"] }[it.status];
+        var detail = it.status === "exact" || it.status === "family" ? htmlEsc(it.matched)
+          : (it.status === "guess" ? "Closest: " + htmlEsc(titleOfHit(idx, it.guessHit)) + (spec.allowGuess ? " (picture used)" : " (placeholder box used)") : "No catalog entry (placeholder box used)");
+        var chips = "";
+        (descAlts[it.token] || []).slice(0, 4).forEach(function (a) {
+          chips += '<button class="qbChip" data-from="' + htmlEsc(it.token) + '" data-to="' + htmlEsc(a) + '">' + htmlEsc(a) + "</button>";
+        });
+        html += '<tr><td>' + g.qty + '</td><td>' + htmlEsc(it.token) + (it.hubId ? ' <span class="qbDim">(on hub)</span>' : "") + '</td><td>' + it.role + '</td><td><span class="qbBadge ' + badge[0] + '">' + badge[1] + "</span> " + detail +
+          (chips ? '<div class="qbAlt">Other options: ' + chips + "</div>" : "") + "</td></tr>";
+      });
+      html += "</table>";
+
+      // capacity check: dummy shapes with the real number of snap points
+      var nodes = items.map(function (it) {
+        var np = 0, t = it.hit && idx.t[it.hit[0] + "," + it.hit[1]];
+        if (t) np = t[1];
+        var pts = []; for (var i = 0; i < np; i++) pts.push([i % 2 ? 0.75 : 0.25, 0.1 + i * 0.05]);
+        return { id: it.id, label: it.token, role: it.role, w: 60, h: 100, points: pts, hubId: it.hubId };
+      });
+      var unresolvedMaster = items.some(function (it) { return (it.role === "master" || it.role === "hub") && !it.hit; });
+      var msgs = [];
+      if (!unresolvedMaster) {
+        var plan = Engine.plan(nodes, { sequential: true });
+        plan.capacity.forEach(function (c) {
+          msgs.push('<div class="qbCap ' + (c.used > c.total ? "bad" : "") + '">' + htmlEsc(c.label) + " (" + c.role + "): " + c.used + " of " + c.total + " IO-Link ports used</div>");
+        });
+        plan.warnings.forEach(function (w) { msgs.push('<div class="qbWarn">' + htmlEsc(w) + "</div>"); });
+      } else {
+        msgs.push('<div class="qbWarn">A master or hub was not found in the catalog, so port capacity cannot be checked.</div>');
+      }
+      if (counts.none + counts.guess) msgs.push('<div class="qbWarn">' + (counts.none + counts.guess) + " part(s) not found. They appear as orange placeholder boxes with the part number you typed.</div>");
+      box.innerHTML = html + msgs.join("");
+      Array.from(box.querySelectorAll(".qbChip")).forEach(function (b) {
+        b.addEventListener("click", function () {
+          var from = b.getAttribute("data-from"), to = b.getAttribute("data-to");
+          ["qbPlc", "qbPsu", "qbMaster", "qbSensors"].forEach(function (id) {
+            var el = document.getElementById(id);
+            el.value = el.value.split(from).join(to);
+          });
+          descAlts[to] = (descAlts[from] || []).filter(function (a) { return a !== to; }).concat([from]);
+          renderPreview();
+        });
+      });
+    }).catch(function (e) { box.innerHTML = '<div class="qbWarn">Preview unavailable: ' + htmlEsc(e.message) + "</div>"; });
+  }
+
+  function schedulePreview() {
+    clearTimeout(previewTimer);
+    previewTimer = setTimeout(renderPreview, 350);
+  }
+
+  // ---------------------------------------------------------------------
+  // Quick Build: build the diagram
+  // ---------------------------------------------------------------------
+  function extractShapeMeta(item) {
+    var xml = item.xml || "";
+    var mStyle = xml.match(/style="([^"]+)"/);
+    var style = mStyle ? mStyle[1] : "";
+    return { style: style, w: Number(item.w) || 80, h: Number(item.h) || 80, title: item.title || "", points: parseStylePoints(style) };
+  }
+
+  function makeDevStyle(baseStyle, topLabel, hubId) {
+    var s = baseStyle.replace(/verticalLabelPosition=[^;]*;?/g, "").replace(/verticalAlign=[^;]*;?/g, "");
+    s += (topLabel
+      ? "verticalLabelPosition=top;verticalAlign=bottom;labelPosition=center;align=center;fontSize=12;fontStyle=1;fontColor=#1A1A1A;spacingBottom=4;"
+      : "verticalLabelPosition=bottom;verticalAlign=top;labelPosition=center;align=center;fontSize=12;fontStyle=1;fontColor=#1A1A1A;spacingTop=4;");
+    if (hubId) s += "qbhub=" + hubId + ";";
+    return s;
+  }
+
+  function buildQuickDiagram(spec, existingXmlToAppend) {
+    var items = specToItems(spec);
+    var titleText = (spec.title || "IO-Link System Architecture").trim();
+    var customerText = (spec.customer || "").trim();
+    var discountRaw = String(spec.discount == null ? "" : spec.discount).replace(/%/g, "").trim();
+    var discountNum = discountRaw && !isNaN(parseFloat(discountRaw)) ? parseFloat(discountRaw) : null;
+    var wantAppend = !!existingXmlToAppend;
+
+    if (!items.length) { toast("Enter at least one part number or a description to build a diagram.", "error"); return Promise.resolve(); }
+    toast((wantAppend ? "Appending zone" : "Building diagram") + " from " + items.length + " device(s)...", "", 3500);
+
+    return fetchCatalogIndex().then(function (idx) {
+      resolveItems(idx, items, !!spec.allowGuess);
+      var logoHit = !wantAppend && idx.aliases && idx.aliases.IFM_LOGO;
+      var need = {};
+      items.forEach(function (it) { if (it.hit) need[it.hit[0]] = true; });
+      if (logoHit) need[logoHit[0]] = true;
+      return Promise.all(Object.keys(need).map(function (li) {
+        return fetchLibraryItems(idx.libs[Number(li)]).then(function (arr) { return { li: Number(li), arr: arr }; });
+      })).then(function (loaded) {
+        var byLib = {};
+        loaded.forEach(function (l) { byLib[l.li] = l.arr; });
+
+        var nodes = items.map(function (it) {
+          var meta = it.hit && byLib[it.hit[0]] && byLib[it.hit[0]][it.hit[1]] ? extractShapeMeta(byLib[it.hit[0]][it.hit[1]]) : null;
+          it.meta = meta;
+          var isPh = !meta;
+          return {
+            id: it.id, label: it.token, role: it.role, hubId: it.hubId,
+            w: meta ? meta.w : 90, h: meta ? meta.h : 64,
+            points: meta ? meta.points : (it.role === "sensor" ? [[0.5, 0.0]] : []),
+            placeholder: isPh
+          };
+        });
+        var plan = Engine.plan(nodes, { sequential: true });
+
+        var offsetX = 0, existingDoc = null, existingRoot = null, existingModel = null;
+        var idPrefix = wantAppend ? ("qb" + Date.now().toString(36) + "_") : "";
+        var isAppend = wantAppend;
+        if (isAppend) {
+          existingDoc = new DOMParser().parseFromString(existingXmlToAppend, "text/xml");
+          existingModel = existingDoc.querySelector("mxGraphModel");
+          existingRoot = existingModel && existingModel.querySelector("root");
+          if (existingRoot) {
+            var maxRight = 0;
+            existingRoot.querySelectorAll("mxCell[vertex='1'][parent='1']").forEach(function (c) {
+              var g = c.querySelector("mxGeometry");
+              if (!g) return;
+              maxRight = Math.max(maxRight, parseFloat(g.getAttribute("x") || "0") + parseFloat(g.getAttribute("width") || "0"));
+            });
+            offsetX = maxRight > 0 ? Math.round(maxRight + 90) : 0;
+          } else { isAppend = false; }
+        }
+
+        var cells = [];
+        function vtx(id, val, style, x, y, w, h) {
+          cells.push('<mxCell id="' + idPrefix + id + '" value="' + escapeXmlAttr(val) + '" style="' + escapeXmlAttr(style) + '" vertex="1" parent="1"><mxGeometry x="' + Math.round(x + offsetX) + '" y="' + Math.round(y) + '" width="' + Math.round(w) + '" height="' + Math.round(h) + '" as="geometry"/></mxCell>');
+        }
+
+        var pageW = Math.round(plan.bounds.w), pageH = Math.round(plan.bounds.h);
+        var hid = 0;
+        function hdr(val, style, x, y, w, h) { vtx("h" + (hid++), val, style, x, y, w, h); }
+
+        if (isAppend) {
+          hdr("", "rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#94A3B8;strokeWidth=1.5;dashed=1;", 12, 74, pageW - 24, pageH - 100);
+          hdr(titleText, "text;html=1;align=left;verticalAlign=middle;fontSize=16;fontStyle=1;fontColor=#334155;", 24, 80, Math.min(520, pageW - 48), 28);
+        } else {
+          hdr("", "rounded=0;whiteSpace=wrap;html=1;fillColor=#F58220;strokeColor=none;", 32, 12, 180, 12);
+          hdr(titleText, "text;html=1;align=left;verticalAlign=middle;fontSize=22;fontStyle=1;fontColor=#333333;", 32, 28, 620, 34);
+          var metaX = 32;
+          if (customerText) { hdr("Customer: " + customerText, "text;html=1;align=left;verticalAlign=middle;fontSize=12;fontStyle=1;fontColor=#475569;", metaX, 64, 280, 22); metaX += 290; }
+          if (discountNum !== null && discountNum > 0) hdr("Discount: " + discountNum + "%", "text;html=1;align=left;verticalAlign=middle;fontSize=12;fontStyle=1;fontColor=#475569;", metaX, 64, 140, 22);
+          if (logoHit && byLib[logoHit[0]] && byLib[logoHit[0]][logoHit[1]]) hdr("", extractShapeMeta(byLib[logoHit[0]][logoHit[1]]).style, pageW - 96, 14, 68, 68);
+          var legX = pageW - 320;
+          hdr("", "rounded=1;whiteSpace=wrap;html=1;fillColor=#F8FAFC;strokeColor=#CBD5E1;strokeWidth=1;", legX, 14, 210, 74);
+          [{ y: 28, col: "#5FB98E", txt: "Ethernet (M12)" }, { y: 50, col: "#FF0000", txt: "24V DC Power" }, { y: 72, col: "#2E2E2E", txt: "IO-Link (M12)" }].forEach(function (lr, i) {
+            cells.push('<mxCell id="lg' + i + '" value="" style="endArrow=none;startArrow=none;html=1;strokeColor=' + lr.col + ';strokeWidth=4;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="' + (legX + 12) + '" y="' + lr.y + '" as="sourcePoint"/><mxPoint x="' + (legX + 74) + '" y="' + lr.y + '" as="targetPoint"/></mxGeometry></mxCell>');
+            hdr(lr.txt, "text;html=1;align=left;verticalAlign=middle;fontSize=11;fontColor=#334155;", legX + 82, lr.y - 10, 120, 20);
+          });
+        }
+
+        // devices (label sits on the side opposite the connector so cables never cross the text)
+        plan.nodes.forEach(function (n) {
+          var it = items.filter(function (x) { return x.id === n.id; })[0];
+          var topLabel;
+          if (n.role === "master" || n.role === "plc" || n.role === "cr") topLabel = true;
+          else if (n.role === "hub" || n.role === "psu" || n.role === "switch") topLabel = false;
+          else topLabel = n.ports && n.ports.entry ? n.ports.entry.y > 0.5 : false;
+          var style = it.meta
+            ? makeDevStyle(it.meta.style, topLabel, it.hubId ? (idPrefix + it.hubId) : null)
+            : "rounded=1;whiteSpace=wrap;html=1;fillColor=#FFF3E0;strokeColor=#F28C28;strokeWidth=2;fontSize=12;fontStyle=1;fontColor=#1A1A1A;" + (it.hubId ? "qbhub=" + idPrefix + it.hubId + ";" : "");
+          vtx(n.id, n.label, style, n.x, n.y, n.w, n.h);
+        });
+        plan.cables.forEach(function (c, i) {
+          var cc = { src: idPrefix + c.src, tgt: idPrefix + c.tgt, color: c.color, ex: c.ex, ey: c.ey, enx: c.enx, eny: c.eny,
+            srcDir: c.srcDir, tgtDir: c.tgtDir, plugStart: c.plugStart, plugEnd: c.plugEnd, wps: c.wps };
+          cells.push(cableToXml(cc, idPrefix + "c" + i, offsetX, 0));
+        });
+
+        var xmlDoc;
+        if (isAppend && existingDoc && existingRoot && existingModel) {
+          var frag = new DOMParser().parseFromString("<wrap>" + cells.join("") + "</wrap>", "text/xml");
+          Array.from(frag.documentElement.children).forEach(function (n) { existingRoot.appendChild(existingDoc.importNode(n, true)); });
+          existingModel.setAttribute("pageWidth", String(Math.max(parseFloat(existingModel.getAttribute("pageWidth") || "1120"), offsetX + pageW + 40)));
+          existingModel.setAttribute("pageHeight", String(Math.max(parseFloat(existingModel.getAttribute("pageHeight") || "740"), pageH)));
+          xmlDoc = new XMLSerializer().serializeToString(existingDoc);
+        } else {
+          xmlDoc = '<?xml version="1.0" encoding="UTF-8"?>\n<mxfile host="app.diagrams.net" type="device">\n  <diagram id="quick-build" name="' + escapeXmlAttr(titleText) + '">\n' +
+            '    <mxGraphModel dx="' + pageW + '" dy="' + pageH + '" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="' + pageW + '" pageHeight="' + pageH + '" math="0" shadow="0">\n' +
+            '      <root>\n        <mxCell id="0"/>\n        <mxCell id="1" parent="0"/>\n        ' + cells.join("\n        ") + '\n      </root>\n    </mxGraphModel>\n  </diagram>\n</mxfile>';
+        }
+
+        document.getElementById("restoreBanner").style.display = "none";
+        loadDiagramIntoEditor(xmlDoc, isAppend ? currentDocTitle : titleText.replace(/[^A-Za-z0-9_-]+/g, "-"));
+        var notFound = items.filter(function (it) { return !it.hit; }).map(function (it) { return it.token; });
+        var msg = (isAppend ? "Zone appended. " : "Diagram built. ") + planSummary(plan);
+        var extra = plan.warnings.slice();
+        if (notFound.length) extra.push("Placeholder used for: " + Array.from(new Set(notFound)).join(", "));
+        if (extra.length) toast(msg + "\n" + extra.join("\n"), "error", 9000);
+        else toast(msg, "success", 5000);
+      });
+    }).catch(function (err) {
+      toast("Quick Build failed: " + err.message, "error", 6000);
+    });
+  }
+
+  // ---------------------------------------------------------------------
+  // Quick Build modal wiring
+  // ---------------------------------------------------------------------
+  var qbBackdrop = document.getElementById("qbBackdrop");
+  var QB_FIELDS = ["qbDesc", "qbPlc", "qbPsu", "qbMaster", "qbSensors", "qbTitle", "qbCustomer", "qbDiscount"];
+
+  function applyParsedToFields(p) {
+    if (p.plc.length) document.getElementById("qbPlc").value = p.plc.join(", ");
+    if (p.psu.length) document.getElementById("qbPsu").value = p.psu.join(", ");
+    if (p.master.length) document.getElementById("qbMaster").value = p.master.join(", ");
+    if (p.sensors.length) document.getElementById("qbSensors").value = p.sensors.join(", ");
+    if (p.customer) document.getElementById("qbCustomer").value = p.customer;
+    if (p.discount) document.getElementById("qbDiscount").value = p.discount;
+    Object.keys(p.alts).forEach(function (k) { descAlts[k] = p.alts[k]; });
+  }
+
+  function understandDescription() {
+    var text = document.getElementById("qbDesc").value;
+    if (!text.trim()) { toast("Describe the system first, e.g. \"1 IO-Link master with 4 pressure sensors and 2 flow meters\".", "error", 4500); return Promise.resolve(); }
+    return fetchCatalogIndex().then(function (idx) {
+      var p = parseDescription(text, idx);
+      ["qbPlc", "qbPsu", "qbMaster", "qbSensors"].forEach(function (id) { document.getElementById(id).value = ""; });
+      descAlts = {};
+      applyParsedToFields(p);
+      renderPreview();
+      if (p.notes.length) toast(p.notes.join("\n"), "error", 6000);
+    });
+  }
+
+  document.getElementById("btnQuickBuild").addEventListener("click", function () {
+    qbBackdrop.style.display = "flex";
+    renderPreview();
+  });
+  document.getElementById("qbCancel").addEventListener("click", function () { qbBackdrop.style.display = "none"; });
+  qbBackdrop.addEventListener("click", function (e) { if (e.target === qbBackdrop) qbBackdrop.style.display = "none"; });
+  QB_FIELDS.concat(["qbGuess"]).forEach(function (id) {
+    var el = document.getElementById(id);
+    if (el && id !== "qbDesc") el.addEventListener(id === "qbGuess" ? "change" : "input", schedulePreview);
+  });
+  document.getElementById("qbUnderstand").addEventListener("click", understandDescription);
+  document.getElementById("qbExample").addEventListener("click", function () {
+    document.getElementById("qbDesc").value = "ControlLogix PLC, 24V power supply, 1 IO-Link master with 4 pressure sensors, 2 flow meters and a vibration sensor. Customer: Acme Foods, 10% discount";
+    understandDescription();
+  });
+  document.getElementById("qbBuild").addEventListener("click", function () {
+    var spec = readSpec();
+    var go = function () {
+      qbBackdrop.style.display = "none";
+      if (document.getElementById("qbAppend").checked && ready) {
+        pendingExportMode = "quickbuild-append";
+        pendingQuickBuildSpec = spec;
+        post({ action: "export", format: "xml" });
+      } else {
+        buildQuickDiagram(spec);
+      }
+    };
+    // a pasted description that was never converted: convert it first
+    if (!spec.plc.trim() && !spec.psu.trim() && !spec.master.trim() && !spec.sensors.trim() && document.getElementById("qbDesc").value.trim()) {
+      understandDescription().then(function () { spec = readSpec(); go(); });
+    } else go();
   });
   document.getElementById("qbCopyLink").addEventListener("click", function () {
     var params = new URLSearchParams();
-    var plc = document.getElementById("qbPlc").value.trim();
-    var psu = document.getElementById("qbPsu").value.trim();
-    var master = document.getElementById("qbMaster").value.trim();
-    var sensors = document.getElementById("qbSensors").value.trim().replace(/[\r\n]+/g, ",");
-    var title = document.getElementById("qbTitle").value.trim();
-    var customer = document.getElementById("qbCustomer").value.trim();
-    var discount = document.getElementById("qbDiscount").value.trim().replace(/%/g, "");
-    if (plc) params.set("plc", plc);
-    if (psu) params.set("psu", psu);
-    if (master) params.set("master", master);
-    if (sensors) params.set("sensors", sensors);
-    if (title && title !== "IO-Link System Architecture") params.set("title", title);
-    if (customer) params.set("customer", customer);
-    if (discount) params.set("discount", discount);
+    var spec = readSpec();
+    if (spec.plc.trim()) params.set("plc", spec.plc.trim());
+    if (spec.psu.trim()) params.set("psu", spec.psu.trim());
+    if (spec.master.trim()) params.set("master", spec.master.trim());
+    if (spec.sensors.trim()) params.set("sensors", spec.sensors.trim().replace(/[\r\n]+/g, ","));
+    if (spec.title.trim() && spec.title.trim() !== "IO-Link System Architecture") params.set("title", spec.title.trim());
+    if (spec.customer.trim()) params.set("customer", spec.customer.trim());
+    if (String(spec.discount).trim()) params.set("discount", String(spec.discount).trim().replace(/%/g, ""));
     var shareUrl = BASE_URL + "quote-editor.html?" + params.toString();
     if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(shareUrl).then(function () {
-        toast("Share / Copilot link copied to clipboard!", "success", 4000);
-      });
+      navigator.clipboard.writeText(shareUrl).then(function () { toast("Share / Copilot link copied to clipboard!", "success", 4000); });
     } else {
       window.prompt("Copy this shareable Quick Build URL:", shareUrl);
     }
   });
 
-  // Auto-trigger Quick Build if URL query parameters are provided
+  // URL auto-builder: ?plc=&psu=&master=&sensors=&title=&customer=&discount=   or   ?desc=<plain English>
   (function checkUrlQuickBuild() {
     var params = new URLSearchParams(window.location.search);
-    if (params.has("master") || params.has("sensors") || params.has("plc") || params.has("psu")) {
-      var spec = {
-        plc: params.has("plc") ? params.get("plc") : "ControlLogix",
-        psu: params.has("psu") ? params.get("psu") : "DN4012",
-        master: params.get("master") || "AL1422",
-        sensors: params.get("sensors") || "",
-        title: params.get("title") || "IO-Link System Architecture",
-        customer: params.get("customer") || "",
-        discount: params.get("discount") || ""
-      };
-      // Populate modal inputs to match URL
-      document.getElementById("qbPlc").value = spec.plc;
-      document.getElementById("qbPsu").value = spec.psu;
-      document.getElementById("qbMaster").value = spec.master;
-      document.getElementById("qbSensors").value = spec.sensors;
-      document.getElementById("qbTitle").value = spec.title;
-      document.getElementById("qbCustomer").value = spec.customer;
-      document.getElementById("qbDiscount").value = spec.discount;
-      buildQuickDiagram(spec);
-    }
+    if (!(params.has("master") || params.has("sensors") || params.has("plc") || params.has("psu") || params.has("desc"))) return;
+    var set = function (id, v) { document.getElementById(id).value = v || ""; };
+    set("qbPlc", params.get("plc")); set("qbPsu", params.get("psu")); set("qbMaster", params.get("master"));
+    set("qbSensors", params.get("sensors")); set("qbTitle", params.get("title") || "IO-Link System Architecture");
+    set("qbCustomer", params.get("customer")); set("qbDiscount", params.get("discount"));
+    set("qbDesc", params.get("desc"));
+    var start = function () { buildQuickDiagram(readSpec()); };
+    if (params.get("desc") && !params.has("master") && !params.has("sensors")) understandDescription().then(start);
+    else start();
   })();
 })();
 </script>
