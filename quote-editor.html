@@ -126,6 +126,16 @@
           <input id="qbTitle" type="text" value="IO-Link System Architecture" />
         </div>
       </div>
+      <div class="row">
+        <div>
+          <label for="qbCustomer">Customer Name (optional)</label>
+          <input id="qbCustomer" type="text" value="" placeholder="e.g. Acme Manufacturing" />
+        </div>
+        <div>
+          <label for="qbDiscount">Discount % (optional)</label>
+          <input id="qbDiscount" type="text" value="" placeholder="e.g. 15" />
+        </div>
+      </div>
       <div>
         <label for="qbSensors">Sensors / Hubs / Devices (comma or newline separated)</label>
         <textarea id="qbSensors" placeholder="PN2094, SM6020, VVB306, O6D100">PN2094, SM6020, VVB306, O6D100</textarea>
@@ -1579,6 +1589,9 @@
     var masterList = parseSpecList(spec.master);
     var sensorList = parseSpecList(spec.sensors);
     var titleText = (spec.title || "IO-Link System Architecture").trim();
+    var customerText = (spec.customer || "").trim();
+    var discountRaw = String(spec.discount == null ? "" : spec.discount).replace(/%/g, "").trim();
+    var discountNum = discountRaw && !isNaN(parseFloat(discountRaw)) ? parseFloat(discountRaw) : null;
     var isAppend = !!existingXmlToAppend;
 
     if (!plcList.length && !psuList.length && !masterList.length && !sensorList.length) {
@@ -1719,6 +1732,14 @@
           // Title bar & ifm logo
           addVertex("", "rounded=0;whiteSpace=wrap;html=1;fillColor=#F58220;strokeColor=none;", 32, 12, 180, 12);
           addVertex(titleText, "text;html=1;align=left;verticalAlign=middle;fontSize=22;fontStyle=1;fontColor=#333333;", 32, 28, 620, 34);
+          var metaX = 32;
+          if (customerText) {
+            addVertex("Customer: " + customerText, "text;html=1;align=left;verticalAlign=middle;fontSize=12;fontStyle=1;fontColor=#475569;", metaX, 64, 280, 22);
+            metaX += 290;
+          }
+          if (discountNum !== null && discountNum > 0) {
+            addVertex("Discount: " + discountNum + "%", "text;html=1;align=left;verticalAlign=middle;fontSize=12;fontStyle=1;fontColor=#475569;", metaX, 64, 140, 22);
+          }
           if (logoHit && byLib[logoHit[0]] && byLib[logoHit[0]][logoHit[1]]) {
             var lm = extractShapeMeta(byLib[logoHit[0]][logoHit[1]]);
             addVertex("", lm.style, pageW - 96, 14, 68, 68);
@@ -1880,7 +1901,9 @@
       psu: document.getElementById("qbPsu").value,
       master: document.getElementById("qbMaster").value,
       sensors: document.getElementById("qbSensors").value,
-      title: document.getElementById("qbTitle").value
+      title: document.getElementById("qbTitle").value,
+      customer: document.getElementById("qbCustomer").value,
+      discount: document.getElementById("qbDiscount").value
     };
     var wantAppend = document.getElementById("qbAppend").checked;
     if (wantAppend && ready) {
@@ -1898,11 +1921,15 @@
     var master = document.getElementById("qbMaster").value.trim();
     var sensors = document.getElementById("qbSensors").value.trim().replace(/[\r\n]+/g, ",");
     var title = document.getElementById("qbTitle").value.trim();
+    var customer = document.getElementById("qbCustomer").value.trim();
+    var discount = document.getElementById("qbDiscount").value.trim().replace(/%/g, "");
     if (plc) params.set("plc", plc);
     if (psu) params.set("psu", psu);
     if (master) params.set("master", master);
     if (sensors) params.set("sensors", sensors);
     if (title && title !== "IO-Link System Architecture") params.set("title", title);
+    if (customer) params.set("customer", customer);
+    if (discount) params.set("discount", discount);
     var shareUrl = BASE_URL + "quote-editor.html?" + params.toString();
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(shareUrl).then(function () {
@@ -1922,7 +1949,9 @@
         psu: params.has("psu") ? params.get("psu") : "DN4012",
         master: params.get("master") || "AL1422",
         sensors: params.get("sensors") || "",
-        title: params.get("title") || "IO-Link System Architecture"
+        title: params.get("title") || "IO-Link System Architecture",
+        customer: params.get("customer") || "",
+        discount: params.get("discount") || ""
       };
       // Populate modal inputs to match URL
       document.getElementById("qbPlc").value = spec.plc;
@@ -1930,6 +1959,8 @@
       document.getElementById("qbMaster").value = spec.master;
       document.getElementById("qbSensors").value = spec.sensors;
       document.getElementById("qbTitle").value = spec.title;
+      document.getElementById("qbCustomer").value = spec.customer;
+      document.getElementById("qbDiscount").value = spec.discount;
       buildQuickDiagram(spec);
     }
   })();
