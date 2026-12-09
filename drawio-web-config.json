@@ -1,5 +1,9 @@
 {
   "sidebarTitles": true,
+  "defaultVertexStyle": {
+    "fontSize": "14",
+    "fontStyle": "1"
+  },
   "defaultEdgeStyle": {
     "edgeStyle": "orthogonalEdgeStyle",
     "rounded": "1",

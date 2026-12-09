@@ -269,6 +269,8 @@
     });
     return {
       sidebarTitles: true,
+      // device and part-number labels: 14 pt bold unless a shape sets its own size
+      defaultVertexStyle: { fontSize: "14", fontStyle: "1" },
       defaultEdgeStyle: {
         edgeStyle: "orthogonalEdgeStyle", rounded: "1", arcSize: "20",
         strokeWidth: "4", strokeColor: "#2E2E2E",
@@ -1582,8 +1584,8 @@
   function makeDevStyle(baseStyle, topLabel, hubId) {
     var s = baseStyle.replace(/verticalLabelPosition=[^;]*;?/g, "").replace(/verticalAlign=[^;]*;?/g, "");
     s += (topLabel
-      ? "verticalLabelPosition=top;verticalAlign=bottom;labelPosition=center;align=center;fontSize=12;fontStyle=1;fontColor=#1A1A1A;spacingBottom=4;"
-      : "verticalLabelPosition=bottom;verticalAlign=top;labelPosition=center;align=center;fontSize=12;fontStyle=1;fontColor=#1A1A1A;spacingTop=4;");
+      ? "verticalLabelPosition=top;verticalAlign=bottom;labelPosition=center;align=center;fontSize=14;fontStyle=1;fontColor=#1A1A1A;spacingBottom=4;"
+      : "verticalLabelPosition=bottom;verticalAlign=top;labelPosition=center;align=center;fontSize=14;fontStyle=1;fontColor=#1A1A1A;spacingTop=4;");
     if (hubId) s += "qbhub=" + hubId + ";";
     return s;
   }
@@ -1667,7 +1669,7 @@
           hdr("", "rounded=1;whiteSpace=wrap;html=1;fillColor=#F8FAFC;strokeColor=#CBD5E1;strokeWidth=1;", legX, 14, 210, 92);
           [{ y: 28, col: "#5FB98E", txt: "Ethernet (M12)" }, { y: 46, col: "#FF0000", txt: "24V DC Power" }, { y: 64, col: "#2E2E2E", txt: "IO-Link (M12)" }, { y: 82, col: "#1F6FD1", txt: "Standard sensor (M12)" }].forEach(function (lr, i) {
             cells.push('<mxCell id="lg' + i + '" value="" style="endArrow=none;startArrow=none;html=1;strokeColor=' + lr.col + ';strokeWidth=4;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="' + (legX + 12) + '" y="' + lr.y + '" as="sourcePoint"/><mxPoint x="' + (legX + 74) + '" y="' + lr.y + '" as="targetPoint"/></mxGeometry></mxCell>');
-            hdr(lr.txt, "text;html=1;align=left;verticalAlign=middle;fontSize=11;fontColor=#334155;", legX + 82, lr.y - 10, 120, 20);
+            hdr(lr.txt, "text;html=1;align=left;verticalAlign=middle;fontSize=11;fontStyle=0;fontColor=#334155;", legX + 82, lr.y - 10, 120, 20);
           });
         }
 
@@ -1680,7 +1682,7 @@
           else topLabel = n.ports && n.ports.entry ? n.ports.entry.y > 0.5 : false;
           var style = it.meta
             ? makeDevStyle(it.meta.style, topLabel, it.hubId ? (idPrefix + it.hubId) : null)
-            : "rounded=1;whiteSpace=wrap;html=1;fillColor=#FFF3E0;strokeColor=#F28C28;strokeWidth=2;fontSize=12;fontStyle=1;fontColor=#1A1A1A;" + (it.hubId ? "qbhub=" + idPrefix + it.hubId + ";" : "");
+            : "rounded=1;whiteSpace=wrap;html=1;fillColor=#FFF3E0;strokeColor=#F28C28;strokeWidth=2;fontSize=14;fontStyle=1;fontColor=#1A1A1A;" + (it.hubId ? "qbhub=" + idPrefix + it.hubId + ";" : "");
           vtx(n.id, n.label, style, n.x, n.y, n.w, n.h);
         });
         var itemById = {};
