@@ -1027,13 +1027,20 @@
     var root = model.querySelector("root");
     if (!root) return;
 
-    // Remove previous auto-wired edges/plugs so re-running Auto-Wire gives a clean fresh layout
+    // Remove ALL existing edges (and their child m12plug vertices) so stale
+    // waypoints never survive a re-layout; Auto-Wire rebuilds every cable cleanly.
     var allCells = Array.from(root.querySelectorAll("mxCell"));
+    var edgeIds = {};
     for (var rc = 0; rc < allCells.length; rc++) {
-      var rid = allCells[rc].getAttribute("id") || "";
-      var rpar = allCells[rc].getAttribute("parent") || "";
-      if (rid.indexOf("aw_") === 0 || rpar.indexOf("aw_") === 0) {
-        allCells[rc].parentNode.removeChild(allCells[rc]);
+      if (allCells[rc].getAttribute("edge") === "1") {
+        edgeIds[allCells[rc].getAttribute("id") || ""] = true;
+      }
+    }
+    for (var rc2 = 0; rc2 < allCells.length; rc2++) {
+      var rid = allCells[rc2].getAttribute("id") || "";
+      var rpar = allCells[rc2].getAttribute("parent") || "";
+      if (edgeIds[rid] || edgeIds[rpar] || rid.indexOf("aw_") === 0 || rpar.indexOf("aw_") === 0) {
+        allCells[rc2].parentNode.removeChild(allCells[rc2]);
       }
     }
 
@@ -1084,17 +1091,23 @@
       });
     }
 
-    // Attach nearest orphan text label to unlabeled image shapes
+    // Attach nearest orphan text label to unlabeled image shapes (and move with device)
+    var usedLabelIdx = {};
     for (var ni = 0; ni < rawNodes.length; ni++) {
       var nd = rawNodes[ni];
       if (!nd.val) {
-        var bestDist = 110, bestLbl = null;
+        var bestDist = 145, bestLbl = null, bestTi = -1;
         for (var ti = 0; ti < textLabels.length; ti++) {
+          if (usedLabelIdx[ti]) continue;
           var tl = textLabels[ti];
-          var d = Math.hypot(tl.cx - nd.cx, tl.cy - nd.cy);
-          if (d < bestDist) { bestDist = d; bestLbl = tl; }
+          if (/^\s*(customer|discount|qty\.?)\b/i.test(tl.val)) continue;
+          var dx = Math.abs(tl.cx - nd.cx);
+          var dy = (tl.cy < nd.y) ? (nd.y - tl.cy) : (tl.cy > nd.y + nd.h ? (tl.cy - (nd.y + nd.h)) : 0);
+          var d = Math.hypot(dx, dy);
+          if (d < bestDist) { bestDist = d; bestLbl = tl; bestTi = ti; }
         }
         if (bestLbl) {
+          usedLabelIdx[bestTi] = true;
           nd.val = bestLbl.val;
           nd.attachedLabel = bestLbl;
         }
