@@ -28,6 +28,11 @@ const S = {
     return [n("CONTROLLOGIX", "plc"), n("DN4012", "psu"), M(), hub, n("IF6123", "sensor", { hubId: hub.id }), n("IF6123", "sensor", { hubId: hub.id }), n("IF6123", "sensor", { hubId: hub.id }), P(), n("SM6020", "sensor"), n("O6D100", "sensor")];
   },
   al13() { return [n("CONTROLLOGIX", "plc"), n("DN4012", "psu"), n("AL1340", "master"), n("AL1340", "master"), P(), P(), P(), P(), P(), P(), P()]; },
+  full() {
+    const hub = n("AL2384", "hub");
+    return [n("CONTROLLOGIX", "plc"), n("DN4012", "psu"), M(), n("AE2400", "gateway"), P(), n("SM6020", "sensor"), n("SM6020", "sensor"), n("O6D100", "sensor"), hub,
+      n("TSM201", "sensor", { hubId: hub.id }), n("TSM201", "sensor", { hubId: hub.id }), n("TSM201", "sensor", { hubId: hub.id }), n("TSM201", "sensor", { hubId: hub.id }), n("TW7000", "sensor")];
+  },
   gwIot() { return [n("CONTROLLOGIX", "plc"), n("DN4012", "psu"), n("AL1340", "master"), n("AE2400", "gateway"), P(), n("SM6020", "sensor"), n("O6D100", "sensor")]; },
   gwIot2() { return [n("CONTROLLOGIX", "plc"), n("DN4012", "psu"), n("AL1590", "master"), n("AE2400", "gateway"), P(), n("SM6020", "sensor"), n("O6D100", "sensor")]; },
   gwNoIot() { return [n("CONTROLLOGIX", "plc"), n("DN4012", "psu"), M(), n("AE2400", "gateway"), P(), n("SM6020", "sensor")]; }

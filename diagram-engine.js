@@ -410,7 +410,11 @@
         var dy = Math.max(0, Math.round(ethY0 - lead.h * lead.ports.eth.y - lead.y));
         plcs.forEach(function (p) { p.y += dy; });
         var px = lead.x + lead.w + 50, pwrY0 = m0.ports.pwrIn ? m0.y + m0.h * m0.ports.pwrIn.y : ethY0 + 30;
-        psus.forEach(function (p) { p.x = px; p.y = Math.max(p.y, Math.round(pwrY0 + 50)); });
+        // power supply top left, directly above the controller; its 24 V cable crosses the Ethernet cable once on its way to the master
+        var topY = lead.y - 50;
+        psus.forEach(function (p) { topY -= p.h + 40; });
+        if (topY < 30) { var dn = 30 - topY; plcs.forEach(function (p) { p.y += dn; }); topY = 30; }
+        psus.forEach(function (p) { p.x = lead.x + 14; p.y = Math.round(topY); topY += p.h + 40; });
       }
       var srcRight = 0;
       srcNodes.forEach(function (n) { srcRight = Math.max(srcRight, n.x + n.w); });
@@ -537,6 +541,11 @@
       var wps;
       if (isFirst) {
         if (rail[target.id] != null) wps = railPath(psu, oa, target, tport);
+        else if (op.dir === "north" && psu.y + psu.h < ta.y - 10 && tport.dir === "west") {
+          // PSU top left, above the controller: up, across and down the gap in front of the master (crosses its Ethernet cable once)
+          var ry0 = psu.y - 24 - k * 10;
+          wps = [{ x: oa.x, y: ry0 }, { x: target.x - 52, y: ry0 }, { x: target.x - 52, y: ta.y }];
+        }
         else if (op.dir === "north") wps = [{ x: oa.x, y: ta.y }];
         else {
           var by = psu.y + psu.h + 26 + k * 12;
@@ -691,8 +700,23 @@
     return res.cables.map(function (c) { return polyline(c, byId); });
   }
 
+  function simplify(pl) {
+    var out = [];
+    pl.forEach(function (p) {
+      var n = out.length;
+      if (n && Math.abs(out[n - 1].x - p.x) < 0.5 && Math.abs(out[n - 1].y - p.y) < 0.5) return;
+      if (n > 1) {
+        var a = out[n - 2], b = out[n - 1];
+        var sameX = Math.abs(a.x - b.x) < 0.5 && Math.abs(b.x - p.x) < 0.5, sameY = Math.abs(a.y - b.y) < 0.5 && Math.abs(b.y - p.y) < 0.5;
+        if (sameX || sameY) { out[n - 1] = p; return; }
+      }
+      out.push(p);
+    });
+    return out;
+  }
+
   function score(res) {
-    var rts = routes(res), segs = [], length = 0, i, j;
+    var rts = routes(res).map(simplify), segs = [], length = 0, i, j;
     rts.forEach(function (pl, ci) {
       for (i = 0; i < pl.length - 1; i++) {
         segs.push({ a: pl[i], b: pl[i + 1], ci: ci });
@@ -700,7 +724,7 @@
       }
     });
     function horiz(s) { return Math.abs(s.a.y - s.b.y) < 0.5; }
-    var crossings = 0, soft = 0, through = 0, overlaps = 0;
+    var crossings = 0, soft = 0, mixed = 0, through = 0, overlaps = 0;
     for (i = 0; i < segs.length; i++) {
       for (j = i + 1; j < segs.length; j++) {
         if (segs[i].ci === segs[j].ci || horiz(segs[i]) === horiz(segs[j])) continue;
@@ -708,8 +732,8 @@
         var x = v.a.x, y = h.a.y;
         if (x > Math.min(h.a.x, h.b.x) + 1 && x < Math.max(h.a.x, h.b.x) - 1 && y > Math.min(v.a.y, v.b.y) + 1 && y < Math.max(v.a.y, v.b.y) - 1) {
           var k1 = res.cables[segs[i].ci].kind, k2 = res.cables[segs[j].ci].kind;
-          // two 24 V or two Ethernet cables of one bus crossing is a junction, not a conflict
-          if (k1 === k2 && (k1 === "pwr" || k1 === "eth")) soft++; else crossings++;
+          // 24 V and Ethernet crossing each other (or their own kind) is an accepted crossover, not a conflict
+          if ((k1 === "pwr" || k1 === "eth") && (k2 === "pwr" || k2 === "eth")) { if (k1 === k2) soft++; else mixed++; } else crossings++;
         }
       }
     }
@@ -730,8 +754,8 @@
     }
     var area = res.bounds.w * res.bounds.h;
     return {
-      length: Math.round(length), crossings: crossings, junctions: soft, through: through, overlaps: overlaps, area: Math.round(area),
-      cost: 6000 * (crossings + through + overlaps) + 600 * soft + length + 0.0004 * area
+      length: Math.round(length), crossings: crossings, junctions: soft + mixed, through: through, overlaps: overlaps, area: Math.round(area),
+      cost: 6000 * (crossings + through + overlaps) + 600 * soft + 150 * mixed + length + 0.0004 * area
     };
   }
 
@@ -761,7 +785,7 @@
   // Grid router: orthogonal A* with penalties for turns, crossings and overlaps with cables
   // that are already routed. Devices are obstacles; ports are entered along their own direction.
   // ------------------------------------------------------------------
-  var GRID = 10, TURN = 40, CROSS = 2500, OVERLAP = 1500, STUB = 14;
+  var GRID = 10, TURN = 40, CROSS = 2500, SOFT_CROSS = 20, OVERLAP = 1500, STUB = 14;
   var DX = [1, 0, -1, 0], DY = [0, 1, 0, -1]; // east, south, west, north
   function dirIndex(name) { return name === "east" ? 0 : name === "south" ? 1 : name === "west" ? 2 : 3; }
 
@@ -858,11 +882,13 @@
           var nx = cx + DX[nd], ny = cy + DY[nd];
           if (!isFree(nx, ny)) continue;
           var ncell = ny * W + nx, step = GRID + (nd !== d ? TURN : 0);
+          // a 24 V cable crossing the Ethernet bus (or the reverse) is an accepted crossover, far cheaper than crossing a sensor cable
+          function crossOf(owner) { return owner <= 2 && net <= 2 ? SOFT_CROSS : CROSS; }
           if (nd === 0 || nd === 2) {
-            if (useV[ncell] && useV[ncell] !== net) step += CROSS;
+            if (useV[ncell] && useV[ncell] !== net) step += crossOf(useV[ncell]);
             if (useH[ncell] && useH[ncell] !== net) step += OVERLAP;
           } else {
-            if (useH[ncell] && useH[ncell] !== net) step += CROSS;
+            if (useH[ncell] && useH[ncell] !== net) step += crossOf(useH[ncell]);
             if (useV[ncell] && useV[ncell] !== net) step += OVERLAP;
           }
           var ns = ncell * 4 + nd, ng = g + step;
