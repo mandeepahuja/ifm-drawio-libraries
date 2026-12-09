@@ -257,7 +257,6 @@
     var psuY = Math.max(400, y);
     psus.forEach(function (n) { n.x = L.leftX + 14; n.y = psuY; psuY += n.h + 60; });
     displays.forEach(function (n) { n.x = L.leftX; n.y = psuY; psuY += n.h + 60; });
-    gateways.forEach(function (n) { n.x = L.leftX; n.y = psuY; psuY += n.h + 60; });
     // source order follows port order: with a switch, the PSU goes above the controller when the
     // switch's power port is above its Ethernet port (the scorer decides)
     if (V.srcOrder === "psu-first" && plcs.length && psus.length) {
@@ -378,12 +377,32 @@
     unplaced.forEach(function (u) { u.x = ux; u.y = L.masterY + 40; ux += 130; });
     if (!masters.length && !unplaced.length) { /* nothing to place */ }
 
+    // IoT gateways (AE21xx / AE24xx) sit to the right of the IO-Link masters and connect to a master's IoT port.
+    // A master without an IoT port takes the gateway on its right-hand fieldbus Ethernet port instead.
+    // The master nearest to the gateways (the last one) is preferred, so the cable stays short.
+    var iotUsed = {}, gx = ux + 20;
+    gateways.forEach(function (g) {
+      g._tm = null; g._tp = null;
+      if (!g.ports.eth) return;
+      for (var gi = masters.length - 1; gi >= 0 && !g._tm; gi--) {
+        var c = masters[gi], free = (c.ports.iot || []).filter(function (p) { return !iotUsed[c.id + ":" + p.x + ":" + p.y]; });
+        free.sort(function (a, b) { return (a.dir === "east" ? 0 : 1) - (b.dir === "east" ? 0 : 1); });
+        if (free.length) { g._tm = c; g._tp = free[0]; iotUsed[c.id + ":" + free[0].x + ":" + free[0].y] = true; }
+      }
+      var lastM = masters[masters.length - 1];
+      if (!g._tm && lastM && lastM.ports.ethOut && !iotUsed[lastM.id + ":out"]) {
+        g._tm = lastM; g._tp = lastM.ports.ethOut; iotUsed[lastM.id + ":out"] = true;
+      }
+      g.x = gx; g.y = L.masterY;
+      gx += g.w + 60;
+    });
+
     // 3b. bring the controllers, switches and power supplies next to the first master instead of leaving
     // them in a far-left column (the master is pushed right by everything hanging below-left of it)
     var srcShift = 0;
     if (masters.length && V.sources !== "column") {
       var m0 = masters[0];
-      var srcNodes = plcs.concat(psus, switches, gateways);
+      var srcNodes = plcs.concat(psus, switches);
       var lead = !switches.length && plcs[0] && !plcs[0].isCr && plcs[0].ports.eth && plcs[0].ports.eth.dir === "east" ? plcs[0] : null;
       if (lead && m0.ports.ethIn) {
         // controller level with the master's Ethernet port (straight cable), power supply right beside it
@@ -462,19 +481,9 @@
     }
     // IoT gateways (AE21xx / AE24xx) connect to the IoT port of an IO-Link master. A master without an IoT port
     // takes the gateway on its second (right) fieldbus Ethernet port, if no further master is chained from it.
-    var iotUsed = {};
     gateways.forEach(function (g) {
       if (!g.ports.eth) return;
-      var gm = null, gp = null;
-      masters.forEach(function (c) {
-        var used = iotUsed[c.id] || 0;
-        if (!gm && c.ports.iot && c.ports.iot.length > used) { gm = c; gp = c.ports.iot[used]; iotUsed[c.id] = used + 1; }
-      });
-      if (!gm) {
-        masters.forEach(function (c, ci) {
-          if (!gm && c.ports.ethOut && ci === masters.length - 1 && !iotUsed["out" + c.id]) { gm = c; gp = c.ports.ethOut; iotUsed["out" + c.id] = 1; }
-        });
-      }
+      var gm = g._tm, gp = g._tp;
       if (!gm) {
         warnings.push(g.label + " is an IoT gateway but no IO-Link master has a free IoT or Ethernet port for it.");
         return;
