@@ -950,9 +950,10 @@
       ws[XLSX.utils.encode_cell({ r: r, c: c })] = cellObj;
     }
 
-    // Row 1 (0-based r=0): Customer
+    // Row 1 (0-based r=0): Customer. The label spans columns A:B (A is only 5 wide) and the name sits in the wide Description column.
     setCell(0, 0, { v: "Customer:", t: "s", s: { font: fontBold, alignment: { horizontal: "left", vertical: "center" } } });
-    setCell(0, 1, {
+    setCell(0, 1, { v: "", t: "s", s: { font: fontBold } });
+    setCell(0, 2, {
       v: customerName || "(add a \"Customer: <name>\" label to the diagram)",
       t: "s",
       s: {
@@ -1051,6 +1052,7 @@
         s: { font: { name: "Calibri", sz: 10, italic: true, color: { rgb: "6B7280" } }, alignment: { horizontal: "left", vertical: "center" } }
       });
     }
+    ws["!merges"] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 1 } }];
     ws["!ref"] = XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: lastRow, c: headers.length - 1 } });
     ws["!cols"] = [
       { wch: 5 },  // #
