@@ -1251,7 +1251,7 @@
     function nextUid() { return "aw_" + (maxId++); }
     var addedEth = 0, addedPwr = 0, addedIo = 0, unwiredIo = 0;
 
-    function appendCable(src, tgt, color, ex, ey, enx, eny, waypoints, plugStart, plugEnd) {
+    function appendCable(src, tgt, color, ex, ey, enx, eny, waypoints, plugStart, plugEnd, srcDir, tgtDir) {
       if (wiredPair[src + "->" + tgt]) return false;
       wiredPair[src + "->" + tgt] = true;
       wiredPair[tgt + "->" + src] = true;
@@ -1262,10 +1262,12 @@
       var edge = doc.createElement("mxCell");
       edge.setAttribute("id", cid);
       edge.setAttribute("value", "");
+      var dirStyle = (srcDir ? "sourcePortConstraint=" + srcDir + ";" : "") + (tgtDir ? "targetPortConstraint=" + tgtDir + ";" : "");
       edge.setAttribute("style",
-        "edgeStyle=orthogonalEdgeStyle;rounded=1;arcSize=20;html=1;endArrow=none;startArrow=none;strokeWidth=4;strokeColor=" + color + ";" +
+        "edgeStyle=orthogonalEdgeStyle;rounded=1;arcSize=20;jettySize=10;html=1;endArrow=none;startArrow=none;strokeWidth=4;strokeColor=" + color + ";" +
         "exitX=" + ex.toFixed(3) + ";exitY=" + ey.toFixed(3) + ";exitDx=0;exitDy=0;exitPerimeter=0;" +
-        "entryX=" + enx.toFixed(3) + ";entryY=" + eny.toFixed(3) + ";entryDx=0;entryDy=0;entryPerimeter=0;"
+        "entryX=" + enx.toFixed(3) + ";entryY=" + eny.toFixed(3) + ";entryDx=0;entryDy=0;entryPerimeter=0;" +
+        dirStyle
       );
       edge.setAttribute("edge", "1");
       edge.setAttribute("parent", "1");
@@ -1354,20 +1356,20 @@
         var plcPt = p0.isCrController ? [0.65, 0.98] : (p0.points.length ? p0.points[0] : [1.0, 0.5]);
         var sp = nextSwPort();
         var swY = sw.y + sw.h * sp[1];
-        if (appendCable(p0.id, sw.id, "#5FB98E", plcPt[0], plcPt[1], sp[0], sp[1], [[sw.x - 28, swY]], p0.points.length > 0, swIsM12)) addedEth++;
+        if (appendCable(p0.id, sw.id, "#5FB98E", plcPt[0], plcPt[1], sp[0], sp[1], [[sw.x - 28, swY]], p0.points.length > 0, swIsM12, p0.isCrController ? "south" : "east", "west")) addedEth++;
       }
       for (var mi = 0; mi < masters.length; mi++) {
         if (hasEthIn[masters[mi].id]) continue;
         var mp = masterPorts(masters[mi]);
         var sp2 = nextSwPort();
         var mEthY = masters[mi].y + masters[mi].h * mp.ethIn[1];
-        if (appendCable(sw.id, masters[mi].id, "#5FB98E", sp2[0], sp2[1], mp.ethIn[0], mp.ethIn[1], [[masters[mi].x - 44, mEthY]], swIsM12, true)) addedEth++;
+        if (appendCable(sw.id, masters[mi].id, "#5FB98E", sp2[0], sp2[1], mp.ethIn[0], mp.ethIn[1], [[masters[mi].x - 44, mEthY]], swIsM12, true, "east", "west")) addedEth++;
       }
       for (var di = 0; di < displays.length; di++) {
         if (hasEthIn[displays[di].id]) continue;
         var dp = [0.65, 0.98];
         var sp3 = nextSwPort();
-        if (appendCable(sw.id, displays[di].id, "#5FB98E", sp3[0], sp3[1], dp[0], dp[1], [[sw.x - 22, displays[di].y + displays[di].h + 24]], swIsM12, true)) addedEth++;
+        if (appendCable(sw.id, displays[di].id, "#5FB98E", sp3[0], sp3[1], dp[0], dp[1], [[sw.x - 22, displays[di].y + displays[di].h + 24]], swIsM12, true, "west", "south")) addedEth++;
       }
     } else if (masters.length) {
       if (plcs.length && !hasEthIn[masters[0].id]) {
@@ -1378,13 +1380,13 @@
         var ethWps = plc0.isCrController
           ? [[plc0.x + plc0.w * 0.65, plc0.y + plc0.h + 22], [masters[0].x - 52, plc0.y + plc0.h + 22], [masters[0].x - 52, ethY]]
           : [[masters[0].x - 52, ethY]];
-        if (appendCable(plc0.id, masters[0].id, "#5FB98E", plcPt0[0], plcPt0[1], mp0.ethIn[0], mp0.ethIn[1], ethWps, plc0.points.length > 0, true)) addedEth++;
+        if (appendCable(plc0.id, masters[0].id, "#5FB98E", plcPt0[0], plcPt0[1], mp0.ethIn[0], mp0.ethIn[1], ethWps, plc0.points.length > 0, true, plc0.isCrController ? "south" : "east", "west")) addedEth++;
       }
       for (var mj = 1; mj < masters.length; mj++) {
         if (hasEthIn[masters[mj].id]) continue;
         var prevM = masterPorts(masters[mj - 1]);
         var currM = masterPorts(masters[mj]);
-        if (appendCable(masters[mj - 1].id, masters[mj].id, "#5FB98E", prevM.ethOut[0], prevM.ethOut[1], currM.ethIn[0], currM.ethIn[1], null, true, true)) addedEth++;
+        if (appendCable(masters[mj - 1].id, masters[mj].id, "#5FB98E", prevM.ethOut[0], prevM.ethOut[1], currM.ethIn[0], currM.ethIn[1], null, true, true, "east", "west")) addedEth++;
       }
     }
 
@@ -1394,7 +1396,7 @@
       var prevMPorts = masterPorts(masters[mPwr - 1]);
       if (prevMPorts.pwrOut) {
         var currMPorts = masterPorts(masters[mPwr]);
-        if (appendCable(masters[mPwr - 1].id, masters[mPwr].id, "#FF0000", prevMPorts.pwrOut[0], prevMPorts.pwrOut[1], currMPorts.pwrIn[0], currMPorts.pwrIn[1], null, true, true)) {
+        if (appendCable(masters[mPwr - 1].id, masters[mPwr].id, "#FF0000", prevMPorts.pwrOut[0], prevMPorts.pwrOut[1], currMPorts.pwrIn[0], currMPorts.pwrIn[1], null, true, true, "east", "west")) {
           addedPwr++;
           hasPwrIn[masters[mPwr].id] = true;
         }
@@ -1412,6 +1414,7 @@
         var tgtPt = (tgt.role === "master") ? masterPorts(tgt).pwrIn
           : (tgt.isCrController || tgt.role === "cr_display" ? [0.35, 0.98] : (tgt.points.length ? tgt.points[0] : [0.5, 1.0]));
         var wpsPwr = null;
+        var pwrTgtDir = (tgt.role === "master" || tgt.role === "switch") ? "west" : "south";
         if (tgt.role === "master") {
           var py = tgt.y + tgt.h * tgtPt[1];
           var busY = Math.max(psu.y + psu.h * 0.5, 365) + ptIdx * 16;
@@ -1419,7 +1422,7 @@
         } else if (tgt.isCrController) {
           wpsPwr = [[tgt.x + tgt.w * 0.35, psu.y - 22]];
         }
-        if (appendCable(psu.id, tgt.id, "#FF0000", psuPt[0], psuPt[1], tgtPt[0], tgtPt[1], wpsPwr, psu.points.length > 0, tgt.points.length > 0)) addedPwr++;
+        if (appendCable(psu.id, tgt.id, "#FF0000", psuPt[0], psuPt[1], tgtPt[0], tgtPt[1], wpsPwr, psu.points.length > 0, tgt.points.length > 0, psuPt[1] > 0.8 ? "south" : "east", pwrTgtDir)) addedPwr++;
       }
     }
 
@@ -1430,43 +1433,47 @@
       var bucket = (ioBuckets[bm] || []).filter(function (d) { return !hasIoIn[d.id]; });
       var leftIoPorts = mIo.filter(function (p) { return p[0] < 0.5 && !isPortUsed(m.id, p); });
       var rightIoPorts = mIo.filter(function (p) { return p[0] >= 0.5 && !isPortUsed(m.id, p); });
-      var freeAll = leftIoPorts.concat(rightIoPorts);
 
       var midB = Math.ceil(bucket.length / 2);
       var leftDevs = bucket.slice(0, midB);
       var rightDevs = bucket.slice(midB);
 
+      function routeIoToSensor(masterNode, portPt, devNode, depth, preferRight) {
+        var devPt = devNode.points.length ? devNode.points[0] : [0.5, 0.02];
+        var isLP = portPt[0] < 0.5;
+        var srcDir = isLP ? "west" : "east";
+        var isBot = devPt[1] > 0.5;
+        var tgtDir = isBot ? "south" : "north";
+        var laneX = isLP ? (masterNode.x - 24 - depth * 16) : (masterNode.x + masterNode.w + 24 + depth * 16);
+        var upperY = devNode.y - 28 - depth * 14;
+        var devAx = devNode.x + devNode.w * devPt[0];
+        var wps;
+        if (isBot) {
+          // Route above sensor row to the gap beside THIS sensor, then drop cleanly into its bottom M12 port
+          var sideGapX = preferRight ? (devNode.x + devNode.w + 14) : (devNode.x - 14);
+          var underY = devNode.y + devNode.h + 22;
+          wps = [[laneX, masterNode.y + masterNode.h * portPt[1]], [laneX, upperY], [sideGapX, upperY], [sideGapX, underY], [devAx, underY]];
+        } else {
+          wps = [[laneX, masterNode.y + masterNode.h * portPt[1]], [laneX, upperY], [devAx, upperY]];
+        }
+        return appendCable(masterNode.id, devNode.id, "#2E2E2E", portPt[0], portPt[1], devPt[0], devPt[1], wps, true, true, srcDir, tgtDir);
+      }
+
       // Left devices: leftmost -> outermost lane & upper left port
       for (var li2 = 0; li2 < leftDevs.length; li2++) {
-        var devL = leftDevs[li2];
         var chL = leftIoPorts.shift() || rightIoPorts.shift();
         if (!chL) { unwiredIo++; continue; }
-        var devPtL = devL.points.length ? devL.points[0] : [0.5, 0.02];
         var depthL2 = leftDevs.length - 1 - li2;
-        var isLP = chL[0] < 0.5;
-        var laneXL2 = isLP ? (m.x - 24 - depthL2 * 16) : (m.x + m.w + 24 + depthL2 * 16);
-        var isBotL = devPtL[1] > 0.5;
-        var routeYL2 = isBotL ? (devL.y + devL.h + 24 + depthL2 * 14) : (devL.y - 26 - depthL2 * 14);
-        var devAxL = devL.x + devL.w * devPtL[0];
-        var wpsL2 = [[laneXL2, m.y + m.h * chL[1]], [laneXL2, routeYL2], [devAxL, routeYL2]];
-        if (appendCable(m.id, devL.id, "#2E2E2E", chL[0], chL[1], devPtL[0], devPtL[1], wpsL2, true, true)) addedIo++;
+        if (routeIoToSensor(m, chL, leftDevs[li2], depthL2, false)) addedIo++;
       }
 
       // Right devices: rightmost -> outermost lane & upper right port
       for (var ri2 = 0; ri2 < rightDevs.length; ri2++) {
-        var devR = rightDevs[ri2];
         var idxFromRight = rightDevs.length - 1 - ri2;
         var chR = (idxFromRight < rightIoPorts.length ? rightIoPorts.splice(idxFromRight, 1)[0] : rightIoPorts.shift()) || leftIoPorts.shift();
         if (!chR) { unwiredIo++; continue; }
-        var devPtR = devR.points.length ? devR.points[0] : [0.5, 0.02];
         var depthR2 = ri2;
-        var isRP = chR[0] >= 0.5;
-        var laneXR2 = isRP ? (m.x + m.w + 24 + depthR2 * 16) : (m.x - 24 - depthR2 * 16);
-        var isBotR = devPtR[1] > 0.5;
-        var routeYR2 = isBotR ? (devR.y + devR.h + 24 + depthR2 * 14) : (devR.y - 26 - depthR2 * 14);
-        var devAxR = devR.x + devR.w * devPtR[0];
-        var wpsR2 = [[laneXR2, m.y + m.h * chR[1]], [laneXR2, routeYR2], [devAxR, routeYR2]];
-        if (appendCable(m.id, devR.id, "#2E2E2E", chR[0], chR[1], devPtR[0], devPtR[1], wpsR2, true, true)) addedIo++;
+        if (routeIoToSensor(m, chR, rightDevs[ri2], depthR2, true)) addedIo++;
       }
     }
 
@@ -1706,12 +1713,14 @@
           return id;
         }
 
-        function addM12Cable(src, tgt, color, ex, ey, enx, eny, waypoints, plugStart, plugEnd) {
+        function addM12Cable(src, tgt, color, ex, ey, enx, eny, waypoints, plugStart, plugEnd, srcDir, tgtDir) {
           var id = nextId();
+          var dirStyle = (srcDir ? "sourcePortConstraint=" + srcDir + ";" : "") + (tgtDir ? "targetPortConstraint=" + tgtDir + ";" : "");
           var style =
-            "edgeStyle=orthogonalEdgeStyle;rounded=1;arcSize=20;html=1;endArrow=none;startArrow=none;strokeWidth=4;strokeColor=" + color + ";" +
+            "edgeStyle=orthogonalEdgeStyle;rounded=1;arcSize=20;jettySize=10;html=1;endArrow=none;startArrow=none;strokeWidth=4;strokeColor=" + color + ";" +
             "exitX=" + ex.toFixed(3) + ";exitY=" + ey.toFixed(3) + ";exitDx=0;exitDy=0;exitPerimeter=0;" +
-            "entryX=" + enx.toFixed(3) + ";entryY=" + eny.toFixed(3) + ";entryDx=0;entryDy=0;entryPerimeter=0;";
+            "entryX=" + enx.toFixed(3) + ";entryY=" + eny.toFixed(3) + ";entryDx=0;entryDy=0;entryPerimeter=0;" +
+            dirStyle;
           var ptsXml = "";
           if (waypoints && waypoints.length) {
             ptsXml = '<Array as="points">' + waypoints.map(function (p) {
@@ -1824,11 +1833,11 @@
           if (mi === 0 && plcNode) {
             var pEx = plcNode.points.length ? plcNode.points[0][0] : 1.0;
             var pEy = plcNode.points.length ? plcNode.points[0][1] : 0.5;
-            addM12Cable(plcNode.id, mNode.id, "#5FB98E", pEx, pEy, ethIn[0], ethIn[1], [[mx - 40, my + mNode.h * ethIn[1]]], false, true);
+          addM12Cable(plcNode.id, mNode.id, "#5FB98E", pEx, pEy, ethIn[0], ethIn[1], [[mx - 40, my + mNode.h * ethIn[1]]], false, true, "east", "west");
           } else if (mi > 0) {
             var prev = masterNodes[mi - 1];
             var prevOut = (prev.points && prev.points[1]) || [0.745, 0.188];
-            addM12Cable(prev.id, mNode.id, "#5FB98E", prevOut[0], prevOut[1], ethIn[0], ethIn[1], null, true, true);
+          addM12Cable(prev.id, mNode.id, "#5FB98E", prevOut[0], prevOut[1], ethIn[0], ethIn[1], null, true, true, "east", "west");
           }
 
           // Wire 24V DC Power: daisy-chain XD2 -> XD1 for AL14xx/AL15xx/AL16xx, else PSU -> XD1
@@ -1836,12 +1845,12 @@
           if (prevCanDaisyPwr) {
             var prevMP = masterNodes[mi - 1];
             var prevPwrOut = (prevMP.points && prevMP.points[3]) || [0.745, 0.342];
-            addM12Cable(prevMP.id, mNode.id, "#FF0000", prevPwrOut[0], prevPwrOut[1], pwrIn[0], pwrIn[1], null, true, true);
+          addM12Cable(prevMP.id, mNode.id, "#FF0000", prevPwrOut[0], prevPwrOut[1], pwrIn[0], pwrIn[1], null, true, true, "east", "west");
           } else if (psuNode) {
             var psPt = (psuNode.points && psuNode.points[psuNode.points.length - 1]) || [1.0, 0.5];
             var pwrY = my + mNode.h * pwrIn[1];
             var busY = 395 + mi * 18;
-            addM12Cable(psuNode.id, mNode.id, "#FF0000", psPt[0], psPt[1], pwrIn[0], pwrIn[1], [[mx - 32, busY], [mx - 32, pwrY]], psuNode.points.length > 0, true);
+          addM12Cable(psuNode.id, mNode.id, "#FF0000", psPt[0], psPt[1], pwrIn[0], pwrIn[1], [[mx - 32, busY], [mx - 32, pwrY]], psuNode.points.length > 0, true, psPt[1] > 0.8 ? "south" : "east", "west");
           }
 
         // Place & wire sensors for this master with zero-crossing nested lanes
@@ -1865,35 +1874,33 @@
           var leftSensors = placedHere.slice(0, midIdx);
           var rightSensors = placedHere.slice(midIdx);
 
-          // Left sensors: leftmost gets outermost lane & top left port (zero crossings)
+        function routeQbIo(portPt, sn, depth, preferRight) {
+          var sp = (sn.points && sn.points[0]) || [0.500, 0.020];
+          var isLP = portPt[0] < 0.5;
+          var laneX = isLP ? (mx - 24 - depth * 16) : (mx + mNode.w + 24 + depth * 16);
+          var sAx = sn.x + sn.w * sp[0];
+          var isBot = sp[1] > 0.5;
+          var upperY = rowY - 26 - depth * 14;
+          var wps;
+          if (isBot) {
+            var sideGapX = preferRight ? (sn.x + sn.w + 14) : (sn.x - 14);
+            var underY = sn.y + sn.h + 22;
+            wps = [[laneX, my + mNode.h * portPt[1]], [laneX, upperY], [sideGapX, upperY], [sideGapX, underY], [sAx, underY]];
+          } else {
+            wps = [[laneX, my + mNode.h * portPt[1]], [laneX, upperY], [sAx, upperY]];
+          }
+          addM12Cable(mNode.id, sn.id, "#2E2E2E", portPt[0], portPt[1], sp[0], sp[1], wps, true, true, isLP ? "west" : "east", isBot ? "south" : "north");
+        }
+
           for (var ls = 0; ls < leftSensors.length; ls++) {
-            var sn = leftSensors[ls];
             var mpL = leftPorts[ls] || ioPorts[ls % ioPorts.length];
-            var spL = (sn.points && sn.points[0]) || [0.500, 0.020];
-            var depthL = leftSensors.length - 1 - ls; // outermost = largest lane offset
-            var laneXL = mx - 24 - depthL * 16;
-            var sAxL = sn.x + sn.w * spL[0];
-            var isBottomL = spL[1] > 0.5;
-            var routeYL = isBottomL ? (sn.y + sn.h + 24 + depthL * 14) : (rowY - 26 - depthL * 14);
-            var wpsL = isBottomL
-              ? [[laneXL, my + mNode.h * mpL[1]], [laneXL, routeYL], [sAxL, routeYL]]
-              : [[laneXL, my + mNode.h * mpL[1]], [laneXL, routeYL], [sAxL, routeYL]];
-            addM12Cable(mNode.id, sn.id, "#2E2E2E", mpL[0], mpL[1], spL[0], spL[1], wpsL, true, true);
+          routeQbIo(mpL, leftSensors[ls], leftSensors.length - 1 - ls, false);
           }
 
-          // Right sensors: rightmost gets outermost lane & top right port (zero crossings)
           for (var rs = 0; rs < rightSensors.length; rs++) {
-            var snR = rightSensors[rs];
-            var rankFromRight = rightSensors.length - 1 - rs; // rightmost = 0 -> top port
+          var rankFromRight = rightSensors.length - 1 - rs;
             var mpR = rightPorts[rankFromRight] || ioPorts[(leftSensors.length + rs) % ioPorts.length];
-            var spR = (snR.points && snR.points[0]) || [0.500, 0.020];
-            var depthR = rs; // rightmost = largest lane offset
-            var laneXR = mx + mNode.w + 24 + depthR * 16;
-            var sAxR = snR.x + snR.w * spR[0];
-            var isBottomR = spR[1] > 0.5;
-            var routeYR = isBottomR ? (snR.y + snR.h + 24 + depthR * 14) : (rowY - 26 - depthR * 14);
-            var wpsR = [[laneXR, my + mNode.h * mpR[1]], [laneXR, routeYR], [sAxR, routeYR]];
-            addM12Cable(mNode.id, snR.id, "#2E2E2E", mpR[0], mpR[1], spR[0], spR[1], wpsR, true, true);
+          routeQbIo(mpR, rightSensors[rs], rs, true);
           }
         }
 
