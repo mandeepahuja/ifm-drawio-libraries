@@ -124,6 +124,7 @@ Cables are also counted once for each cable label on the diagram. If the diagram
 - **Cable fit is not checked.** The tool does not check that a cable's connector fits the sensor. Choose the cable the way you normally would.
 - **Prices:** list prices come from the ifm US catalog as of the date printed under the quote table and can change. Check them before sending a quote.
 - **IO-Link sensors cannot be placed on a hub.** The tool moves them to a master port and shows a warning.
+- **Cables without a part number.** The quote is still generated, but a yellow warning tells you how many cables have no part number (by type), so you can label them and generate again.
 - **IoT gateways (AE21xx, AE24xx)** are placed to the right of the IO-Link masters and wired to the **IoT port** of the nearest master (AL13xx has one, AL159x has two). If the master has no IoT port, the gateway goes to the master's right-hand top Ethernet port instead. AE31xx and AE34xx are treated as controllers.
 - **Missing a part?** Click **Request Missing Part** to send us the part number so it is added to the shared library.
 

@@ -56,6 +56,7 @@
   #toast { white-space: pre-line; }
   #toast.error { border-left-color: #D32F2F; }
   #toast.success { border-left-color: #2E9E5B; }
+  #toast.warn { border-left-color: #E8A317; }
   #restoreBanner .actions { margin-top: 8px; display: flex; gap: 8px; }
   #restoreBanner button {
     background: var(--ifm-orange); color: #fff; border: 0; border-radius: 4px;
@@ -729,6 +730,19 @@
     var singleDiscountValue = null;
     var pageBuckets = [];
     var customerName = "";
+    var unlabeledCables = [];
+
+    // names a cable by its colour, as drawn by Quick Build / Auto-Wire (anything else is "other")
+    function cableKind(style) {
+      var m = /strokeColor=(#[0-9a-fA-F]{6})/.exec(style || "");
+      var col = m ? m[1].toUpperCase() : "";
+      var C = (typeof Engine !== "undefined" && Engine.COLORS) || {};
+      if (col && col === String(C.eth).toUpperCase()) return "Ethernet";
+      if (col && col === String(C.pwr).toUpperCase()) return "24 V DC";
+      if (col && col === String(C.io).toUpperCase()) return "IO-Link";
+      if (col && col === String(C.sio).toUpperCase()) return "sensor";
+      return "other";
+    }
 
     scopes.forEach(function (scopeNode) {
       var cells = scopeNode.getElementsByTagName("mxCell");
@@ -745,10 +759,19 @@
         if ((raw == null || raw === "") && isWrapper) {
           raw = pNode.getAttribute("label");
         }
-        if (!raw) continue;
+        var partsBefore = pageParts.length;
+        // a cable is a line attached to a device at either end; free-floating lines (legend, annotations) are not
+        var isCable = cell.getAttribute("edge") === "1" && (cell.getAttribute("source") || cell.getAttribute("target"));
+        if (!raw) {
+          if (isCable) unlabeledCables.push(cableKind(cell.getAttribute("style")));
+          continue;
+        }
 
         var lines = htmlToLines(raw);
-        if (!lines.length) continue;
+        if (!lines.length) {
+          if (isCable) unlabeledCables.push(cableKind(cell.getAttribute("style")));
+          continue;
+        }
 
         var center = geom.getCenter(cell);
 
@@ -812,6 +835,7 @@
           pageParts.push(entry);
           allPartLabels.push(entry);
         }
+        if (isCable && pageParts.length === partsBefore) unlabeledCables.push(cableKind(cell.getAttribute("style")));
       }
 
       // Bind standalone qty labels 1-to-1 to the closest part on the SAME page
@@ -857,6 +881,7 @@
 
     return {
       customerName: customerName,
+      unlabeledCables: unlabeledCables,
       lines: order.map(function (key) { return agg[key]; })
     };
   }
@@ -881,12 +906,22 @@
     Promise.all([fetchCatalogIndex().catch(function () { return null; }), fetchCablesIndex().catch(function () { return null; }), fetchPartsIndex().catch(function () { return null; })])
       .then(function (r) {
         enrichQuoteLines(parsed.lines, r[0], r[1], r[2]);
-        buildWorkbook(parsed.lines, parsed.customerName);
+        buildWorkbook(parsed.lines, parsed.customerName, cableWarning(parsed.unlabeledCables));
       })
       .catch(function (e) { toast("Failed to generate Excel workbook: " + e.message, "error", 8000); });
   }
 
   function fmtNum(n) { return String(Math.round(n * 100) / 100); }
+
+  // "3 cables have no part number (2 Ethernet, 1 IO-Link)": the quote is still generated, those cables are just not in it
+  function cableWarning(kinds) {
+    if (!kinds || !kinds.length) return "";
+    var by = {}, order = [];
+    kinds.forEach(function (k) { if (!by[k]) { by[k] = 0; order.push(k); } by[k]++; });
+    var parts = order.map(function (k) { return by[k] + " " + k; });
+    return kinds.length + (kinds.length === 1 ? " cable has" : " cables have") + " no part number (" + parts.join(", ") +
+      "), so " + (kinds.length === 1 ? "it is" : "they are") + " not in the quote. Label each cable with its part number, e.g. EVC354, and generate again.";
+  }
 
   // description and US list price per line: cable catalog first, then the parts index, then the shape title
   function enrichQuoteLines(lines, idx, cidx, pidx) {
@@ -928,7 +963,7 @@
   // Discount % (pre-filled from "Discount: X%" labels), live Cost
   // (=List*(1-Discount)) and Total (=Qty*Cost) formulas, a bottom Total row
   // (=SUM(...)), and direct ifm.com product links.
-  function buildWorkbook(lines, customerName) {
+  function buildWorkbook(lines, customerName, warning) {
     lines.sort(function (a, b) {
       return a.partNumber.localeCompare(b.partNumber) || ((a.discountPercent || 0) - (b.discountPercent || 0));
     });
@@ -1087,7 +1122,9 @@
     var stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
     var customerSlug = customerName ? "-" + customerName.replace(/[\\/:*?"<>|]+/g, "").trim().replace(/\s+/g, "-") : "";
     XLSX.writeFile(wb, "ifm-Quote" + customerSlug + "-" + stamp + ".xlsx", { sheetStubs: true });
-    toast("Quote generated: " + lines.length + " line item(s)" + (customerName ? " for " + customerName : "") + ".", "success", 6000);
+    var done = "Quote generated: " + lines.length + " line item(s)" + (customerName ? " for " + customerName : "") + ".";
+    if (warning) toast(done + "\nWarning: " + warning, "warn", 14000);
+    else toast(done, "success", 6000);
   }
 
   var pendingExportMode = "quote";
