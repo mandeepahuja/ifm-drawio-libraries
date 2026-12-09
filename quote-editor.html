@@ -5,7 +5,7 @@
 <title>ifm Architecture &amp; Quote Generator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
-<script src="diagram-engine.js?v=12"></script>
+<script src="diagram-engine.js?v=13"></script>
 <style>
   :root {
     --ifm-orange: #F28C28;
@@ -1171,7 +1171,9 @@
     // drop every existing cable (and its connector dots) so stale waypoints never survive a re-layout;
     // cable part-number labels are remembered per device pair and put back on the re-routed cable
     var all = Array.from(root.querySelectorAll("mxCell"));
-    var edgeIds = {}, cableLabels = {};
+    var edgeIds = {}, cableLabels = {}, manualLinks = [];
+    // cables this tool drew itself have generated ids; any other cable was drawn by the user
+    var autoEdgeId = /^(?:aw[0-9a-z]+_\d+|(?:qb[0-9a-z]+_)?c\d+)$/;
     all.forEach(function (c) {
       if (c.getAttribute("edge") !== "1") return;
       edgeIds[c.getAttribute("id") || ""] = true;
@@ -1179,6 +1181,9 @@
       if (lbl && c.getAttribute("source") && c.getAttribute("target")) {
         cableLabels[c.getAttribute("source") + "|" + c.getAttribute("target")] = lbl;
         cableLabels[c.getAttribute("target") + "|" + c.getAttribute("source")] = lbl;
+      }
+      if (c.getAttribute("source") && c.getAttribute("target") && !autoEdgeId.test(c.getAttribute("id") || "")) {
+        manualLinks.push([c.getAttribute("source"), c.getAttribute("target")]);
       }
     });
     all.forEach(function (c) {
@@ -1229,6 +1234,15 @@
       if (!role) return;
       var hubTag = it.style.match(/qbhub=([^;]+)/);
       nodes.push({ id: it.id, label: it.val, role: role, w: it.w, h: it.h, x: it.x, y: it.y, points: it.points, hubId: hubTag ? hubTag[1] : null, _it: it });
+    });
+    // a sensor the user wired to a hub by hand stays on that hub (hubs never get sensors from position alone)
+    var nodeById = {};
+    nodes.forEach(function (n) { nodeById[n.id] = n; });
+    manualLinks.forEach(function (pair) {
+      var a = nodeById[pair[0]], b = nodeById[pair[1]];
+      if (!a || !b) return;
+      if (a.role === "hub" && b.role === "sensor" && !b.hubId) b.hubId = a.id;
+      else if (b.role === "hub" && a.role === "sensor" && !a.hubId) a.hubId = b.id;
     });
     if (!nodes.some(function (n) { return n.role === "master" || n.role === "switch" || n.role === "psu" || n.role === "plc" || n.role === "cr"; })) {
       toast("Place at least one controller, IO-Link master, switch, or power supply on the canvas first.", "error", 5000);

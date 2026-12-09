@@ -227,8 +227,8 @@
       } else {
         freeSensors.forEach(function (s) {
           var best = null;
-          // a hub takes standard sensors only; IO-Link sensors always go to a master
-          (isIoLinkDevice(s.label) ? masters : masters.concat(placedHubs)).forEach(function (p) {
+          // sensors go to a master by proximity; a hub only gets sensors the user explicitly assigned to it
+          masters.forEach(function (p) {
             if (free(p) <= 0) return;
             if (!best || dist(s, p) < dist(s, best)) best = p;
           });

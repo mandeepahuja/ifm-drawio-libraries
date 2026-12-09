@@ -85,6 +85,7 @@ Drew the diagram by hand, or dragged shapes from the library? Click **Auto-Wire*
 
 - It arranges the devices neatly and connects every port with the right cable color.
 - It keeps any cable part-number labels you already typed.
+- **Sensors are never put on a hub automatically.** They go to IO-Link master ports. A hub only gets a sensor if you put it in the hub's brackets in Quick Build, or if you drew that cable to the hub yourself before clicking Auto-Wire.
 - It needs at least one controller, IO-Link master, switch, or power supply on the canvas.
 
 **Cable colors:**

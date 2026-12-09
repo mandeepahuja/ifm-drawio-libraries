@@ -38,16 +38,23 @@ function ioLinkOnHub(res) {
 }
 function placed(node, x, y) { return Object.assign({}, node, { x, y }); }
 {
-  // Auto-Wire: an IO-Link sensor sitting right under a hub, a standard sensor next to it, and a master with free ports
+  // Auto-Wire: sensors sitting right under a hub are NOT put on it; only an explicit assignment (hubId) counts
   const base = sc.build("hub2").slice(0, 3); // controller, power supply, master
   const hub = Object.assign({}, sc.S.hub2().find((x) => x.role === "hub"));
   const pn = sc.S.basic().find((x) => x.label === "PN2094");
   const std = sc.S.hub2().find((x) => x.label === "IF6123");
-  const nodes = [placed(base[0], 60, 120), placed(base[1], 70, 400), placed(base[2], 600, 290), placed(hub, 250, 330), placed(pn, 270, 660), placed(std, 330, 660)];
-  nodes.forEach((x, i) => { x.id = "a" + i; });
-  const res = E.plan(nodes, { sequential: false });
-  const kidsOfHub = res.nodes.filter((x) => x.parent && x.parent.role === "hub").map((x) => x.label);
-  row("autowire hub rule", `on hub: ${kidsOfHub.join(",") || "none"}`, ioLinkOnHub(res).length === 0 && !kidsOfHub.includes("PN2094"));
+  const make = (extra) => {
+    const list = [placed(base[0], 60, 120), placed(base[1], 70, 400), placed(base[2], 600, 290), placed(hub, 250, 330), placed(pn, 270, 660), placed(std, 330, 660)];
+    list.forEach((x, i) => { x.id = "a" + i; });
+    return extra ? extra(list) : list;
+  };
+  const kidsOf = (res) => res.nodes.filter((x) => x.parent && x.parent.role === "hub").map((x) => x.label);
+  const r1 = E.plan(make(), { sequential: false });
+  row("autowire: no hub by position", `on hub: ${kidsOf(r1).join(",") || "none"}`, kidsOf(r1).length === 0);
+  const r2 = E.plan(make((l) => { l[5].hubId = l[3].id; return l; }), { sequential: false });
+  row("autowire: explicit standard", `on hub: ${kidsOf(r2).join(",") || "none"}`, kidsOf(r2).join(",") === "IF6123");
+  const r3 = E.plan(make((l) => { l[4].hubId = l[3].id; return l; }), { sequential: false });
+  row("autowire: explicit IO-Link", `on hub: ${kidsOf(r3).join(",") || "none"}`, ioLinkOnHub(r3).length === 0);
 }
 // the same invariant on every scenario
 Object.keys(sc.S).forEach((name) => {
