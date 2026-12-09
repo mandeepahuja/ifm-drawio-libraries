@@ -130,6 +130,10 @@
         <label for="qbSensors">Sensors / Hubs / Devices (comma or newline separated)</label>
         <textarea id="qbSensors" placeholder="PN2094, SM6020, VVB306, O6D100">PN2094, SM6020, VVB306, O6D100</textarea>
       </div>
+      <label style="display:flex;align-items:center;gap:7px;margin-top:10px;cursor:pointer;font-weight:500;">
+        <input id="qbAppend" type="checkbox" style="width:auto;margin:0;" />
+        Append as a new skid / zone next to the existing diagram (keep current canvas)
+      </label>
       <div class="actions">
         <button id="qbCancel">Cancel</button>
         <button id="qbCopyLink">Copy Share Link</button>
@@ -333,6 +337,11 @@
       if (pendingExportMode === "autowire") {
         pendingExportMode = "quote";
         autoWireDiagramXml(msg.xml);
+      } else if (pendingExportMode === "quickbuild-append") {
+        pendingExportMode = "quote";
+        var specToRun = pendingQuickBuildSpec;
+        pendingQuickBuildSpec = null;
+        if (specToRun) buildQuickDiagram(specToRun, msg.xml);
       } else {
         handleExportedXml(msg.xml);
       }
@@ -942,6 +951,7 @@
   }
 
   var pendingExportMode = "quote";
+  var pendingQuickBuildSpec = null;
   document.getElementById("btnQuote").addEventListener("click", function () {
     if (!ready) { toast("Editor still loading, try again in a moment.", "error"); return; }
     pendingExportMode = "quote";
@@ -1563,19 +1573,20 @@
     return s + "verticalLabelPosition=bottom;verticalAlign=top;labelPosition=center;align=center;fontSize=12;fontStyle=1;fontColor=#1A1A1A;spacingTop=4;";
   }
 
-  function buildQuickDiagram(spec) {
+  function buildQuickDiagram(spec, existingXmlToAppend) {
     var plcList = parseSpecList(spec.plc);
     var psuList = parseSpecList(spec.psu);
     var masterList = parseSpecList(spec.master);
     var sensorList = parseSpecList(spec.sensors);
     var titleText = (spec.title || "IO-Link System Architecture").trim();
+    var isAppend = !!existingXmlToAppend;
 
     if (!plcList.length && !psuList.length && !masterList.length && !sensorList.length) {
       toast("Enter at least one part number to build a diagram.", "error");
       return Promise.resolve();
     }
 
-    toast("Building diagram from " + (plcList.length + psuList.length + masterList.length + sensorList.length) + " device(s)...", "", 4000);
+    toast((isAppend ? "Appending zone" : "Building diagram") + " from " + (plcList.length + psuList.length + masterList.length + sensorList.length) + " device(s)...", "", 4000);
 
     return fetchCatalogIndex().then(function (idx) {
       var allTokens = plcList.concat(psuList, masterList, sensorList);
@@ -1594,8 +1605,8 @@
         }
       }
 
-      // Also include ifm logo if indexed
-      var logoHit = idx.aliases && idx.aliases.IFM_LOGO;
+      // Also include ifm logo if indexed (for fresh diagrams)
+      var logoHit = !isAppend && idx.aliases && idx.aliases.IFM_LOGO;
       if (logoHit) neededLibIdxs[logoHit[0]] = true;
 
       var libPromises = Object.keys(neededLibIdxs).map(function (li) {
@@ -1615,15 +1626,41 @@
           return it ? extractShapeMeta(it) : null;
         }
 
+        // If appending, measure existing diagram's rightmost edge and prepare unique ID prefix
+        var offsetX = 0;
+        var existingDoc = null;
+        var existingRoot = null;
+        var existingModel = null;
+        var idPrefix = isAppend ? ("qb" + Date.now().toString(36) + "_") : "";
+        if (isAppend) {
+          existingDoc = new DOMParser().parseFromString(existingXmlToAppend, "text/xml");
+          existingModel = existingDoc.querySelector("mxGraphModel");
+          existingRoot = existingModel && existingModel.querySelector("root");
+          if (existingRoot) {
+            var maxRight = 0;
+            var exCells = existingRoot.querySelectorAll("mxCell[vertex='1'][parent='1']");
+            for (var ec = 0; ec < exCells.length; ec++) {
+              var eg = exCells[ec].querySelector("mxGeometry");
+              if (!eg) continue;
+              var ex = parseFloat(eg.getAttribute("x") || "0");
+              var ew = parseFloat(eg.getAttribute("width") || "0");
+              if (ex + ew > maxRight) maxRight = ex + ew;
+            }
+            offsetX = maxRight > 0 ? Math.round(maxRight + 90) : 0;
+          } else {
+            isAppend = false;
+          }
+        }
+
         var cells = [];
         var cid = 2;
-        function nextId() { return String(cid++); }
+        function nextId() { return idPrefix + (cid++); }
 
         function addVertex(val, style, x, y, w, h) {
           var id = nextId();
           cells.push(
             '<mxCell id="' + id + '" value="' + escapeXmlAttr(val) + '" style="' + escapeXmlAttr(style) + '" vertex="1" parent="1">' +
-            '<mxGeometry x="' + Math.round(x) + '" y="' + Math.round(y) + '" width="' + Math.round(w) + '" height="' + Math.round(h) + '" as="geometry"/></mxCell>'
+            '<mxGeometry x="' + Math.round(x + offsetX) + '" y="' + Math.round(y) + '" width="' + Math.round(w) + '" height="' + Math.round(h) + '" as="geometry"/></mxCell>'
           );
           return id;
         }
@@ -1637,7 +1674,7 @@
           var ptsXml = "";
           if (waypoints && waypoints.length) {
             ptsXml = '<Array as="points">' + waypoints.map(function (p) {
-              return '<mxPoint x="' + Math.round(p[0]) + '" y="' + Math.round(p[1]) + '"/>';
+              return '<mxPoint x="' + Math.round(p[0] + offsetX) + '" y="' + Math.round(p[1]) + '"/>';
             }).join("") + "</Array>";
           }
           cells.push(
@@ -1664,35 +1701,42 @@
           return { id: id, x: x, y: y, w: meta.w, h: meta.h, points: meta.points };
         }
 
-        // Compute dynamic canvas size
+        // Compute dynamic zone / canvas size
         var numMasters = Math.max(1, masterList.length);
         var sensorsPerMaster = Math.ceil(sensorList.length / numMasters);
         var sensorColGap = 135;
         var masterBlockW = Math.max(360, Math.max(2, sensorsPerMaster) * sensorColGap + 80);
         var leftColW = (plcList.length || psuList.length) ? 260 : 40;
-        var pageW = Math.max(1120, leftColW + numMasters * masterBlockW + 80);
+        var zoneW = Math.max(isAppend ? 540 : 1120, leftColW + numMasters * masterBlockW + 60);
+        var pageW = zoneW;
         var pageH = 740;
 
-        // Title bar & ifm logo
-        addVertex("", "rounded=0;whiteSpace=wrap;html=1;fillColor=#F58220;strokeColor=none;", 32, 12, 180, 12);
-        addVertex(titleText, "text;html=1;align=left;verticalAlign=middle;fontSize=22;fontStyle=1;fontColor=#333333;", 32, 28, 620, 34);
-        if (logoHit && byLib[logoHit[0]] && byLib[logoHit[0]][logoHit[1]]) {
-          var lm = extractShapeMeta(byLib[logoHit[0]][logoHit[1]]);
-          addVertex("", lm.style, pageW - 96, 14, 68, 68);
-        }
+        if (isAppend) {
+          // Subtle dashed zone container for the appended skid/zone
+          addVertex("", "rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#94A3B8;strokeWidth=1.5;dashed=1;", 12, 74, zoneW - 24, 590);
+          addVertex(titleText, "text;html=1;align=left;verticalAlign=middle;fontSize=16;fontStyle=1;fontColor=#334155;", 24, 80, Math.min(520, zoneW - 48), 28);
+        } else {
+          // Title bar & ifm logo
+          addVertex("", "rounded=0;whiteSpace=wrap;html=1;fillColor=#F58220;strokeColor=none;", 32, 12, 180, 12);
+          addVertex(titleText, "text;html=1;align=left;verticalAlign=middle;fontSize=22;fontStyle=1;fontColor=#333333;", 32, 28, 620, 34);
+          if (logoHit && byLib[logoHit[0]] && byLib[logoHit[0]][logoHit[1]]) {
+            var lm = extractShapeMeta(byLib[logoHit[0]][logoHit[1]]);
+            addVertex("", lm.style, pageW - 96, 14, 68, 68);
+          }
 
-        // Compact legend (top-right next to logo)
-        var legX = pageW - 320;
-        addVertex("", "rounded=1;whiteSpace=wrap;html=1;fillColor=#F8FAFC;strokeColor=#CBD5E1;strokeWidth=1;", legX, 14, 210, 74);
-        var legRows = [
-          { y: 28, col: "#5FB98E", txt: "Ethernet (M12)" },
-          { y: 50, col: "#FF0000", txt: "24V DC Power" },
-          { y: 72, col: "#2E2E2E", txt: "IO-Link (M12)" }
-        ];
-        for (var lr = 0; lr < legRows.length; lr++) {
-          var lid = nextId();
-          cells.push('<mxCell id="' + lid + '" value="" style="endArrow=none;startArrow=none;html=1;strokeColor=' + legRows[lr].col + ';strokeWidth=4;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="' + (legX + 12) + '" y="' + legRows[lr].y + '" as="sourcePoint"/><mxPoint x="' + (legX + 74) + '" y="' + legRows[lr].y + '" as="targetPoint"/></mxGeometry></mxCell>');
-          addVertex(legRows[lr].txt, "text;html=1;align=left;verticalAlign=middle;fontSize=11;fontColor=#334155;", legX + 82, legRows[lr].y - 10, 120, 20);
+          // Compact legend (top-right next to logo)
+          var legX = pageW - 320;
+          addVertex("", "rounded=1;whiteSpace=wrap;html=1;fillColor=#F8FAFC;strokeColor=#CBD5E1;strokeWidth=1;", legX, 14, 210, 74);
+          var legRows = [
+            { y: 28, col: "#5FB98E", txt: "Ethernet (M12)" },
+            { y: 50, col: "#FF0000", txt: "24V DC Power" },
+            { y: 72, col: "#2E2E2E", txt: "IO-Link (M12)" }
+          ];
+          for (var lr = 0; lr < legRows.length; lr++) {
+            var lid = nextId();
+            cells.push('<mxCell id="' + lid + '" value="" style="endArrow=none;startArrow=none;html=1;strokeColor=' + legRows[lr].col + ';strokeWidth=4;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="' + (legX + 12) + '" y="' + legRows[lr].y + '" as="sourcePoint"/><mxPoint x="' + (legX + 74) + '" y="' + legRows[lr].y + '" as="targetPoint"/></mxGeometry></mxCell>');
+            addVertex(legRows[lr].txt, "text;html=1;align=left;verticalAlign=middle;fontSize=11;fontColor=#334155;", legX + 82, legRows[lr].y - 10, 120, 20);
+          }
         }
 
         // Left column: PLC (top) + PSU (bottom)
@@ -1782,21 +1826,35 @@
           }
         }
 
-        var xmlDoc =
-          '<?xml version="1.0" encoding="UTF-8"?>\n' +
-          '<mxfile host="app.diagrams.net" type="device">\n' +
-          '  <diagram id="quick-build" name="' + escapeXmlAttr(titleText) + '">\n' +
-          '    <mxGraphModel dx="' + pageW + '" dy="' + pageH + '" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="' + pageW + '" pageHeight="' + pageH + '" math="0" shadow="0">\n' +
-          '      <root>\n        <mxCell id="0"/>\n        <mxCell id="1" parent="0"/>\n        ' +
-          cells.join("\n        ") +
-          '\n      </root>\n    </mxGraphModel>\n  </diagram>\n</mxfile>';
+        var xmlDoc;
+        if (isAppend && existingDoc && existingRoot && existingModel) {
+          var fragDoc = new DOMParser().parseFromString("<wrap>" + cells.join("") + "</wrap>", "text/xml");
+          var newNodes = Array.from(fragDoc.documentElement.children);
+          for (var nn = 0; nn < newNodes.length; nn++) {
+            existingRoot.appendChild(existingDoc.importNode(newNodes[nn], true));
+          }
+          var oldPw = parseFloat(existingModel.getAttribute("pageWidth") || "1120");
+          var oldPh = parseFloat(existingModel.getAttribute("pageHeight") || "740");
+          existingModel.setAttribute("pageWidth", String(Math.max(oldPw, offsetX + zoneW + 40)));
+          existingModel.setAttribute("pageHeight", String(Math.max(oldPh, pageH)));
+          xmlDoc = new XMLSerializer().serializeToString(existingDoc);
+        } else {
+          xmlDoc =
+            '<?xml version="1.0" encoding="UTF-8"?>\n' +
+            '<mxfile host="app.diagrams.net" type="device">\n' +
+            '  <diagram id="quick-build" name="' + escapeXmlAttr(titleText) + '">\n' +
+            '    <mxGraphModel dx="' + pageW + '" dy="' + pageH + '" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="' + pageW + '" pageHeight="' + pageH + '" math="0" shadow="0">\n' +
+            '      <root>\n        <mxCell id="0"/>\n        <mxCell id="1" parent="0"/>\n        ' +
+            cells.join("\n        ") +
+            '\n      </root>\n    </mxGraphModel>\n  </diagram>\n</mxfile>';
+        }
 
         document.getElementById("restoreBanner").style.display = "none";
-        loadDiagramIntoEditor(xmlDoc, titleText.replace(/[^A-Za-z0-9_-]+/g, "-"));
+        loadDiagramIntoEditor(xmlDoc, isAppend ? currentDocTitle : titleText.replace(/[^A-Za-z0-9_-]+/g, "-"));
         if (missing.length) {
-          toast("Diagram built! Placeholder used for unknown part(s): " + missing.join(", "), "error", 7000);
+          toast((isAppend ? "Zone appended! " : "Diagram built! ") + "Placeholder used for unknown part(s): " + missing.join(", "), "error", 7000);
         } else {
-          toast("Diagram built with " + allTokens.length + " ifm devices & M12 cables!", "success", 5000);
+          toast((isAppend ? "Appended zone with " : "Diagram built with ") + allTokens.length + " ifm devices & M12 cables!", "success", 5000);
         }
       });
     }).catch(function (err) {
@@ -1817,13 +1875,21 @@
   });
   document.getElementById("qbBuild").addEventListener("click", function () {
     qbBackdrop.style.display = "none";
-    buildQuickDiagram({
+    var spec = {
       plc: document.getElementById("qbPlc").value,
       psu: document.getElementById("qbPsu").value,
       master: document.getElementById("qbMaster").value,
       sensors: document.getElementById("qbSensors").value,
       title: document.getElementById("qbTitle").value
-    });
+    };
+    var wantAppend = document.getElementById("qbAppend").checked;
+    if (wantAppend && ready) {
+      pendingExportMode = "quickbuild-append";
+      pendingQuickBuildSpec = spec;
+      post({ action: "export", format: "xml" });
+    } else {
+      buildQuickDiagram(spec);
+    }
   });
   document.getElementById("qbCopyLink").addEventListener("click", function () {
     var params = new URLSearchParams();
