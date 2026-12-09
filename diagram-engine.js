@@ -78,12 +78,17 @@
         var isAl159 = /^AL159\d$/.test(label), isAl13 = /^AL13/.test(label);
         var pwrCount = isAl13 ? 1 : ((len >= 12 || (len === 8 && /^AL14/.test(label))) ? 2 : 1);
         var iotCount = isAl159 ? 2 : (isAl13 ? 1 : 0);
-        out.ethIn = sidePort(pts[0]);
-        out.ethOut = sidePort(pts[1]);
+        // AL1352 / AL1353 are IoT-only: no fieldbus. Both top Ethernet ports are IoT ports (in / out, so the masters daisy-chain)
+        // and the fourth socket is not used.
+        var iotOnly = /^AL135[23]$/.test(label);
+        out.iotOnly = iotOnly;
+        out.ethIn = iotOnly ? null : sidePort(pts[0]);
+        out.ethOut = iotOnly ? null : sidePort(pts[1]);
         out.pwrIn = sidePort(pts[2]);
         out.pwrOut = pwrCount === 2 ? sidePort(pts[3]) : null;
         out.iot = [];
-        for (i = 2 + pwrCount; i < 2 + pwrCount + iotCount; i++) out.iot.push(sidePort(pts[i]));
+        if (iotOnly) out.iot.push(sidePort(pts[0]), sidePort(pts[1]));
+        else for (i = 2 + pwrCount; i < 2 + pwrCount + iotCount; i++) out.iot.push(sidePort(pts[i]));
         out.io = [];
         for (i = 2 + pwrCount + iotCount; i < len; i++) out.io.push(sidePort(pts[i]));
       } else {
@@ -381,6 +386,15 @@
     // A master without an IoT port takes the gateway on its right-hand fieldbus Ethernet port instead.
     // The master nearest to the gateways (the last one) is preferred, so the cable stays short.
     var iotUsed = {}, gx = ux + 20;
+    // IoT-only masters (AL1352) daisy-chain: the second IoT port of one goes to the first IoT port of the next
+    var iotChain = [];
+    for (var ci = 1; ci < masters.length; ci++) {
+      var pmI = masters[ci - 1], cmI = masters[ci];
+      if (!(pmI.ports.iotOnly && cmI.ports.iotOnly)) continue;
+      iotChain.push({ from: pmI, fp: pmI.ports.iot[1], to: cmI, tp: cmI.ports.iot[0] });
+      iotUsed[pmI.id + ":" + pmI.ports.iot[1].x + ":" + pmI.ports.iot[1].y] = true;
+      iotUsed[cmI.id + ":" + cmI.ports.iot[0].x + ":" + cmI.ports.iot[0].y] = true;
+    }
     gateways.forEach(function (g) {
       g._tm = null; g._tp = null;
       if (!g.ports.eth) return;
@@ -401,7 +415,7 @@
     // them in a far-left column (the master is pushed right by everything hanging below-left of it)
     var srcShift = 0;
     if (masters.length && V.sources !== "column") {
-      var m0 = masters[0];
+      var m0 = masters.filter(function (m) { return m.ports.ethIn; })[0] || masters[0];
       var srcNodes = plcs.concat(psus, switches);
       var lead = !switches.length && plcs[0] && !plcs[0].isCr && plcs[0].ports.eth && plcs[0].ports.eth.dir === "east" ? plcs[0] : null;
       if (lead && m0.ports.ethIn) {
@@ -449,7 +463,7 @@
 
     // 4a. Ethernet
     function ethTargetPort(n) { return n.ports.ethIn || n.ports.eth; }
-    var firstMaster = masters[0];
+    var firstMaster = masters.filter(function (m) { return m.ports.ethIn; })[0];
     var sw = switches[0], plc = plcs[0];
     var swWest = sw ? sw.ports.eth.filter(function (p) { return p.dir === "west"; }) : [];
     var swEast = sw ? sw.ports.eth.filter(function (p) { return p.dir === "east"; }) : [];
@@ -482,6 +496,14 @@
         ? [{ x: pm.x + pm.w + 22, y: greenY }, { x: cm.x - 44, y: greenY }, { x: cm.x - 44, y: tIn.y }]
         : [];
       cable("eth", pm, cm, COLORS.eth, pm.ports.ethOut, cm.ports.ethIn, w2);
+    }
+    // IoT-only masters: daisy chain between their IoT ports, and a warning when nothing connects them to a network
+    iotChain.forEach(function (ch) {
+      cable("eth", ch.from, ch.to, COLORS.eth, ch.fp, ch.tp, []);
+    });
+    var iotOnlyMasters = masters.filter(function (m) { return m.ports.iotOnly; });
+    if (iotOnlyMasters.length && !gateways.length) {
+      warnings.push(iotOnlyMasters[0].label + " has no fieldbus port (IoT only). Add an IoT gateway (AE21xx or AE24xx) to connect it" + (plcs.length ? "; the controller cannot be wired to it directly." : "."));
     }
     // IoT gateways (AE21xx / AE24xx) connect to the IoT port of an IO-Link master. A master without an IoT port
     // takes the gateway on its second (right) fieldbus Ethernet port, if no further master is chained from it.
@@ -605,7 +627,7 @@
         [{ x: oa.x, y: by }, { x: ab(d, d.ports.pwr).x, y: by }]);
     });
     if (!psus.length && masters.length) warnings.push("No 24 V DC power supply: master power ports are left open.");
-    if (!plcs.length && !sw && masters.length) warnings.push("No PLC or switch: master Ethernet ports are left open.");
+    if (!plcs.length && !sw && masters.some(function (m) { return m.ports.ethIn; })) warnings.push("No PLC or switch: master Ethernet ports are left open.");
 
     // 4c. IO-Link
     function ioCables(P, part, isHub) {
