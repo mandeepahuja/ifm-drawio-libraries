@@ -330,10 +330,20 @@
     return Boolean(xml && (/\b(vertex|edge)="1"/.test(xml) || /<diagram[^>]*>[^<\s]{20,}/.test(xml)));
   }
 
+  // PowerPoint widescreen slide (13.33 x 7.5 in at 96 dpi): the page every new diagram starts on
+  var SLIDE_W = 1280, SLIDE_H = 720;
+  var BLANK_SLIDE = '<mxGraphModel dx="1100" dy="700" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="' + SLIDE_W + '" pageHeight="' + SLIDE_H + '" math="0" shadow="0"><root><mxCell id="0"/><mxCell id="1" parent="0"/></root></mxGraphModel>';
+  // smallest 16:9 page that holds w x h, never smaller than one slide
+  function slideSize(w, h) {
+    var sw = Math.max(SLIDE_W, w, Math.ceil(h * 16 / 9));
+    sw = Math.ceil(sw / 10) * 10;
+    return { w: sw, h: Math.ceil(sw * 9 / 160) * 10 };
+  }
+
   function loadDiagramIntoEditor(xml, title) {
     currentDocTitle = title || "";
     hasCanvasContent = hasDiagramCells(xml);
-    var payload = { action: "load", xml: xml || "", autosave: 1 };
+    var payload = { action: "load", xml: xml || BLANK_SLIDE, autosave: 1 };
     if (currentDocTitle) payload.title = currentDocTitle;
     if (ready) {
       post(payload);
@@ -401,7 +411,7 @@
         post(pendingLoad);
         pendingLoad = null;
       } else {
-        post({ action: "load", xml: "", autosave: 1 });
+        post({ action: "load", xml: BLANK_SLIDE, autosave: 1 });
       }
     } else if (msg.event === "autosave") {
       stashAutosave(msg.xml);
@@ -1271,8 +1281,9 @@
     var frag = new DOMParser().parseFromString("<wrap>" + xmlCables + "</wrap>", "text/xml");
     Array.from(frag.documentElement.children).forEach(function (n) { root.appendChild(doc.importNode(n, true)); });
 
-    model.setAttribute("pageWidth", String(Math.round(plan.bounds.w)));
-    model.setAttribute("pageHeight", String(Math.round(plan.bounds.h)));
+    var slide = slideSize(plan.bounds.w, plan.bounds.h);
+    model.setAttribute("pageWidth", String(slide.w));
+    model.setAttribute("pageHeight", String(slide.h));
     loadDiagramIntoEditor(new XMLSerializer().serializeToString(doc), currentDocTitle);
 
     var msg = "Auto-arranged. " + planSummary(plan);
@@ -1666,7 +1677,8 @@
           cells.push('<mxCell id="' + idPrefix + id + '" value="' + escapeXmlAttr(val) + '" style="' + escapeXmlAttr(style) + '" vertex="1" parent="1"><mxGeometry x="' + Math.round(x + offsetX) + '" y="' + Math.round(y) + '" width="' + Math.round(w) + '" height="' + Math.round(h) + '" as="geometry"/></mxCell>');
         }
 
-        var pageW = Math.round(plan.bounds.w), pageH = Math.round(plan.bounds.h);
+        var slide = slideSize(plan.bounds.w, plan.bounds.h);
+        var pageW = slide.w, pageH = slide.h;
         var hid = 0;
         function hdr(val, style, x, y, w, h) { vtx("h" + (hid++), val, style, x, y, w, h); }
 
@@ -1719,8 +1731,9 @@
         if (isAppend && existingDoc && existingRoot && existingModel) {
           var frag = new DOMParser().parseFromString("<wrap>" + cells.join("") + "</wrap>", "text/xml");
           Array.from(frag.documentElement.children).forEach(function (n) { existingRoot.appendChild(existingDoc.importNode(n, true)); });
-          existingModel.setAttribute("pageWidth", String(Math.max(parseFloat(existingModel.getAttribute("pageWidth") || "1120"), offsetX + pageW + 40)));
-          existingModel.setAttribute("pageHeight", String(Math.max(parseFloat(existingModel.getAttribute("pageHeight") || "740"), pageH)));
+          var grown = slideSize(Math.max(parseFloat(existingModel.getAttribute("pageWidth") || "1120"), offsetX + pageW + 40), Math.max(parseFloat(existingModel.getAttribute("pageHeight") || "740"), pageH));
+          existingModel.setAttribute("pageWidth", String(grown.w));
+          existingModel.setAttribute("pageHeight", String(grown.h));
           xmlDoc = new XMLSerializer().serializeToString(existingDoc);
         } else {
           xmlDoc = '<?xml version="1.0" encoding="UTF-8"?>\n<mxfile host="app.diagrams.net" type="device">\n  <diagram id="quick-build" name="' + escapeXmlAttr(titleText) + '">\n' +
