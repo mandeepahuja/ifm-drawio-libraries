@@ -47,7 +47,9 @@
   function classifyOne(s) {    if (/\bMANAGED SWITCH\b|\bETHERNET SWITCH\b|^AL3[01]\w\w$/.test(s)) return "switch";
     if (/^CR1\d{3}$|^E2M\w{3}$/.test(s)) return "cr";
     if (/CONTROLLOGIX|ROCKWELL|SIEMENS|S7-1[25]00|LOGO!|SINUMERIK|EDGE PC|\bPLC\b/.test(s) ||
-        /^CR(7\d\d|4\d\d|0\d{3}|25\d\d)S?$/.test(s) || /^AE(21|24|31|34)\w\w$|^QHA2\w\w$/.test(s)) return "plc";
+        /^CR(7\d\d|4\d\d|0\d{3}|25\d\d)S?$/.test(s) || /^AE(31|34)\w\w$|^QHA2\w\w$/.test(s)) return "plc";
+    // AE21xx / AE24xx are IoT gateways: they connect to the IoT port of an IO-Link master, not to the fieldbus
+    if (/^AE(21|24)\w\w$/.test(s)) return "gateway";
     if (/^AL(11|13|14|15|16|19|4[0-3])\w\w$/.test(s)) return "master";
     if (/^AL(2\d|5\d)\w\w$/.test(s)) return "hub";
     if (/^(DN4\w{3}|DN1\w{3}|E84\w{3}|E801\w\w)$/.test(s) || /POWER SUPPLY/.test(s)) return "psu";
@@ -122,6 +124,9 @@
         // Bottom row left to right is X3 X2 X0 X1; X1 (pts[6]) takes the local Ethernet devices, X2 (pts[3]) is for the Internet / AE9001
         out.eth = { x: pts[6][0], y: pts[6][1], dir: "south", m12: true };
         out.pwr = { x: pts[0][0], y: pts[0][1], dir: "west", m12: true };
+      } else if (n.role === "gateway" && len) {
+        // AE2100: RJ45 ports on the front; the first one goes to the IoT port of the master. No power connector in the picture
+        out.eth = { x: pts[0][0], y: pts[0][1], dir: pts[0][0] >= 0.5 ? "east" : "west", m12: false };
       } else {
         out.eth = { x: 0.65, y: 0.98, dir: "south", m12: true };
         out.pwr = { x: 0.35, y: 0.98, dir: "south", m12: true };
@@ -150,13 +155,13 @@
     var warnings = [];
     var cables = [];
     var stats = { eth: 0, pwr: 0, io: 0, sio: 0, unplaced: 0 };
-    var R = { plc: [], cr: [], psu: [], switch: [], master: [], hub: [], sensor: [] };
+    var R = { plc: [], cr: [], psu: [], switch: [], master: [], hub: [], sensor: [], gateway: [] };
     var byId = {};
 
     nodes.forEach(function (n, i) {
       n._i = i; n.kids = []; n.parent = null;
       n._ox = n.x || 0; n._oy = n.y || 0;
-      n.isCr = n.role === "cr" || isEdgeBox(n);
+      n.isCr = n.role === "cr" || n.role === "gateway" || isEdgeBox(n);
       n.ports = portsFor(n);
       byId[n.id] = n;
       (R[n.role] || R.sensor).push(n);
@@ -164,6 +169,7 @@
 
     var plcs = R.plc.slice();
     var displays = R.cr.slice();
+    var gateways = R.gateway.slice();
     if (!plcs.length && displays.length) {
       var first = displays.shift();
       first.role = "plc"; first.isCr = true;
@@ -251,6 +257,7 @@
     var psuY = Math.max(400, y);
     psus.forEach(function (n) { n.x = L.leftX + 14; n.y = psuY; psuY += n.h + 60; });
     displays.forEach(function (n) { n.x = L.leftX; n.y = psuY; psuY += n.h + 60; });
+    gateways.forEach(function (n) { n.x = L.leftX; n.y = psuY; psuY += n.h + 60; });
     // source order follows port order: with a switch, the PSU goes above the controller when the
     // switch's power port is above its Ethernet port (the scorer decides)
     if (V.srcOrder === "psu-first" && plcs.length && psus.length) {
@@ -376,7 +383,7 @@
     var srcShift = 0;
     if (masters.length && V.sources !== "column") {
       var m0 = masters[0];
-      var srcNodes = plcs.concat(psus, switches);
+      var srcNodes = plcs.concat(psus, switches, gateways);
       var lead = !switches.length && plcs[0] && !plcs[0].isCr && plcs[0].ports.eth && plcs[0].ports.eth.dir === "east" ? plcs[0] : null;
       if (lead && m0.ports.ethIn) {
         // controller level with the master's Ethernet port (straight cable), power supply right beside it
@@ -453,6 +460,31 @@
         : [];
       cable("eth", pm, cm, COLORS.eth, pm.ports.ethOut, cm.ports.ethIn, w2);
     }
+    // IoT gateways (AE21xx / AE24xx) connect to the IoT port of an IO-Link master. A master without an IoT port
+    // takes the gateway on its second (right) fieldbus Ethernet port, if no further master is chained from it.
+    var iotUsed = {};
+    gateways.forEach(function (g) {
+      if (!g.ports.eth) return;
+      var gm = null, gp = null;
+      masters.forEach(function (c) {
+        var used = iotUsed[c.id] || 0;
+        if (!gm && c.ports.iot && c.ports.iot.length > used) { gm = c; gp = c.ports.iot[used]; iotUsed[c.id] = used + 1; }
+      });
+      if (!gm) {
+        masters.forEach(function (c, ci) {
+          if (!gm && c.ports.ethOut && ci === masters.length - 1 && !iotUsed["out" + c.id]) { gm = c; gp = c.ports.ethOut; iotUsed["out" + c.id] = 1; }
+        });
+      }
+      if (!gm) {
+        warnings.push(g.label + " is an IoT gateway but no IO-Link master has a free IoT or Ethernet port for it.");
+        return;
+      }
+      var ga = ab(g, g.ports.eth), tp = ab(gm, gp);
+      var lane = gp.dir === "west" ? gm.x - 58 : gm.x + gm.w + 40;
+      var stubY = (g.ports.eth.dir === "south" ? g.y + g.h + 24 : ga.y);
+      cable("eth", g, gm, COLORS.eth, g.ports.eth, gp, [{ x: g.ports.eth.dir === "south" ? ga.x : lane, y: stubY }, { x: lane, y: stubY }, { x: lane, y: tp.y }]);
+    });
+
     if (sw && swWest.length > 1) {
       displays.forEach(function (d, i) {
         var port = swWest[Math.min(i + 1, swWest.length - 1)], t = ab(sw, port);
@@ -477,7 +509,7 @@
       var list = [];
       if (masters[0] && masters[0].ports.pwrIn) list.push({ n: masters[0], p: masters[0].ports.pwrIn });
       switches.forEach(function (s) { if (s.ports.pwrIn) list.push({ n: s, p: s.ports.pwrIn }); });
-      plcs.concat(displays).forEach(function (d) { if (d.isCr && d.ports.pwr) list.push({ n: d, p: d.ports.pwr }); });
+      plcs.concat(displays, gateways).forEach(function (d) { if (d.isCr && d.ports.pwr) list.push({ n: d, p: d.ports.pwr }); });
       if (list.length < 2) return;
       list.forEach(function (c) { c.lane = c.p.dir === "west" ? c.n.x - 30 : ab(c.n, c.p).x; });
       list.sort(function (a, b) { return b.lane - a.lane; }).forEach(function (c, i) { rail[c.n.id] = i; });
@@ -536,7 +568,7 @@
       cable("pwr", psu, s, COLORS.pwr, op, s.ports.pwrIn,
         rail[s.id] != null ? railPath(psu, oa, s, s.ports.pwrIn) : [{ x: oa.x, y: sy }, { x: s.x - 70, y: sy }, { x: s.x - 70, y: ta.y }]);
     });
-    plcs.concat(displays).forEach(function (d) {
+    plcs.concat(displays, gateways).forEach(function (d) {
       if (!d.isCr || !d.ports.pwr || !psus.length) return;
       var psu = psuFor(psuUse), k = psuUse++;
       var op = psuOut(psu, k), oa = ab(psu, op);

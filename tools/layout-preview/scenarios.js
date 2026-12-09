@@ -27,7 +27,10 @@ const S = {
     const hub = n("AL2301", "hub");
     return [n("CONTROLLOGIX", "plc"), n("DN4012", "psu"), M(), hub, n("IF6123", "sensor", { hubId: hub.id }), n("IF6123", "sensor", { hubId: hub.id }), n("IF6123", "sensor", { hubId: hub.id }), P(), n("SM6020", "sensor"), n("O6D100", "sensor")];
   },
-  al13() { return [n("CONTROLLOGIX", "plc"), n("DN4012", "psu"), n("AL1340", "master"), n("AL1340", "master"), P(), P(), P(), P(), P(), P(), P()]; }
+  al13() { return [n("CONTROLLOGIX", "plc"), n("DN4012", "psu"), n("AL1340", "master"), n("AL1340", "master"), P(), P(), P(), P(), P(), P(), P()]; },
+  gwIot() { return [n("CONTROLLOGIX", "plc"), n("DN4012", "psu"), n("AL1340", "master"), n("AE2400", "gateway"), P(), n("SM6020", "sensor"), n("O6D100", "sensor")]; },
+  gwIot2() { return [n("CONTROLLOGIX", "plc"), n("DN4012", "psu"), n("AL1590", "master"), n("AE2400", "gateway"), P(), n("SM6020", "sensor"), n("O6D100", "sensor")]; },
+  gwNoIot() { return [n("CONTROLLOGIX", "plc"), n("DN4012", "psu"), M(), n("AE2400", "gateway"), P(), n("SM6020", "sensor")]; }
 };
 
 // odd inputs that must never throw or place devices off the canvas

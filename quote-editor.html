@@ -5,7 +5,7 @@
 <title>ifm Architecture &amp; Quote Generator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
-<script src="diagram-engine.js?v=13"></script>
+<script src="diagram-engine.js?v=14"></script>
 <style>
   :root {
     --ifm-orange: #F28C28;
@@ -462,7 +462,7 @@
   }
 
   // ---------------------------------------------------------------------
-  // "Open .drawio" ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â load a local file into the embedded editor
+  // "Open .drawio" ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â load a local file into the embedded editor
   // ---------------------------------------------------------------------
   var fileOpen = document.getElementById("fileOpen");
   document.getElementById("btnOpen").addEventListener("click", function () {
@@ -484,7 +484,7 @@
   });
 
   // ---------------------------------------------------------------------
-  // "Load Starter Template" ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â fetches a small real example diagram
+  // "Load Starter Template" ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â fetches a small real example diagram
   // (IO-Link master + 2 sensors, with Customer/Discount/qty labels already
   // placed) from this same site, so a new engineer can see every labeling
   // convention in one working diagram and adapt it instead of starting
@@ -509,7 +509,7 @@
   });
 
   // ---------------------------------------------------------------------
-  // "Export Diagram (.png)" ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â downloads a picture of the current diagram,
+  // "Export Diagram (.png)" ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â downloads a picture of the current diagram,
   // so it can go in an email/proposal alongside the Excel BOM.
   // ---------------------------------------------------------------------
   document.getElementById("btnExportPng").addEventListener("click", function () {
@@ -518,7 +518,7 @@
   });
 
   // ---------------------------------------------------------------------
-  // "Bring Cables to Front" ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â selects every edge (cable), brings them to
+  // "Bring Cables to Front" ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â selects every edge (cable), brings them to
   // the front of the z-order, and clears selection so an immediate
   // keypress doesn't edit/delete every cable. One-click action via
   // invokeAction (selectEdges -> toFront -> selectNone).
@@ -605,7 +605,7 @@
 
   function normalizePartToken(rawPart) {
     var cleaned = String(rawPart).trim()
-      .replace(/\s+[-ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Å“ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â:]\s+.*$/, "")
+      .replace(/\s+[-ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã…â€œÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â:]\s+.*$/, "")
       .replace(/\s*\([^)]*\)\s*$/, "")
       .trim();
     if (cleaned.length !== 6) return null;
@@ -1214,7 +1214,7 @@
       if (!/shape=image/i.test(style)) {
         var r = Engine.classifyLabel(val);
         var isBlock = !/^text;/.test(style) && /fillColor=/.test(style);
-        if (isBlock && (r === "switch" || r === "plc")) {
+        if (isBlock && (r === "switch" || r === "plc" || r === "gateway")) {
           items.push({ cell: c, geo: geo, id: c.getAttribute("id"), val: val, style: style, x: x, y: y, w: w, h: h, points: [], role: r });
         } else if (val) {
           textLabels.push({ geo: geo, val: val, x: x, y: y, cx: x + w / 2, cy: y + h / 2, used: false });
@@ -1716,6 +1716,8 @@
         items.forEach(function (it) { itemById[it.id] = it; });
         // masters and switches: first cable of the item labels the Ethernet link, second the 24 V link
         function cableLabelFor(c) {
+          var s = itemById[c.src];
+          if (s && s.role === "gateway" && s.cables && s.cables[0]) return cableLabelHtml(s.cables[0]);
           var t = itemById[c.tgt];
           if (!t || !t.cables) return "";
           var link = t.cables[(t.role === "master" || t.role === "switch") && c.kind === "pwr" ? 1 : 0];
