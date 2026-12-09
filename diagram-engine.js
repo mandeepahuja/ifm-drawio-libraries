@@ -258,9 +258,15 @@
     var cursor = switches.length ? swRight + 40 : L.startNoSwitch;
 
     function entrySouth(k) { return k.ports.entry && k.ports.entry.y > 0.5; }
+    // width of one sensor slot under a hub
+    function kidW(h) {
+      var m = 0;
+      h._part.left.concat(h._part.right).forEach(function (k) { m = Math.max(m, k.w); });
+      return Math.max(110, m + 24);
+    }
     function slotW(d) {
       if (d.role === "hub" && d._part) {
-        return Math.max(L.sensorGap, d._part.left.length * L.hubKidGap + d.w + 80 + d._part.right.length * L.hubKidGap);
+        return Math.max(L.sensorGap, d._part.left.length * kidW(d) + 36 + d.w + 36 + d._part.right.length * kidW(d));
       }
       return Math.max(L.sensorGap, d.w + 50);
     }
@@ -275,14 +281,18 @@
         else bottom.push(k);
       });
       var nb = bottom.length;
-      var kLeft = Math.min(west.length, Math.floor(nb / 2));
-      var kRight = nb - kLeft;
+      // wide items (hubs with their own sensors) go to the right, so the master stays close to the controller
+      var wide = bottom.filter(function (k) { return k.role === "hub"; });
+      var narrow = bottom.filter(function (k) { return k.role !== "hub"; });
       var eastLeft = east.length - top.length;
-      if (kRight > eastLeft) {
-        var shift = Math.min(kRight - eastLeft, west.length - kLeft);
-        kLeft += shift; kRight -= shift;
+      var kLeft = Math.min(west.length, narrow.length, Math.floor(nb / 2));
+      var leftList = narrow.slice(0, kLeft);
+      var rightList = wide.concat(narrow.slice(kLeft));
+      if (rightList.length > eastLeft) {
+        var move = Math.min(rightList.length - eastLeft, west.length - leftList.length);
+        leftList = leftList.concat(rightList.splice(rightList.length - move, move));
       }
-      return { east: east, west: west, top: top, left: bottom.slice(0, kLeft), right: bottom.slice(kLeft) };
+      return { east: east, west: west, top: top, left: leftList, right: rightList };
     }
 
     var blocks = [];
@@ -292,7 +302,7 @@
     hubs.forEach(function (h) { if (h.parent) h._part = partition(h, false); });
     function placeIn(d, slotStart, sw, rowY) {
       if (d.role === "hub" && d._part) {
-        d.x = Math.round(slotStart + d._part.left.length * L.hubKidGap + 40);
+        d.x = Math.round(slotStart + d._part.left.length * kidW(d) + 36);
       } else {
         d.x = Math.round(slotStart + sw / 2 - d.w / 2);
       }
@@ -323,13 +333,13 @@
       // hubs: sensors sit in two clusters on either side of the hub, one row below it
       part.left.concat(part.right).forEach(function (h) {
         if (h.role !== "hub" || !h._part) return;
-        var kidY = h.y + h.h + L.rowGap, hp = h._part;
+        var kidY = h.y + h.h + L.rowGap, hp = h._part, kw = kidW(h);
         hp.left.forEach(function (k, i) {
-          var c = h.x - 40 - L.hubKidGap / 2 - (hp.left.length - 1 - i) * L.hubKidGap;
+          var c = h.x - 36 - kw / 2 - (hp.left.length - 1 - i) * kw;
           k.x = Math.round(c - k.w / 2); k.y = kidY;
         });
         hp.right.forEach(function (k, i) {
-          var c = h.x + h.w + 40 + L.hubKidGap / 2 + i * L.hubKidGap;
+          var c = h.x + h.w + 36 + kw / 2 + i * kw;
           k.x = Math.round(c - k.w / 2); k.y = kidY;
         });
       });
@@ -341,6 +351,30 @@
     var ux = cursor;
     unplaced.forEach(function (u) { u.x = ux; u.y = L.masterY + 40; ux += 130; });
     if (!masters.length && !unplaced.length) { /* nothing to place */ }
+
+    // 3b. bring the controllers, switches and power supplies next to the first master instead of leaving
+    // them in a far-left column (the master is pushed right by everything hanging below-left of it)
+    var srcShift = 0;
+    if (masters.length) {
+      var m0 = masters[0];
+      var srcNodes = plcs.concat(psus, switches);
+      var lead = !switches.length && plcs[0] && !plcs[0].isCr && plcs[0].ports.eth && plcs[0].ports.eth.dir === "east" ? plcs[0] : null;
+      if (lead && m0.ports.ethIn) {
+        // controller level with the master's Ethernet port (straight cable), power supply right beside it
+        var ethY0 = m0.y + m0.h * m0.ports.ethIn.y;
+        var dy = Math.max(0, Math.round(ethY0 - lead.h * lead.ports.eth.y - lead.y));
+        plcs.forEach(function (p) { p.y += dy; });
+        var px = lead.x + lead.w + 50, pwrY0 = m0.ports.pwrIn ? m0.y + m0.h * m0.ports.pwrIn.y : ethY0 + 30;
+        psus.forEach(function (p) { p.x = px; p.y = Math.max(p.y, Math.round(pwrY0 + 50)); });
+      }
+      var srcRight = 0;
+      srcNodes.forEach(function (n) { srcRight = Math.max(srcRight, n.x + n.w); });
+      var nLeft = m0._part ? m0._part.left.length : 0;
+      var wantGap = Math.max(150, 110 + 14 * nLeft);
+      srcShift = Math.round(m0.x - wantGap - srcRight);
+      if (srcShift > 0) srcNodes.forEach(function (n) { n.x += srcShift; });
+      else srcShift = 0;
+    }
 
     nodes.forEach(function (n) {
       if (n.x == null) n.x = 0;
@@ -362,7 +396,7 @@
     }
 
     var greenY = topMin - 42, redY = topMin - 24;
-    var busX = L.leftX + 140;
+    var busX = L.leftX + 140 + srcShift;
 
     // 4a. Ethernet
     function ethTargetPort(n) { return n.ports.ethIn || n.ports.eth; }
