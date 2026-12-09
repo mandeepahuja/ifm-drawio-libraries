@@ -105,9 +105,9 @@ Click **Generate Quote (.xlsx)** at the top. The Excel file has one line per par
 | Column | What it holds |
 |---|---|
 | Part Number | The part number from the diagram, including cables |
-| **Description** | What the part is. For cables this includes the **length**, for example "Female cordset, 10 m PUR-Cable; M12 Connector" |
+| **Description** | What the part is, taken from ifm.com. Sensors show their key specs (for example "Electronic pressure sensor; -1...10 bar; ...") and cables show their **length** ("Female cordset, 10 m PUR-Cable; M12 Connector") |
 | Qty | How many. Cables are counted from the labels. Bulk cable is converted to reels |
-| List Price | Pre-filled for cables from the ifm US price list. **Blank for other parts: fill it in from your own price list** |
+| List Price | Pre-filled from the ifm US catalog for almost every part. **Check it before you send the quote**: prices change, and a few parts (and family codes like `PNxxxx`) have no public price and stay blank |
 | Discount % | From the Discount you entered |
 | Cost, Total | Calculated automatically once a List Price is entered |
 | ifm.com Link | Opens the product page |
@@ -121,7 +121,7 @@ Cables are also counted once for each cable label on the diagram. If the diagram
 - **Family codes.** Many sensors share one picture, so you may see codes like `PNxxxx` or `SMxxxx`. Your exact part number (for example `PN2094`) still prints on the diagram and goes into the quote.
 - **Cable part numbers are only checked against the connection-technology catalog.** If you type something else after `@`, it still prints on the cable, and the preview shows it as *Not found*.
 - **Cable fit is not checked.** The tool does not check that a cable's connector fits the sensor. Choose the cable the way you normally would.
-- **Prices:** cable list prices come from the ifm US catalog and can change. Check them before sending a quote.
+- **Prices:** list prices come from the ifm US catalog as of the date printed under the quote table and can change. Check them before sending a quote.
 - **IO-Link sensors cannot be placed on a hub.** The tool moves them to a master port and shows a warning.
 - **Missing a part?** Click **Request Missing Part** to send us the part number so it is added to the shared library.
 
@@ -133,4 +133,4 @@ Cables are also counted once for each cable label on the diagram. If the diagram
 | A part shows **Not found** | Check the spelling. Type fewer characters and pick from the suggestions |
 | A cable label is in the way | Drag the label on the diagram. It is a normal draw.io label |
 | The diagram looks crowded after many edits | Click **Auto-Wire** to re-arrange it. Your cable labels are kept |
-| The quote has no Description for a part | The part is not in the catalog. Fill in the description by hand |
+| The quote has no Description or price for a part | The part is a family code (for example `PNxxxx`) or is not in the catalog. Type the exact part number on the diagram, or fill it in by hand |

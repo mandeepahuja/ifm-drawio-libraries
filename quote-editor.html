@@ -866,10 +866,10 @@
       toast("Excel export library could not be loaded. Check your internet connection and reload the page.", "error", 9000);
       return;
     }
-    // descriptions (and cable list prices) come from the two lazy-loaded indexes; the quote still works without them
-    Promise.all([fetchCatalogIndex().catch(function () { return null; }), fetchCablesIndex().catch(function () { return null; })])
+    // descriptions and list prices come from the three lazy-loaded indexes; the quote still works without them
+    Promise.all([fetchCatalogIndex().catch(function () { return null; }), fetchCablesIndex().catch(function () { return null; }), fetchPartsIndex().catch(function () { return null; })])
       .then(function (r) {
-        enrichQuoteLines(parsed.lines, r[0], r[1]);
+        enrichQuoteLines(parsed.lines, r[0], r[1], r[2]);
         buildWorkbook(parsed.lines, parsed.customerName);
       })
       .catch(function (e) { toast("Failed to generate Excel workbook: " + e.message, "error", 8000); });
@@ -877,7 +877,10 @@
 
   function fmtNum(n) { return String(Math.round(n * 100) / 100); }
 
-  function enrichQuoteLines(lines, idx, cidx) {
+  // description and US list price per line: cable catalog first, then the parts index, then the shape title
+  function enrichQuoteLines(lines, idx, cidx, pidx) {
+    var asOf = [cidx && cidx.asof, pidx && pidx.asof].filter(Boolean).sort().pop() || "";
+    lines.priceAsOf = "";
     lines.forEach(function (l) {
       var rec = cidx && cidx.map[l.partNumber];
       if (rec) {
@@ -892,10 +895,17 @@
             l.desc += " | sold per reel; add the length on the cable label, e.g. " + l.partNumber + " (12 m)";
           }
         }
-        return;
+      } else {
+        var prec = pidx && pidx.p[l.partNumber];
+        if (prec) {
+          l.desc = prec[0];
+          if (prec[1]) l.price = prec[1];
+        } else {
+          var hit = idx && idx.skus[l.partNumber];
+          if (hit) l.desc = titleOfHit(idx, hit).replace(/\s*\(\d+ models?\)\s*$/i, "");
+        }
       }
-      var hit = idx && idx.skus[l.partNumber];
-      if (hit) l.desc = titleOfHit(idx, hit).replace(/\s*\(\d+ models?\)\s*$/i, "");
+      if (l.price) lines.priceAsOf = asOf;
     });
   }
 
@@ -1031,7 +1041,16 @@
     setCell(totR0, 3, { t: "n", f: "SUM(D" + firstDataRow + ":D" + lastDataRow + ")", z: "0", s: totalStyle("center") });
     setCell(totR0, 7, { t: "n", f: "SUM(H" + firstDataRow + ":H" + lastDataRow + ")", z: "$#,##0.00", s: totalStyle("right") });
 
-    ws["!ref"] = XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: totR0, c: headers.length - 1 } });
+    var lastRow = totR0;
+    if (lines.priceAsOf) {
+      lastRow = totR0 + 2;
+      setCell(lastRow, 1, {
+        v: "List prices are pre-filled from the ifm US catalog as of " + lines.priceAsOf + " and can change. Verify them before sending the quote.",
+        t: "s",
+        s: { font: { name: "Calibri", sz: 10, italic: true, color: { rgb: "6B7280" } }, alignment: { horizontal: "left", vertical: "center" } }
+      });
+    }
+    ws["!ref"] = XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: lastRow, c: headers.length - 1 } });
     ws["!cols"] = [
       { wch: 5 },  // #
       { wch: 16 }, // Part Number
@@ -1046,6 +1065,7 @@
     var rowHeights = [{ hpt: 22 }, { hpt: 8 }, { hpt: 24 }];
     for (var ri = 0; ri < lines.length; ri++) rowHeights.push({ hpt: (lines[ri].desc || "").length > 70 ? 34 : 20 });
     rowHeights.push({ hpt: 24 });
+    if (lastRow > totR0) rowHeights.push({ hpt: 8 }, { hpt: 18 });
     ws["!rows"] = rowHeights;
 
     var wb = XLSX.utils.book_new();
@@ -1258,7 +1278,17 @@
     }).then(function (idx) { catalogIndexCache = idx; return idx; });
   }
 
-  var cablesCache = null;
+  var cablesCache = null, partsCache = null;
+  // parts-index.json: { asof, p: { SKU: [description, US list price or 0] } } for every part in the libraries
+  function fetchPartsIndex() {
+    if (partsCache) return Promise.resolve(partsCache);
+    var url = (location.protocol === "http:" || location.protocol === "https:") ? "parts-index.json" : (BASE_URL + "parts-index.json");
+    return fetch(url).then(function (r) {
+      if (!r.ok) throw new Error("Could not load parts-index.json (" + r.status + ")");
+      return r.json();
+    }).then(function (j) { partsCache = j; return j; });
+  }
+
   // cables-index.json: [partNumber, description, length m (reel length for bulk), US list price, kind] sorted by popularity
   function fetchCablesIndex() {
     if (cablesCache) return Promise.resolve(cablesCache);
@@ -1269,7 +1299,7 @@
     }).then(function (j) {
       var map = {};
       j.c.forEach(function (r) { map[r[0]] = { pn: r[0], d: r[1], len: r[2], price: r[3], kind: r[4] }; });
-      cablesCache = { list: j.c, map: map, kinds: j.kinds };
+      cablesCache = { list: j.c, map: map, kinds: j.kinds, asof: j.asof };
       return cablesCache;
     });
   }

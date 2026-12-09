@@ -39,7 +39,7 @@ New sensors and devices added to existing `.xml` libraries sync automatically �
 customer name you type directly onto the diagram and produces a downloadable
 Excel BOM (`.xlsx`) with quantities, a Discount % column, and a direct
 ifm.com link for each part — no backend server of ours, nothing is uploaded
-anywhere. List prices are pre-filled only for cables (from the ifm US catalog); for
+anywhere. List prices are pre-filled from the ifm US catalog (dated on the quote; verify before sending); for
 other parts (see [Notes](#notes) below for why) fill them in afterward from the linked
 product pages or your own price list.
 
@@ -80,8 +80,8 @@ fill in manually.
 ### 2. Generate the quote
 Click **Generate Quote (.xlsx)**. A formatted workbook downloads with the
 customer name at the top, one **Quote** sheet containing **#**, **Part
-Number**, **Description** (catalog name; for cables it includes the length),
-**Qty**, **List Price** (filled in for cables, blank for other parts, currency-formatted), **Discount %**
+Number**, **Description** (key specs from ifm.com; for cables it includes the length),
+**Qty**, **List Price** (pre-filled from the ifm US catalog where one is published, currency-formatted), **Discount %**
 (pre-filled from any `Discount:` labels or blank, formatted as `0.0%`), live
 **Cost** (`= List Price * (1 - Discount %)`) and **Total** (`= Qty * Cost`)
 formulas, clickable `ifm.com` product links, and a bottom **Total** row with
@@ -131,12 +131,12 @@ Two options, depending on how soon you need it:
   using **Save**/**Open .drawio** to keep your own copy of important work.
 
 ### Notes
-- **Only cables have prices.** Cable list prices come from `cables-index.json` (ifm US catalog, loaded when the quote is generated). For all other parts `ifm.com/us` blocks both automated
+- **Descriptions and prices are a dated snapshot.** They come from `parts-index.json` and `cables-index.json` (ifm US catalog, loaded only when the quote is generated, date printed under the quote). Live lookups are not possible because `ifm.com/us` blocks both automated
   requests and in-browser cross-origin fetches from a plain webpage, so a
   webpage alone cannot read live prices. A browser extension can bypass
   that, but on IT-managed laptops enterprise policy
   (`ExtensionInstallBlocklist`) blocks installing it anyway — so, for now,
-  price is intentionally left blank for those parts; use the
+  refresh the snapshot when ifm changes prices; until then use the
   ifm.com link on each line to look it up, or fill it in from your own
   price list.
 - Use **Open .drawio** to load an existing diagram file (e.g. from the
