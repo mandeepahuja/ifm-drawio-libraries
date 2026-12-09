@@ -1,11 +1,11 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8" />
 <title>ifm Architecture &amp; Quote Generator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
-<script src="diagram-engine.js?v=3"></script>
+<script src="diagram-engine.js?v=4"></script>
 <style>
   :root {
     --ifm-orange: #F28C28;
@@ -123,7 +123,7 @@
   <div id="qbBackdrop">
     <div id="qbModal">
       <h3>Quick Build</h3>
-      <p class="hint">Describe the system in plain English, or type ifm part numbers. Check the preview, then build an M12-wired diagram. Use <code>AL2301(4x PN2094, SM6020)</code> to put sensors on a hub.</p>
+      <p class="hint">Describe the system in plain English, or type ifm part numbers. Check the preview, then build an M12-wired diagram. Use <code>AL2301(4x PN2094, SM6020)</code> to put standard (non IO-Link) sensors on a hub. A hub is itself one IO-Link device on a master port.</p>
       <label for="qbDesc">Describe your system</label>
       <textarea id="qbDesc" placeholder="e.g. ControlLogix PLC, 24V power supply, 1 IO-Link master with 4 pressure sensors, 2 flow meters and a vibration sensor. Customer: Acme Foods, 10% discount"></textarea>
       <div class="descRow">
@@ -1065,7 +1065,7 @@
 
   function planSummary(plan) {
     var s = plan.stats;
-    return "Wired " + (s.eth + s.pwr + s.io) + " cable(s): " + s.eth + " Ethernet, " + s.pwr + " 24 V DC, " + s.io + " IO-Link.";
+    return "Wired " + (s.eth + s.pwr + s.io + s.sio) + " cable(s): " + s.eth + " Ethernet, " + s.pwr + " 24 V DC, " + s.io + " IO-Link" + (s.sio ? ", " + s.sio + " standard sensor" : "") + ".";
   }
 
   // ---------------------------------------------------------------------
@@ -1466,7 +1466,7 @@
         (descAlts[it.token] || []).slice(0, 4).forEach(function (a) {
           chips += '<button class="qbChip" data-from="' + htmlEsc(it.token) + '" data-to="' + htmlEsc(a) + '">' + htmlEsc(a) + "</button>";
         });
-        html += '<tr><td>' + g.qty + '</td><td>' + htmlEsc(it.token) + (it.hubId ? ' <span class="qbDim">(on hub)</span>' : "") + '</td><td>' + it.role + '</td><td><span class="qbBadge ' + badge[0] + '">' + badge[1] + "</span> " + detail +
+        html += '<tr><td>' + g.qty + '</td><td>' + htmlEsc(it.token) + (it.hubId ? ' <span class="qbDim">(on hub, standard sensor)</span>' : "") + '</td><td>' + it.role + '</td><td><span class="qbBadge ' + badge[0] + '">' + badge[1] + "</span> " + detail +
           (chips ? '<div class="qbAlt">Other options: ' + chips + "</div>" : "") + "</td></tr>";
       });
       html += "</table>";
@@ -1483,7 +1483,7 @@
       if (!unresolvedMaster) {
         var plan = Engine.plan(nodes, { sequential: true });
         plan.capacity.forEach(function (c) {
-          msgs.push('<div class="qbCap ' + (c.used > c.total ? "bad" : "") + '">' + htmlEsc(c.label) + " (" + c.role + "): " + c.used + " of " + c.total + " IO-Link ports used</div>");
+          msgs.push('<div class="qbCap ' + (c.used > c.total ? "bad" : "") + '">' + htmlEsc(c.label) + " (" + c.role + "): " + c.used + " of " + c.total + (c.role === "hub" ? " ports used (standard sensors only)" : " IO-Link ports used") + "</div>");
         });
         plan.warnings.forEach(function (w) { msgs.push('<div class="qbWarn">' + htmlEsc(w) + "</div>"); });
       } else {
@@ -1603,8 +1603,8 @@
           if (discountNum !== null && discountNum > 0) hdr("Discount: " + discountNum + "%", "text;html=1;align=left;verticalAlign=middle;fontSize=12;fontStyle=1;fontColor=#475569;", metaX, 64, 140, 22);
           if (logoHit && byLib[logoHit[0]] && byLib[logoHit[0]][logoHit[1]]) hdr("", extractShapeMeta(byLib[logoHit[0]][logoHit[1]]).style, pageW - 96, 14, 68, 68);
           var legX = pageW - 320;
-          hdr("", "rounded=1;whiteSpace=wrap;html=1;fillColor=#F8FAFC;strokeColor=#CBD5E1;strokeWidth=1;", legX, 14, 210, 74);
-          [{ y: 28, col: "#5FB98E", txt: "Ethernet (M12)" }, { y: 50, col: "#FF0000", txt: "24V DC Power" }, { y: 72, col: "#2E2E2E", txt: "IO-Link (M12)" }].forEach(function (lr, i) {
+          hdr("", "rounded=1;whiteSpace=wrap;html=1;fillColor=#F8FAFC;strokeColor=#CBD5E1;strokeWidth=1;", legX, 14, 210, 92);
+          [{ y: 28, col: "#5FB98E", txt: "Ethernet (M12)" }, { y: 46, col: "#FF0000", txt: "24V DC Power" }, { y: 64, col: "#2E2E2E", txt: "IO-Link (M12)" }, { y: 82, col: "#1F6FD1", txt: "Standard sensor (M12)" }].forEach(function (lr, i) {
             cells.push('<mxCell id="lg' + i + '" value="" style="endArrow=none;startArrow=none;html=1;strokeColor=' + lr.col + ';strokeWidth=4;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="' + (legX + 12) + '" y="' + lr.y + '" as="sourcePoint"/><mxPoint x="' + (legX + 74) + '" y="' + lr.y + '" as="targetPoint"/></mxGeometry></mxCell>');
             hdr(lr.txt, "text;html=1;align=left;verticalAlign=middle;fontSize=11;fontColor=#334155;", legX + 82, lr.y - 10, 120, 20);
           });

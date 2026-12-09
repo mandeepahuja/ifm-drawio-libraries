@@ -1,4 +1,4 @@
-﻿/*
+/*
  * ifm diagram engine: shared layout + M12 wiring planner.
  * Used by Quick Build (from part numbers) and Auto-Wire (from an existing canvas).
  * Pure functions only (no DOM) so it can be unit-tested in Node.
@@ -14,7 +14,7 @@
 })(typeof self !== "undefined" ? self : this, function () {
   "use strict";
 
-  var COLORS = { eth: "#5FB98E", pwr: "#FF0000", io: "#2E2E2E" };
+  var COLORS = { eth: "#5FB98E", pwr: "#FF0000", io: "#2E2E2E", sio: "#1F6FD1" };
   var L = {
     leftX: 56, plcY: 120, switchY: 100, masterY: 290, topRowBottom: 255,
     rowGap: 90, sensorGap: 150, hubKidGap: 140, startNoSwitch: 250
@@ -125,7 +125,7 @@
     var sequential = !!opts.sequential;
     var warnings = [];
     var cables = [];
-    var stats = { eth: 0, pwr: 0, io: 0, unplaced: 0 };
+    var stats = { eth: 0, pwr: 0, io: 0, sio: 0, unplaced: 0 };
     var R = { plc: [], cr: [], psu: [], switch: [], master: [], hub: [], sensor: [] };
     var byId = {};
 
@@ -173,7 +173,7 @@
       else orphanHubs.push(h);
     });
 
-    // 2. sensors: explicit hub tag first, then fill masters, overflow to hubs
+    // 2. sensors: only explicitly tagged ones go on a hub (standard sensors); IO-Link sensors fill masters
     var freeSensors = [];
     R.sensor.slice().sort(byPos).forEach(function (s) {
       var h = s.hubId && byId[s.hubId];
@@ -193,7 +193,7 @@
         var leftovers = freeSensors.slice(idx);
         leftovers.forEach(function (s) {
           var target = null;
-          masters.concat(placedHubs).forEach(function (p) { if (!target && free(p) > 0) target = p; });
+          masters.forEach(function (p) { if (!target && free(p) > 0) target = p; });
           if (target) { target.kids.push(s); s.parent = target; } else unplaced.push(s);
         });
       } else {
@@ -213,7 +213,7 @@
     stats.unplaced = unplaced.length;
     if (unplaced.length) {
       warnings.push(unplaced.length + " device(s) have no free IO-Link port (" +
-        unplaced.map(function (u) { return u.label; }).join(", ") + "). Add another IO-Link master or a hub.");
+        unplaced.map(function (u) { return u.label; }).join(", ") + "). Add another IO-Link master.");
     }
 
     // 3. layout -----------------------------------------------------
@@ -331,7 +331,7 @@
         plugStart: sp.m12 !== false, plugEnd: tp.m12 !== false,
         wps: wps || []
       });
-      stats[kind === "eth" ? "eth" : (kind === "pwr" ? "pwr" : "io")]++;
+      stats[kind]++;
     }
 
     var greenY = topMin - 42, redY = topMin - 24;
@@ -447,11 +447,13 @@
 
     // 4c. IO-Link
     function ioCables(P, part, isHub) {
+      // a hub is itself one IO-Link device; its ports take standard (non IO-Link) sensors on plain M12 cables
+      var ik = isHub ? "sio" : "io", ic = isHub ? COLORS.sio : COLORS.io;
       var topPorts = part.east.slice(0, part.top.length);
       var rightPorts = part.east.slice(part.top.length);
       part.top.forEach(function (k, i) {
         var kp = k.ports.entry, ka = ab(k, kp), pa = ab(P, topPorts[i]);
-        cable("io", P, k, COLORS.io, topPorts[i], kp, [{ x: ka.x, y: pa.y }]);
+        cable(ik, P, k, ic, topPorts[i], kp, [{ x: ka.x, y: pa.y }]);
       });
       var nR = part.right.length;
       part.right.forEach(function (k, i) {
@@ -465,7 +467,7 @@
           var sg = k.x + k.w + 16, uy = k.y + k.h + 36 + rank * 8;
           wps = [{ x: sg, y: pa.y }, { x: sg, y: uy }, { x: ka.x, y: uy }];
         }
-        cable("io", P, k, COLORS.io, port, kp, wps);
+        cable(ik, P, k, ic, port, kp, wps);
       });
       var nL = part.left.length;
       part.left.forEach(function (k, i) {
@@ -480,7 +482,7 @@
           var sg = k.x - 16, uy = k.y + k.h + 36 + depth * 8;
           wps = [{ x: lane, y: pa.y }, { x: lane, y: ry }, { x: sg, y: ry }, { x: sg, y: uy }, { x: ka.x, y: uy }];
         }
-        cable("io", P, k, COLORS.io, port, kp, wps);
+        cable(ik, P, k, ic, port, kp, wps);
       });
     }
 
