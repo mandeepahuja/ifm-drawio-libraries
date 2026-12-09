@@ -1167,8 +1167,7 @@
 
     var numMasters = Math.max(1, masters.length);
     var perMaster = Math.ceil(ioDevices.length / numMasters);
-    var sensorGap = 135;
-    var masterBlockW = Math.max(360, Math.max(2, perMaster) * sensorGap + 80);
+    var sensorGap = 150;
     var hasLeftCol = plcs.length > 0 || psus.length > 0 || displays.length > 0;
     var swColW = switches.length ? 160 : 0;
     var leftColW = hasLeftCol ? 250 : 40;
@@ -1196,38 +1195,71 @@
       moveNode(switches[swi], leftColW + 20, 145 + swi * 210);
     }
 
-    // Place Masters centered over their Sensor/Hub blocks
-    var masterY = 135;
-    var sensorRowY = 525;
+    // Starter-template style split-row placement per Master:
+    // - Bottom-M12 sensors (port y > 0.5, e.g. O6D100, R1D102, PN2094) go in a TOP ROW
+    //   to the right of the master -> single clean L-bend UP into their bottom M12!
+    // - Top-M12 sensors (port y <= 0.5, e.g. VVB306, PQC612, TW7000) go in a BOTTOM ROW
+    //   below the master -> single clean L-bend DOWN into their top M12!
+    var masterY = 230;
+    var topSensorY = 95;
+    var bottomSensorY = 540;
     var ioBuckets = [];
     var cursor = 0;
-    for (var mIdx = 0; mIdx < masters.length; mIdx++) {
-      var bx = masterAreaX + mIdx * masterBlockW;
-      var m = masters[mIdx];
-      moveNode(m, bx + Math.round((masterBlockW - m.w) / 2), masterY);
+    var blockCursorX = masterAreaX;
 
+    for (var mIdx = 0; mIdx < masters.length; mIdx++) {
+      var m = masters[mIdx];
       var countHere = (mIdx === masters.length - 1) ? (ioDevices.length - cursor) : Math.min(perMaster, ioDevices.length - cursor);
       var bucket = ioDevices.slice(cursor, cursor + countHere);
       cursor += countHere;
-      ioBuckets.push(bucket);
 
-      var totalRowW = Math.max(0, bucket.length - 1) * sensorGap;
-      var rowStartX = bx + Math.round((masterBlockW - totalRowW) / 2) - 40;
-      for (var bi = 0; bi < bucket.length; bi++) {
-        var sd = bucket[bi];
-        moveNode(sd, rowStartX + bi * sensorGap + Math.round((80 - sd.w) / 2), sensorRowY);
+      var topRowDevs = [];
+      var botRowDevs = [];
+      for (var bk = 0; bk < bucket.length; bk++) {
+        var dp0 = bucket[bk].points.length ? bucket[bk].points[0] : [0.5, 0.02];
+        if (dp0[1] > 0.5) topRowDevs.push(bucket[bk]);
+        else botRowDevs.push(bucket[bk]);
       }
+
+      // Position master on left side of its zone (giving room to the right for top-row sensors,
+      // and left-offset room if bottom-row has sensors on the left)
+      var leftLead = botRowDevs.length >= 2 ? 120 : 60;
+      var mxPos = blockCursorX + leftLead;
+      moveNode(m, mxPos, masterY);
+
+      // Top row (bottom-M12 sensors): neatly spaced to the right of the master
+      var topStartX = mxPos + m.w + 100;
+      for (var tIdx = 0; tIdx < topRowDevs.length; tIdx++) {
+        var td = topRowDevs[tIdx];
+        moveNode(td, topStartX + tIdx * sensorGap + Math.round((80 - td.w) / 2), topSensorY + (100 - td.h));
+      }
+
+      // Bottom row (top-M12 sensors): 1st sits slightly left of master, rest flow to the right
+      var botStartX = (botRowDevs.length >= 2) ? (mxPos - 105) : (mxPos + m.w + 80);
+      for (var bIdx = 0; bIdx < botRowDevs.length; bIdx++) {
+        var bd = botRowDevs[bIdx];
+        moveNode(bd, botStartX + bIdx * sensorGap + Math.round((80 - bd.w) / 2), bottomSensorY);
+      }
+
+      ioBuckets.push({ top: topRowDevs, bottom: botRowDevs });
+      var rightMost = Math.max(
+        mxPos + m.w + 120,
+        topRowDevs.length ? (topStartX + topRowDevs.length * sensorGap) : 0,
+        botRowDevs.length ? (botStartX + botRowDevs.length * sensorGap) : 0
+      );
+      blockCursorX = rightMost + 60;
     }
     // If sensors exist with no master, line them up cleanly
     if (!masters.length && ioDevices.length) {
       for (var fi = 0; fi < ioDevices.length; fi++) {
         moveNode(ioDevices[fi], masterAreaX + fi * sensorGap, 220);
       }
+      blockCursorX = masterAreaX + ioDevices.length * sensorGap + 80;
     }
 
     // Resize page to fit cleanly
-    var pageW = Math.max(1120, masterAreaX + numMasters * masterBlockW + 80);
-    var pageH = Math.max(720, dispY + 60, sensorRowY + 200);
+    var pageW = Math.max(1120, blockCursorX + 40);
+    var pageH = Math.max(760, dispY + 60, bottomSensorY + 180);
     model.setAttribute("pageWidth", String(pageW));
     model.setAttribute("pageHeight", String(pageH));
 
@@ -1439,54 +1471,58 @@
       }
     }
 
-    // 3. Wire IO-Link Sensors & Hubs cleanly beneath their assigned Master (zero-crossing nested lanes)
+    // 3. Wire IO-Link Sensors & Hubs with single-elbow L-bends (Starter-Template style!)
     for (var bm = 0; bm < masters.length; bm++) {
       var m = masters[bm];
       var mIo = masterPorts(m).io;
-      var bucket = (ioBuckets[bm] || []).filter(function (d) { return !hasIoIn[d.id]; });
+      var bkt = ioBuckets[bm] || { top: [], bottom: [] };
       var leftIoPorts = mIo.filter(function (p) { return p[0] < 0.5 && !isPortUsed(m.id, p); });
       var rightIoPorts = mIo.filter(function (p) { return p[0] >= 0.5 && !isPortUsed(m.id, p); });
 
-      var midB = Math.ceil(bucket.length / 2);
-      var leftDevs = bucket.slice(0, midB);
-      var rightDevs = bucket.slice(midB);
-
-      function routeIoToSensor(masterNode, portPt, devNode, depth, preferRight) {
-        var devPt = devNode.points.length ? devNode.points[0] : [0.5, 0.02];
-        var isLP = portPt[0] < 0.5;
-        var srcDir = isLP ? "west" : "east";
-        var isBot = devPt[1] > 0.5;
-        var tgtDir = isBot ? "south" : "north";
-        var laneX = isLP ? (masterNode.x - 24 - depth * 16) : (masterNode.x + masterNode.w + 24 + depth * 16);
-        var upperY = devNode.y - 28 - depth * 14;
-        var devAx = devNode.x + devNode.w * devPt[0];
-        var wps;
-        if (isBot) {
-          // Route above sensor row to the gap beside THIS sensor, then drop cleanly into its bottom M12 port
-          var sideGapX = preferRight ? (devNode.x + devNode.w + 14) : (devNode.x - 14);
-          var underY = devNode.y + devNode.h + 22;
-          wps = [[laneX, masterNode.y + masterNode.h * portPt[1]], [laneX, upperY], [sideGapX, upperY], [sideGapX, underY], [devAx, underY]];
-        } else {
-          wps = [[laneX, masterNode.y + masterNode.h * portPt[1]], [laneX, upperY], [devAx, upperY]];
-        }
-        return appendCable(masterNode.id, devNode.id, "#2E2E2E", portPt[0], portPt[1], devPt[0], devPt[1], wps, true, true, srcDir, tgtDir);
+      // Top row (bottom-M12 sensors, left to right): connect to UPPER right ports -> single L-bend UP!
+      for (var tr = 0; tr < bkt.top.length; tr++) {
+        var devT = bkt.top[tr];
+        var chT = rightIoPorts.shift() || leftIoPorts.shift();
+        if (!chT) { unwiredIo++; continue; }
+        var devPtT = devT.points.length ? devT.points[0] : [0.5, 0.98];
+        var portYT = m.y + m.h * chT[1];
+        var devAxT = devT.x + devT.w * devPtT[0];
+        var isLPT = chT[0] < 0.5;
+        var wpsT = isLPT
+          ? [[m.x - 24 - tr * 14, portYT], [m.x - 24 - tr * 14, devT.y + devT.h + 24 + tr * 12], [devAxT, devT.y + devT.h + 24 + tr * 12]]
+          : [[devAxT, portYT]];
+        if (appendCable(m.id, devT.id, "#2E2E2E", chT[0], chT[1], devPtT[0], devPtT[1], wpsT, true, true, isLPT ? "west" : "east", "south")) addedIo++;
       }
 
-      // Left devices: leftmost -> outermost lane & upper left port
-      for (var li2 = 0; li2 < leftDevs.length; li2++) {
-        var chL = leftIoPorts.shift() || rightIoPorts.shift();
-        if (!chL) { unwiredIo++; continue; }
-        var depthL2 = leftDevs.length - 1 - li2;
-        if (routeIoToSensor(m, chL, leftDevs[li2], depthL2, false)) addedIo++;
+      // Bottom row (top-M12 sensors):
+      // Sensors positioned left of master -> lower LEFT port (single L-bend DOWN)
+      // Sensors positioned right of master -> remaining RIGHT ports (outermost sensor gets higher port -> zero crossings!)
+      var botLeft = bkt.bottom.filter(function (d) { return d.cx < m.cx; });
+      var botRight = bkt.bottom.filter(function (d) { return d.cx >= m.cx; });
+
+      for (var bl = 0; bl < botLeft.length; bl++) {
+        var devBL = botLeft[bl];
+        var chBL = leftIoPorts.pop() || rightIoPorts.pop();
+        if (!chBL) { unwiredIo++; continue; }
+        var devPtBL = devBL.points.length ? devBL.points[0] : [0.5, 0.02];
+        var portYBL = m.y + m.h * chBL[1];
+        var devAxBL = devBL.x + devBL.w * devPtBL[0];
+        if (appendCable(m.id, devBL.id, "#2E2E2E", chBL[0], chBL[1], devPtBL[0], devPtBL[1], [[devAxBL, portYBL]], true, true, chBL[0] < 0.5 ? "west" : "east", "north")) addedIo++;
       }
 
-      // Right devices: rightmost -> outermost lane & upper right port
-      for (var ri2 = 0; ri2 < rightDevs.length; ri2++) {
-        var idxFromRight = rightDevs.length - 1 - ri2;
-        var chR = (idxFromRight < rightIoPorts.length ? rightIoPorts.splice(idxFromRight, 1)[0] : rightIoPorts.shift()) || leftIoPorts.shift();
-        if (!chR) { unwiredIo++; continue; }
-        var depthR2 = ri2;
-        if (routeIoToSensor(m, chR, rightDevs[ri2], depthR2, true)) addedIo++;
+      // Right-of-master bottom sensors: wire rightmost first with highest remaining right port -> nested L-bends, ZERO crossings!
+      for (var br = botRight.length - 1; br >= 0; br--) {
+        var devBR = botRight[br];
+        var chBR = rightIoPorts.shift() || leftIoPorts.pop();
+        if (!chBR) { unwiredIo++; continue; }
+        var devPtBR = devBR.points.length ? devBR.points[0] : [0.5, 0.02];
+        var portYBR = m.y + m.h * chBR[1];
+        var devAxBR = devBR.x + devBR.w * devPtBR[0];
+        var isLPBR = chBR[0] < 0.5;
+        var wpsBR = isLPBR
+          ? [[m.x - 24 - br * 14, portYBR], [m.x - 24 - br * 14, devBR.y - 24 - br * 12], [devAxBR, devBR.y - 24 - br * 12]]
+          : [[devAxBR, portYBR]];
+        if (appendCable(m.id, devBR.id, "#2E2E2E", chBR[0], chBR[1], devPtBR[0], devPtBR[1], wpsBR, true, true, isLPBR ? "west" : "east", "north")) addedIo++;
       }
     }
 
