@@ -103,6 +103,13 @@
   .qbCap.bad { color: #FF9AA5; font-weight: 700; }
   .qbWarn { background: #3A3120; border-left: 3px solid #F2B63C; padding: 6px 9px; margin-top: 6px; border-radius: 3px; color: #FFE9B8; }
   .qbEmpty { color: #94A3B8; padding: 8px 0; }
+  .qbCable { margin-top: 2px; color: #94A3B8; font-size: 11px; }
+  .qbCable b { color: #E2E8F0; font-weight: 600; }
+  #qbSuggest { display: none; background: #1B222E; border: 1px solid #3C4454; border-radius: 5px; margin-top: 3px; max-height: 230px; overflow: auto; font-size: 12px; }
+  #qbSuggest div { padding: 5px 8px; cursor: pointer; border-bottom: 1px solid #2A313D; }
+  #qbSuggest div.on, #qbSuggest div:hover { background: #2A313D; }
+  #qbSuggest .sp { color: #F28C28; font-weight: 700; margin-right: 6px; }
+  #qbSuggest .sd { color: #94A3B8; }
 </style>
 </head>
 <body>
@@ -120,7 +127,8 @@
   <div id="qbBackdrop">
     <div id="qbModal">
       <h3>Quick Build</h3>
-      <p class="hint">Type ifm part numbers. Check the preview, then build an M12-wired diagram. Use <code>AL2301(4x PN2094, SM6020)</code> to put standard (non IO-Link) sensors on a hub. A hub is itself one IO-Link device on a master port.</p>
+      <p class="hint">Type ifm part numbers and pick from the suggestions. Check the preview, then build an M12-wired diagram. Use <code>AL2301(4x PN2094, SM6020)</code> to put standard (non IO-Link) sensors on a hub (a hub is itself one IO-Link device on a master port).<br>
+        <b>Cables:</b> add <code>@</code> and a cable part number to label the cable and put it in the quote, e.g. <code>4x PN2094 @ EVC354</code>. Wirable connector plus bulk cable (length in metres): <code>PN2094 @ EVC810 + E11686 12 m</code>. A master or switch takes two cables, Ethernet then 24 V: <code>AL1422 @ E12283 | EVC354</code>.</p>
       <div class="section">
         <div class="row">
           <div>
@@ -153,7 +161,7 @@
           </div>
         </div>
         <label for="qbSensors">Sensors / Hubs / Devices</label>
-        <textarea id="qbSensors" placeholder="PN2094, SM6020, VVB306, O6D100, AL2301(4x PN2094)"></textarea>
+        <textarea id="qbSensors" placeholder="PN2094 @ EVC354, SM6020, VVB306, O6D100, AL2301(4x PN2094)"></textarea>
       </div>
       <div class="section">
         <label>Preview</label>
@@ -745,12 +753,16 @@
             }
           }
 
-          var partToken = normalizePartToken(rawCandidate);
+          var partToken = null, meters = 0;
+          var mBulk = rawCandidate.match(/^([A-Za-z0-9]{6})\s*\(\s*(\d+(?:\.\d+)?)\s*m\s*\)$/i);
+          if (mBulk) { partToken = normalizePartToken(mBulk[1]); meters = parseFloat(mBulk[2]); }
+          else partToken = normalizePartToken(rawCandidate);
           if (!partToken) continue;
 
           var entry = {
             partNumber: partToken,
             qty: qty,
+            meters: meters,
             x: center.x,
             y: center.y,
             inlineQty: inlineQty,
@@ -795,10 +807,11 @@
       var discKey = p.discountPercent != null ? String(p.discountPercent) : "";
       var key = p.partNumber + "|" + discKey;
       if (!agg[key]) {
-        agg[key] = { partNumber: p.partNumber, qty: 0, discountPercent: p.discountPercent };
+        agg[key] = { partNumber: p.partNumber, qty: 0, meters: 0, discountPercent: p.discountPercent };
         order.push(key);
       }
       agg[key].qty += p.qty;
+      agg[key].meters += p.meters || 0;
     });
 
     return {
@@ -823,21 +836,47 @@
       toast("Excel export library could not be loaded. Check your internet connection and reload the page.", "error", 9000);
       return;
     }
-    try {
-      buildWorkbook(parsed.lines, parsed.customerName);
-    } catch (e) {
-      toast("Failed to generate Excel workbook: " + e.message, "error", 8000);
-    }
+    // descriptions (and cable list prices) come from the two lazy-loaded indexes; the quote still works without them
+    Promise.all([fetchCatalogIndex().catch(function () { return null; }), fetchCablesIndex().catch(function () { return null; })])
+      .then(function (r) {
+        enrichQuoteLines(parsed.lines, r[0], r[1]);
+        buildWorkbook(parsed.lines, parsed.customerName);
+      })
+      .catch(function (e) { toast("Failed to generate Excel workbook: " + e.message, "error", 8000); });
+  }
+
+  function fmtNum(n) { return String(Math.round(n * 100) / 100); }
+
+  function enrichQuoteLines(lines, idx, cidx) {
+    lines.forEach(function (l) {
+      var rec = cidx && cidx.map[l.partNumber];
+      if (rec) {
+        l.desc = rec.d;
+        if (rec.price) l.price = rec.price;
+        if (rec.kind === "b") {
+          if (l.meters && rec.len) {
+            var reels = Math.ceil(l.meters / rec.len);
+            l.desc += " | " + fmtNum(l.meters) + " m needed = " + reels + " reel(s)";
+            l.qty = reels;
+          } else {
+            l.desc += " | sold per reel; add the length on the cable label, e.g. " + l.partNumber + " (12 m)";
+          }
+        }
+        return;
+      }
+      var hit = idx && idx.skus[l.partNumber];
+      if (hit) l.desc = titleOfHit(idx, hit).replace(/\s*\(\d+ models?\)\s*$/i, "");
+    });
   }
 
 
-  // No pricing is looked up here: ifm.com blocks both server-side scraping
-  // and in-browser cross-origin fetches, and a browser extension that could
-  // read it directly is blocked by enterprise install policy on managed
-  // laptops. The workbook includes List Price (blank, formatted as currency),
-  // Discount % (pre-filled as decimal 0.0% from "Discount: X%" labels or left
-  // blank), live Cost (=List*(1-Discount)) and Total (=Qty*Cost) formulas,
-  // a bottom Total row (=SUM(...)), and direct ifm.com product links.
+  // Prices are not looked up live: ifm.com blocks both server-side scraping
+  // and in-browser cross-origin fetches. Cables get their US list price from
+  // cables-index.json; other parts leave List Price blank. The workbook has a
+  // Description column (catalog title or cable description incl. length),
+  // Discount % (pre-filled from "Discount: X%" labels), live Cost
+  // (=List*(1-Discount)) and Total (=Qty*Cost) formulas, a bottom Total row
+  // (=SUM(...)), and direct ifm.com product links.
   function buildWorkbook(lines, customerName) {
     lines.sort(function (a, b) {
       return a.partNumber.localeCompare(b.partNumber) || ((a.discountPercent || 0) - (b.discountPercent || 0));
@@ -882,7 +921,7 @@
     });
 
     // Row 3 (r=2): Table header
-    var headers = ["#", "Part Number", "Qty", "List Price", "Discount %", "Cost", "Total", "ifm.com Link"];
+    var headers = ["#", "Part Number", "Description", "Qty", "List Price", "Discount %", "Cost", "Total", "ifm.com Link"];
     headers.forEach(function (h, c) {
       setCell(2, c, {
         v: h,
@@ -910,30 +949,34 @@
 
       setCell(r0, 0, { v: idx + 1, t: "n", s: baseStyle("center") });
       setCell(r0, 1, { v: l.partNumber, t: "s", s: baseStyle("left") });
-      setCell(r0, 2, { v: l.qty, t: "n", z: "0", s: baseStyle("center") });
+      var descStyle = baseStyle("left");
+      descStyle.alignment.wrapText = true;
+      setCell(r0, 2, { v: l.desc || "", t: "s", s: descStyle });
+      setCell(r0, 3, { v: l.qty, t: "n", z: "0", s: baseStyle("center") });
 
-      // List Price (blank, pre-formatted as currency; t:"s" preserves border/fill/numFmt in xlsx-js-style)
-      setCell(r0, 3, { v: "", t: "s", z: "$#,##0.00", s: baseStyle("right") });
+      // List Price: pre-filled for cables from the ifm.com US list, blank otherwise (pre-formatted as currency)
+      if (l.price) setCell(r0, 4, { v: l.price, t: "n", z: "$#,##0.00", s: baseStyle("right") });
+      else setCell(r0, 4, { v: "", t: "s", z: "$#,##0.00", s: baseStyle("right") });
 
-      // Discount % (decimal fraction so 35.0% works directly in (1 - N(E{row})))
+      // Discount % (decimal fraction so 35.0% works directly in (1 - N(F{row})))
       if (l.discountPercent != null) {
-        setCell(r0, 4, { v: l.discountPercent / 100, t: "n", z: "0.0%", s: baseStyle("right") });
+        setCell(r0, 5, { v: l.discountPercent / 100, t: "n", z: "0.0%", s: baseStyle("right") });
       } else {
-        setCell(r0, 4, { v: "", t: "s", z: "0.0%", s: baseStyle("right") });
+        setCell(r0, 5, { v: "", t: "s", z: "0.0%", s: baseStyle("right") });
       }
 
       // Cost = List Price * (1 - Discount %), blank until List Price is entered
-      setCell(r0, 5, {
+      setCell(r0, 6, {
         t: "n",
-        f: 'IF(D' + xlRow + '="","",D' + xlRow + '*(1-N(E' + xlRow + ')))',
+        f: 'IF(E' + xlRow + '="","",E' + xlRow + '*(1-N(F' + xlRow + ')))',
         z: "$#,##0.00",
         s: baseStyle("right")
       });
 
       // Total = Qty * Cost, blank until Cost is calculated
-      setCell(r0, 6, {
+      setCell(r0, 7, {
         t: "n",
-        f: 'IF(F' + xlRow + '="","",C' + xlRow + '*F' + xlRow + ')',
+        f: 'IF(G' + xlRow + '="","",D' + xlRow + '*G' + xlRow + ')',
         z: "$#,##0.00",
         s: baseStyle("right")
       });
@@ -942,7 +985,7 @@
       var link = "https://www.ifm.com/us/en/product/" + encodeURIComponent(l.partNumber);
       var linkStyle = { font: fontLink, border: borderData, alignment: { horizontal: "center", vertical: "center" } };
       if (rowFill) linkStyle.fill = rowFill;
-      setCell(r0, 7, { t: "s", f: 'HYPERLINK("' + link + '","View")', s: linkStyle });
+      setCell(r0, 8, { t: "s", f: 'HYPERLINK("' + link + '","View")', s: linkStyle });
     });
 
     // Bottom Total row
@@ -955,13 +998,14 @@
       setCell(totR0, tc, { v: "", t: "s", s: totalStyle("center") });
     }
     setCell(totR0, 1, { v: "Total", t: "s", s: totalStyle("left") });
-    setCell(totR0, 2, { t: "n", f: "SUM(C" + firstDataRow + ":C" + lastDataRow + ")", z: "0", s: totalStyle("center") });
-    setCell(totR0, 6, { t: "n", f: "SUM(G" + firstDataRow + ":G" + lastDataRow + ")", z: "$#,##0.00", s: totalStyle("right") });
+    setCell(totR0, 3, { t: "n", f: "SUM(D" + firstDataRow + ":D" + lastDataRow + ")", z: "0", s: totalStyle("center") });
+    setCell(totR0, 7, { t: "n", f: "SUM(H" + firstDataRow + ":H" + lastDataRow + ")", z: "$#,##0.00", s: totalStyle("right") });
 
     ws["!ref"] = XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: totR0, c: headers.length - 1 } });
     ws["!cols"] = [
       { wch: 5 },  // #
       { wch: 16 }, // Part Number
+      { wch: 64 }, // Description
       { wch: 8 },  // Qty
       { wch: 14 }, // List Price
       { wch: 13 }, // Discount %
@@ -970,7 +1014,7 @@
       { wch: 14 }  // ifm.com Link
     ];
     var rowHeights = [{ hpt: 22 }, { hpt: 8 }, { hpt: 24 }];
-    for (var ri = 0; ri < lines.length; ri++) rowHeights.push({ hpt: 20 });
+    for (var ri = 0; ri < lines.length; ri++) rowHeights.push({ hpt: (lines[ri].desc || "").length > 70 ? 34 : 20 });
     rowHeights.push({ hpt: 24 });
     ws["!rows"] = rowHeights;
 
@@ -1033,6 +1077,8 @@
   }
 
   // One M12 cable (plus its two connector dots) as draw.io XML.
+  var CABLE_LABEL_STYLE = "fontSize=10;fontStyle=1;fontColor=#1A1A1A;labelBackgroundColor=#FFFFFF;labelBorderColor=#CBD5E1;spacing=2;";
+
   // dx/dy shift the engine's local coordinates (used when appending a zone).
   function cableToXml(c, id, dx, dy) {
     var dirStyle = (c.srcDir ? "sourcePortConstraint=" + c.srcDir + ";" : "") + (c.tgtDir ? "targetPortConstraint=" + c.tgtDir + ";" : "");
@@ -1046,7 +1092,7 @@
         return '<mxPoint x="' + Math.round(p.x + (dx || 0)) + '" y="' + Math.round(p.y + (dy || 0)) + '"/>';
       }).join("") + "</Array>";
     }
-    var xml = '<mxCell id="' + id + '" value="" style="' + escapeXmlAttr(style) + '" edge="1" parent="1" source="' + c.src + '" target="' + c.tgt + '">' +
+    var xml = '<mxCell id="' + id + '" value="' + escapeXmlAttr(c.label || "") + '" style="' + escapeXmlAttr(style + (c.label ? CABLE_LABEL_STYLE : "")) + '" edge="1" parent="1" source="' + c.src + '" target="' + c.tgt + '">' +
       '<mxGeometry relative="1" as="geometry">' + pts + "</mxGeometry></mxCell>";
     var plug = makeM12PlugStyle(c.color);
     if (c.plugStart) xml += '<mxCell id="' + id + '_a" value="" style="' + plug + '" vertex="1" connectable="0" parent="' + id + '"><mxGeometry x="-1" relative="1" width="12" height="12" as="geometry"><mxPoint x="-6" y="-6" as="offset"/></mxGeometry></mxCell>';
@@ -1069,10 +1115,19 @@
     var root = model && model.querySelector("root");
     if (!root) { toast("Auto-Wire could not read the diagram XML.", "error", 5000); return; }
 
-    // drop every existing cable (and its connector dots) so stale waypoints never survive a re-layout
+    // drop every existing cable (and its connector dots) so stale waypoints never survive a re-layout;
+    // cable part-number labels are remembered per device pair and put back on the re-routed cable
     var all = Array.from(root.querySelectorAll("mxCell"));
-    var edgeIds = {};
-    all.forEach(function (c) { if (c.getAttribute("edge") === "1") edgeIds[c.getAttribute("id") || ""] = true; });
+    var edgeIds = {}, cableLabels = {};
+    all.forEach(function (c) {
+      if (c.getAttribute("edge") !== "1") return;
+      edgeIds[c.getAttribute("id") || ""] = true;
+      var lbl = c.getAttribute("value");
+      if (lbl && c.getAttribute("source") && c.getAttribute("target")) {
+        cableLabels[c.getAttribute("source") + "|" + c.getAttribute("target")] = lbl;
+        cableLabels[c.getAttribute("target") + "|" + c.getAttribute("source")] = lbl;
+      }
+    });
     all.forEach(function (c) {
       if (edgeIds[c.getAttribute("id") || ""] || edgeIds[c.getAttribute("parent") || ""]) c.parentNode.removeChild(c);
     });
@@ -1141,7 +1196,11 @@
     });
 
     var prefix = "aw" + Date.now().toString(36) + "_";
-    var xmlCables = plan.cables.map(function (c, i) { return cableToXml(c, prefix + i, 0, 0); }).join("");
+    var xmlCables = plan.cables.map(function (c, i) {
+      var lbl = cableLabels[c.src + "|" + c.tgt];
+      if (lbl) c.label = lbl;
+      return cableToXml(c, prefix + i, 0, 0);
+    }).join("");
     var frag = new DOMParser().parseFromString("<wrap>" + xmlCables + "</wrap>", "text/xml");
     Array.from(frag.documentElement.children).forEach(function (n) { root.appendChild(doc.importNode(n, true)); });
 
@@ -1167,6 +1226,22 @@
       if (!r.ok) throw new Error("Could not load catalog-index.json (" + r.status + ")");
       return r.json();
     }).then(function (idx) { catalogIndexCache = idx; return idx; });
+  }
+
+  var cablesCache = null;
+  // cables-index.json: [partNumber, description, length m (reel length for bulk), US list price, kind] sorted by popularity
+  function fetchCablesIndex() {
+    if (cablesCache) return Promise.resolve(cablesCache);
+    var url = (location.protocol === "http:" || location.protocol === "https:") ? "cables-index.json" : (BASE_URL + "cables-index.json");
+    return fetch(url).then(function (r) {
+      if (!r.ok) throw new Error("Could not load cables-index.json (" + r.status + ")");
+      return r.json();
+    }).then(function (j) {
+      var map = {};
+      j.c.forEach(function (r) { map[r[0]] = { pn: r[0], d: r[1], len: r[2], price: r[3], kind: r[4] }; });
+      cablesCache = { list: j.c, map: map, kinds: j.kinds };
+      return cablesCache;
+    });
   }
 
   function fetchLibraryItems(libFile) {
@@ -1227,10 +1302,41 @@
     return out.map(function (s) { return s.trim(); }).filter(Boolean);
   }
 
+  // index of `ch` outside any parentheses, or -1
+  function topLevelIndex(s, ch) {
+    var depth = 0;
+    for (var i = 0; i < s.length; i++) {
+      if (s[i] === "(") depth++;
+      else if (s[i] === ")") depth = Math.max(0, depth - 1);
+      else if (s[i] === ch && depth === 0) return i;
+    }
+    return -1;
+  }
+
+  // "E18343 + E11686 12 m | EVC810" -> links (separated by |), each a list of parts (joined by +);
+  // a bulk cable may carry a length in metres
+  function parseCableSpec(str) {
+    var links = [];
+    String(str || "").split("|").forEach(function (lk) {
+      var parts = [];
+      lk.split("+").forEach(function (p) {
+        p = p.trim().toUpperCase();
+        if (!p) return;
+        var m = p.match(/^([A-Z0-9-]{3,12})(?:\s+(\d+(?:\.\d+)?)\s*M)?$/);
+        parts.push(m ? { pn: m[1], meters: m[2] ? parseFloat(m[2]) : 0 } : { pn: p, meters: 0 });
+      });
+      if (parts.length) links.push(parts);
+    });
+    return links.length ? links : null;
+  }
+
   function parseEntries(raw) {
     var entries = [];
     splitTop(raw).forEach(function (piece) {
       if (/^none$/i.test(piece)) return;
+      var cables = null;
+      var at = topLevelIndex(piece, "@");
+      if (at >= 0) { cables = parseCableSpec(piece.slice(at + 1)); piece = piece.slice(0, at).trim(); }
       var kids = null, head = piece;
       var g = piece.match(/^(.*?)\((.*)\)\s*$/);
       if (g) { head = g[1].trim(); kids = parseEntries(g[2]); }
@@ -1241,7 +1347,7 @@
       else if (trail) { qty = Math.min(32, Math.max(1, parseInt(trail[2], 10))); tok = trail[1].trim(); }
       if (tok) {
         // Quick Build part labels are always upper case ("ae2400" -> "AE2400", "ControlLogix" -> "CONTROLLOGIX")
-        entries.push({ token: tok.toUpperCase(), qty: qty, kids: kids });
+        entries.push({ token: tok.toUpperCase(), qty: qty, kids: kids, cables: cables });
       }
     });
     return entries;
@@ -1250,16 +1356,16 @@
   // flat list of devices from the form fields, with explicit hub groups
   function specToItems(spec) {
     var items = [], seq = 0;
-    function add(token, fieldRole, hubId) {
+    function add(token, fieldRole, hubId, cables) {
       var role = Engine.classifyLabel(token) || fieldRole;
-      var it = { id: "q" + (seq++), token: token, role: role, hubId: hubId || null };
+      var it = { id: "q" + (seq++), token: token, role: role, hubId: hubId || null, cables: cables || null };
       items.push(it);
       return it;
     }
     function addEntries(entries, fieldRole, hubId) {
       entries.forEach(function (e) {
         for (var i = 0; i < e.qty; i++) {
-          var it = add(e.token, fieldRole, hubId);
+          var it = add(e.token, fieldRole, hubId, e.cables);
           if (e.kids && i === 0) addEntries(e.kids, "sensor", it.id);
         }
       });
@@ -1302,19 +1408,56 @@
 
   function htmlEsc(s) { return escapeXmlAttr(s); }
 
+  function resolveCables(items, cidx) {
+    items.forEach(function (it) {
+      if (!it.cables) return;
+      it.cables.forEach(function (link) {
+        link.forEach(function (p) { p.rec = (cidx && cidx.map[p.pn]) || null; });
+      });
+    });
+  }
+
+  function hasCables(items) { return items.some(function (it) { return !!it.cables; }); }
+
+  // masters and switches have two incoming cables (Ethernet, then 24 V); everything else has one
+  function linkNames(role) { return (role === "master" || role === "switch") ? ["Ethernet cable", "24 V cable"] : ["Cable"]; }
+
+  function cableLabelHtml(link) {
+    return link.map(function (p) { return p.pn + (p.meters ? " (" + fmtNum(p.meters) + " m)" : ""); }).join("<br>");
+  }
+
+  function cableWarnings(items) {
+    var out = {};
+    items.forEach(function (it) {
+      if (!it.cables) return;
+      if (it.cables.length > linkNames(it.role).length) out["Only " + linkNames(it.role).length + " cable link(s) can be set for " + it.token + "; the extra ones are ignored."] = 1;
+      it.cables.forEach(function (link) {
+        var kinds = link.map(function (p) { return p.rec && p.rec.kind; });
+        link.forEach(function (p) {
+          if (!p.rec) out["Cable " + p.pn + " is not in the ifm US connection-technology catalog. It is still printed on the cable label."] = 1;
+          else if (p.rec.kind === "w" && kinds.indexOf("b") < 0) out[p.pn + " is a wirable connector. Add bulk cable and a length, e.g. " + p.pn + " + E11686 12 m."] = 1;
+          else if (p.rec.kind === "b" && !p.meters) out["Bulk cable " + p.pn + " needs a length, e.g. " + p.pn + " 12 m (it is sold per reel)."] = 1;
+        });
+      });
+    });
+    return Object.keys(out);
+  }
+
   function renderPreview() {
     var box = document.getElementById("qbPreview");
     var spec = readSpec();
     var items = specToItems(spec);
     if (!items.length) { box.innerHTML = '<div class="qbEmpty">Nothing to build yet. Enter some part numbers above.</div>'; return; }
-    fetchCatalogIndex().then(function (idx) {
+    Promise.all([fetchCatalogIndex(), hasCables(items) ? fetchCablesIndex().catch(function () { return null; }) : Promise.resolve(null)]).then(function (loaded) {
+      var idx = loaded[0], cidx = loaded[1];
       resolveItems(idx, items, spec.allowGuess);
+      resolveCables(items, cidx);
       var counts = { exact: 0, family: 0, guess: 0, none: 0 };
       var rows = items.filter(function (it) { return !it.hubId; });
       // collapse repeats
       var groups = [], byKey = {};
       items.forEach(function (it) {
-        var k = it.role + "|" + it.token.toUpperCase() + "|" + (it.hubId || "");
+        var k = it.role + "|" + it.token.toUpperCase() + "|" + (it.hubId || "") + "|" + JSON.stringify(it.cables || null);
         counts[it.status]++;
         if (byKey[k]) { byKey[k].qty++; return; }
         byKey[k] = { it: it, qty: 1 };
@@ -1326,7 +1469,14 @@
         var badge = { exact: ["ok", "Exact"], family: ["warn", "Family"], guess: ["bad", "Not found"], none: ["bad", "Not found"] }[it.status];
         var detail = it.status === "exact" || it.status === "family" ? htmlEsc(it.matched)
           : (it.status === "guess" ? "Closest: " + htmlEsc(titleOfHit(idx, it.guessHit)) + (spec.allowGuess ? " (picture used)" : " (placeholder box used)") : "No catalog entry (placeholder box used)");
-        html += '<tr><td>' + g.qty + '</td><td>' + htmlEsc(it.token) + (it.hubId ? ' <span class="qbDim">(on hub, standard sensor)</span>' : "") + '</td><td>' + it.role + '</td><td><span class="qbBadge ' + badge[0] + '">' + badge[1] + "</span> "         + detail + "</td></tr>";
+        var cableHtml = "";
+        (it.cables || []).slice(0, linkNames(it.role).length).forEach(function (link, li) {
+          link.forEach(function (p) {
+            cableHtml += '<div class="qbCable"><b>' + htmlEsc(linkNames(it.role)[li]) + ":</b> " + htmlEsc(p.pn) + (p.meters ? " (" + fmtNum(p.meters) + " m)" : "") +
+              (p.rec ? " - " + htmlEsc(p.rec.d) + (p.rec.price ? " - $" + p.rec.price.toFixed(2) : "") : ' - <span class="qbBadge bad">Not found</span>') + "</div>";
+          });
+        });
+        html += '<tr><td>' + g.qty + '</td><td>' + htmlEsc(it.token) + (it.hubId ? ' <span class="qbDim">(on hub, standard sensor)</span>' : "") + '</td><td>' + it.role + '</td><td><span class="qbBadge ' + badge[0] + '">' + badge[1] + "</span> " + detail + cableHtml + "</td></tr>";
       });
       html += "</table>";
 
@@ -1349,6 +1499,7 @@
         msgs.push('<div class="qbWarn">A master or hub was not found in the catalog, so port capacity cannot be checked.</div>');
       }
       if (counts.none + counts.guess) msgs.push('<div class="qbWarn">' + (counts.none + counts.guess) + " part(s) not found. They appear as orange placeholder boxes with the part number you typed.</div>");
+      cableWarnings(items).forEach(function (w) { msgs.push('<div class="qbWarn">' + htmlEsc(w) + "</div>"); });
       box.innerHTML = html + msgs.join("");
     }).catch(function (e) { box.innerHTML = '<div class="qbWarn">Preview unavailable: ' + htmlEsc(e.message) + "</div>"; });
   }
@@ -1388,7 +1539,9 @@
     if (!items.length) { toast("Enter at least one part number or a description to build a diagram.", "error"); return Promise.resolve(); }
     toast((wantAppend ? "Appending zone" : "Building diagram") + " from " + items.length + " device(s)...", "", 3500);
 
-    return fetchCatalogIndex().then(function (idx) {
+    return Promise.all([fetchCatalogIndex(), hasCables(items) ? fetchCablesIndex().catch(function () { return null; }) : Promise.resolve(null)]).then(function (pre) {
+      var idx = pre[0];
+      resolveCables(items, pre[1]);
       resolveItems(idx, items, !!spec.allowGuess);
       var logoHit = !wantAppend && idx.aliases && idx.aliases.IFM_LOGO;
       var need = {};
@@ -1470,9 +1623,18 @@
             : "rounded=1;whiteSpace=wrap;html=1;fillColor=#FFF3E0;strokeColor=#F28C28;strokeWidth=2;fontSize=12;fontStyle=1;fontColor=#1A1A1A;" + (it.hubId ? "qbhub=" + idPrefix + it.hubId + ";" : "");
           vtx(n.id, n.label, style, n.x, n.y, n.w, n.h);
         });
+        var itemById = {};
+        items.forEach(function (it) { itemById[it.id] = it; });
+        // masters and switches: first cable of the item labels the Ethernet link, second the 24 V link
+        function cableLabelFor(c) {
+          var t = itemById[c.tgt];
+          if (!t || !t.cables) return "";
+          var link = t.cables[(t.role === "master" || t.role === "switch") && c.kind === "pwr" ? 1 : 0];
+          return link ? cableLabelHtml(link) : "";
+        }
         plan.cables.forEach(function (c, i) {
           var cc = { src: idPrefix + c.src, tgt: idPrefix + c.tgt, color: c.color, ex: c.ex, ey: c.ey, enx: c.enx, eny: c.eny,
-            srcDir: c.srcDir, tgtDir: c.tgtDir, plugStart: c.plugStart, plugEnd: c.plugEnd, wps: c.wps };
+            srcDir: c.srcDir, tgtDir: c.tgtDir, plugStart: c.plugStart, plugEnd: c.plugEnd, wps: c.wps, label: cableLabelFor(c) };
           cells.push(cableToXml(cc, idPrefix + "c" + i, offsetX, 0));
         });
 
@@ -1493,7 +1655,7 @@
         loadDiagramIntoEditor(xmlDoc, isAppend ? currentDocTitle : titleText.replace(/[^A-Za-z0-9_-]+/g, "-"));
         var notFound = items.filter(function (it) { return !it.hit; }).map(function (it) { return it.token; });
         var msg = (isAppend ? "Zone appended. " : "Diagram built. ") + planSummary(plan);
-        var extra = plan.warnings.slice();
+        var extra = plan.warnings.slice().concat(cableWarnings(items));
         if (notFound.length) extra.push("Placeholder used for: " + Array.from(new Set(notFound)).join(", "));
         if (extra.length) toast(msg + "\n" + extra.join("\n"), "error", 9000);
         else toast(msg, "success", 5000);
@@ -1519,6 +1681,123 @@
     var el = document.getElementById(id);
     if (el) el.addEventListener(id === "qbGuess" ? "change" : "input", schedulePreview);
   });
+  // ---------------------------------------------------------------------
+  // Type-ahead: part numbers in every field, cable part numbers after "@", "|" or "+"
+  // ---------------------------------------------------------------------
+  var QB_SUGGEST_FIELDS = ["qbPlc", "qbPsu", "qbMaster", "qbSensors"];
+  var sugBox = document.createElement("div");
+  sugBox.id = "qbSuggest";
+  var sug = { el: null, start: 0, end: 0, list: [], on: 0 };
+  var partKeys = null;
+
+  function hideSuggest() { sugBox.style.display = "none"; sug.list = []; }
+
+  // what the caret is currently typing: { mode: "part"|"cable", start, end, text }
+  function currentFragment(el) {
+    var v = el.value, pos = el.selectionStart == null ? v.length : el.selectionStart;
+    var before = v.slice(0, pos);
+    var sep = Math.max(before.lastIndexOf(","), before.lastIndexOf(";"), before.lastIndexOf("\n"), before.lastIndexOf("("));
+    var seg = before.slice(sep + 1);
+    var at = seg.lastIndexOf("@");
+    var from;
+    if (at >= 0) from = sep + 1 + Math.max(at, seg.lastIndexOf("|"), seg.lastIndexOf("+")) + 1;
+    else from = sep + 1 + seg.match(/^\s*(?:\d+\s*[xX\u00D7]\s*)?/)[0].length;
+    var raw = before.slice(from);
+    var lead = raw.match(/^\s*/)[0].length;
+    return { mode: at >= 0 ? "cable" : "part", start: from + lead, end: pos, text: raw.slice(lead) };
+  }
+
+  function cableMatches(cidx, text) {
+    var q = text.toLowerCase().replace(/(\d)\s*m\b/g, "$1 m");
+    var len = null;
+    var lm = q.match(/(?:^|\s)(\d+(?:\.\d+)?) m(?:\s|$)/);
+    if (lm) { len = parseFloat(lm[1]); q = q.replace(lm[0], " "); }
+    var words = q.split(/\s+/).filter(Boolean);
+    var pnFirst = [], rest = [];
+    for (var i = 0; i < cidx.list.length && pnFirst.length + rest.length < 400; i++) {
+      var r = cidx.list[i];
+      if (len !== null && r[2] !== len) continue;
+      var pn = r[0].toLowerCase(), hay = pn + " " + r[1].toLowerCase() + " " + (cidx.kinds[r[4]] || "").toLowerCase();
+      if (words.length === 1 && pn.indexOf(words[0]) === 0) { pnFirst.push(r); continue; }
+      var ok = true;
+      for (var w = 0; w < words.length; w++) if (hay.indexOf(words[w]) < 0) { ok = false; break; }
+      if (ok) rest.push(r);
+    }
+    return pnFirst.concat(rest).slice(0, 8).map(function (r) {
+      return { val: r[0], desc: r[1] + (r[3] ? " - $" + r[3].toFixed(2) : "") };
+    });
+  }
+
+  function partMatches(idx, text) {
+    var q = text.toUpperCase().trim();
+    if (q.length < 2) return [];
+    if (!partKeys) partKeys = Object.keys(idx.skus).concat(Object.keys(idx.aliases || {}));
+    var out = [], seen = {};
+    for (var i = 0; i < partKeys.length && out.length < 8; i++) {
+      var k = partKeys[i];
+      if (k.indexOf(q) !== 0 || seen[k] || /^IFM_LOGO$/.test(k)) continue;
+      seen[k] = 1;
+      var hit = idx.skus[k] || idx.aliases[k];
+      out.push({ val: k, desc: titleOfHit(idx, hit).replace(/\s*\(\d+ models?\)\s*$/i, "") });
+    }
+    return out;
+  }
+
+  function showSuggest(el) {
+    var frag = currentFragment(el);
+    var token = ++sugToken;
+    var finish = function (list) {
+      if (token !== sugToken) return;
+      if (!list.length || document.activeElement !== el) { hideSuggest(); return; }
+      sug.el = el; sug.start = frag.start; sug.end = frag.end; sug.list = list; sug.on = 0;
+      sugBox.innerHTML = list.map(function (m, i) {
+        return '<div data-i="' + i + '"' + (i === 0 ? ' class="on"' : "") + '><span class="sp">' + htmlEsc(m.val) + '</span><span class="sd">' + htmlEsc(m.desc) + "</span></div>";
+      }).join("");
+      el.parentNode.insertBefore(sugBox, el.nextSibling);
+      sugBox.style.display = "block";
+    };
+    if (frag.mode === "cable") fetchCablesIndex().then(function (c) { finish(cableMatches(c, frag.text)); }).catch(hideSuggest);
+    else if (frag.text.trim().length < 2) hideSuggest();
+    else fetchCatalogIndex().then(function (i) { finish(partMatches(i, frag.text)); }).catch(hideSuggest);
+  }
+  var sugToken = 0;
+
+  function acceptSuggest(i) {
+    var m = sug.list[i], el = sug.el;
+    if (!m || !el) return;
+    el.value = el.value.slice(0, sug.start) + m.val + el.value.slice(sug.end);
+    var caret = sug.start + m.val.length;
+    el.focus();
+    el.setSelectionRange(caret, caret);
+    hideSuggest();
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+
+  function moveSuggest(d) {
+    sug.on = (sug.on + d + sug.list.length) % sug.list.length;
+    Array.prototype.forEach.call(sugBox.children, function (c, i) { c.className = i === sug.on ? "on" : ""; });
+    sugBox.children[sug.on].scrollIntoView({ block: "nearest" });
+  }
+
+  QB_SUGGEST_FIELDS.forEach(function (id) {
+    var el = document.getElementById(id);
+    el.addEventListener("input", function () { showSuggest(el); });
+    el.addEventListener("click", function () { showSuggest(el); });
+    el.addEventListener("blur", function () { setTimeout(function () { if (sug.el === el && document.activeElement !== el) hideSuggest(); }, 150); });
+    el.addEventListener("keydown", function (e) {
+      if (sugBox.style.display !== "block" || !sug.list.length || sug.el !== el) return;
+      if (e.key === "ArrowDown") { e.preventDefault(); moveSuggest(1); }
+      else if (e.key === "ArrowUp") { e.preventDefault(); moveSuggest(-1); }
+      else if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); acceptSuggest(sug.on); }
+      else if (e.key === "Escape") { e.preventDefault(); hideSuggest(); }
+    });
+  });
+  sugBox.addEventListener("mousedown", function (e) {
+    e.preventDefault();
+    var row = e.target.closest("div[data-i]");
+    if (row) acceptSuggest(parseInt(row.getAttribute("data-i"), 10));
+  });
+
   document.getElementById("qbBuild").addEventListener("click", function () {
     var spec = readSpec();
     var go = function () {
