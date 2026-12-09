@@ -1239,7 +1239,10 @@
       var trail = !lead && head.match(/^(.+?)\s+[xX\u00D7]\s*(\d+)$/);
       if (lead) { qty = Math.min(32, Math.max(1, parseInt(lead[1], 10))); tok = lead[2].trim(); }
       else if (trail) { qty = Math.min(32, Math.max(1, parseInt(trail[2], 10))); tok = trail[1].trim(); }
-      if (tok) entries.push({ token: tok, qty: qty, kids: kids });
+      if (tok) {
+        // Quick Build part labels are always upper case ("ae2400" -> "AE2400", "ControlLogix" -> "CONTROLLOGIX")
+        entries.push({ token: tok.toUpperCase(), qty: qty, kids: kids });
+      }
     });
     return entries;
   }
