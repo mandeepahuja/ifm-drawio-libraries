@@ -1301,10 +1301,12 @@
       var ethIn = pts[0] || [0.255, 0.188];
       var ethOut = pts[1] || [0.745, 0.188];
       var pwrIn = pts[2] || [0.255, 0.342];
+      var canDaisyPwr = /\b(AL14|AL15|AL16)\w{2}/i.test(m.val || "") || pts.length >= 12;
+      var pwrOut = canDaisyPwr ? (pts[3] || [0.745, 0.342]) : null;
       var ioStart = (pts.length >= 12) ? 4 : (pts.length >= 7 ? 3 : 0);
       var io = pts.slice(ioStart);
       if (!io.length) io = [[0.255, 0.480], [0.745, 0.480], [0.255, 0.612], [0.745, 0.612], [0.255, 0.742], [0.745, 0.742], [0.255, 0.874], [0.745, 0.874]];
-      return { ethIn: ethIn, ethOut: ethOut, pwrIn: pwrIn, io: io };
+      return { ethIn: ethIn, ethOut: ethOut, pwrIn: pwrIn, pwrOut: pwrOut, io: io };
     }
 
     function nearest(node, list) {
@@ -1361,7 +1363,18 @@
       }
     }
 
-    // 2. Wire 24V DC Power (red #FF0000) — including CR displays/controllers!
+    // 2. Wire 24V DC Power (red #FF0000) — daisy-chain AL14xx/AL15xx/AL16xx masters (XD2 -> XD1)
+    for (var mPwr = 1; mPwr < masters.length; mPwr++) {
+      if (hasPwrIn[masters[mPwr].id]) continue;
+      var prevMPorts = masterPorts(masters[mPwr - 1]);
+      if (prevMPorts.pwrOut) {
+        var currMPorts = masterPorts(masters[mPwr]);
+        if (appendCable(masters[mPwr - 1].id, masters[mPwr].id, "#FF0000", prevMPorts.pwrOut[0], prevMPorts.pwrOut[1], currMPorts.pwrIn[0], currMPorts.pwrIn[1], null, true, true)) {
+          addedPwr++;
+          hasPwrIn[masters[mPwr].id] = true;
+        }
+      }
+    }
     if (psus.length) {
       var crControllers = plcs.filter(function (p) { return p.isCrController; });
       var pwrTargets = masters.concat(switches, displays, crControllers);
@@ -1725,8 +1738,13 @@
             addM12Cable(prev.id, mNode.id, "#5FB98E", prevOut[0], prevOut[1], ethIn[0], ethIn[1], null, true, true);
           }
 
-          // Wire 24V DC Power: PSU -> Master XD1
-          if (psuNode) {
+          // Wire 24V DC Power: daisy-chain XD2 -> XD1 for AL14xx/AL15xx/AL16xx, else PSU -> XD1
+          var prevCanDaisyPwr = (mi > 0) && /\b(AL14|AL15|AL16)\w{2}/i.test(masterList[mi - 1] || "");
+          if (prevCanDaisyPwr) {
+            var prevMP = masterNodes[mi - 1];
+            var prevPwrOut = (prevMP.points && prevMP.points[3]) || [0.745, 0.342];
+            addM12Cable(prevMP.id, mNode.id, "#FF0000", prevPwrOut[0], prevPwrOut[1], pwrIn[0], pwrIn[1], null, true, true);
+          } else if (psuNode) {
             var psPt = (psuNode.points && psuNode.points[psuNode.points.length - 1]) || [1.0, 0.5];
             var pwrY = my + mNode.h * pwrIn[1];
             var busY = 395 + mi * 18;
