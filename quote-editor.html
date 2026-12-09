@@ -1184,8 +1184,8 @@
     }
 
     // Place Masters centered over their Sensor/Hub blocks
-    var masterY = 140;
-    var sensorRowY = 465;
+    var masterY = 135;
+    var sensorRowY = 525;
     var ioBuckets = [];
     var cursor = 0;
     for (var mIdx = 0; mIdx < masters.length; mIdx++) {
@@ -1750,7 +1750,7 @@
         var leftColW = (plcList.length || psuList.length) ? 260 : 40;
         var zoneW = Math.max(isAppend ? 540 : 1120, leftColW + numMasters * masterBlockW + 60);
         var pageW = zoneW;
-        var pageH = 740;
+        var pageH = 780;
 
         if (isAppend) {
           // Subtle dashed zone container for the appended skid/zone
@@ -1846,7 +1846,7 @@
 
         // Place & wire sensors for this master with zero-crossing nested lanes
           var countHere = (mi === masterList.length - 1) ? (sensorList.length - sensorCursor) : Math.min(sensorsPerMaster, sensorList.length - sensorCursor);
-          var rowY = 475;
+          var rowY = 525;
           var totalRowW = Math.max(0, countHere - 1) * sensorColGap;
           var rowStartX = blockX + Math.round((masterBlockW - totalRowW) / 2) - 40;
           var placedHere = [];
