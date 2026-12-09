@@ -947,7 +947,10 @@
   // ---------------------------------------------------------------------
   var catalogIndexCache = null;
   var libraryXmlCache = {};
-  var M12_PLUG_STYLE = "ellipse;html=1;aspect=fixed;fillColor=#F28C28;strokeColor=#8C8C8C;strokeWidth=2.5;m12plug=1;movable=0;resizable=0;rotatable=0;deletable=0;editable=0;cloneable=0;";
+  function makeM12PlugStyle(cableColor) {
+    var fill = (cableColor && cableColor.toUpperCase() !== "#2E2E2E") ? cableColor : "#F28C28";
+    return "ellipse;html=1;aspect=fixed;fillColor=" + fill + ";strokeColor=#8C8C8C;strokeWidth=2.5;m12plug=1;movable=0;resizable=0;rotatable=0;deletable=0;editable=0;cloneable=0;";
+  }
 
   function escapeXmlAttr(s) {
     return String(s == null ? "" : s)
@@ -1148,11 +1151,12 @@
             '<mxCell id="' + id + '" value="" style="' + escapeXmlAttr(style) + '" edge="1" parent="1" source="' + src + '" target="' + tgt + '">' +
             '<mxGeometry relative="1" as="geometry">' + ptsXml + "</mxGeometry></mxCell>"
           );
+          var plugStyle = makeM12PlugStyle(color);
           if (plugStart) {
-            cells.push('<mxCell id="' + nextId() + '" value="" style="' + M12_PLUG_STYLE + '" vertex="1" connectable="0" parent="' + id + '"><mxGeometry x="-1" relative="1" width="12" height="12" as="geometry"><mxPoint x="-6" y="-6" as="offset"/></mxGeometry></mxCell>');
+            cells.push('<mxCell id="' + nextId() + '" value="" style="' + plugStyle + '" vertex="1" connectable="0" parent="' + id + '"><mxGeometry x="-1" relative="1" width="12" height="12" as="geometry"><mxPoint x="-6" y="-6" as="offset"/></mxGeometry></mxCell>');
           }
           if (plugEnd) {
-            cells.push('<mxCell id="' + nextId() + '" value="" style="' + M12_PLUG_STYLE + '" vertex="1" connectable="0" parent="' + id + '"><mxGeometry x="1" relative="1" width="12" height="12" as="geometry"><mxPoint x="-6" y="-6" as="offset"/></mxGeometry></mxCell>');
+            cells.push('<mxCell id="' + nextId() + '" value="" style="' + plugStyle + '" vertex="1" connectable="0" parent="' + id + '"><mxGeometry x="1" relative="1" width="12" height="12" as="geometry"><mxPoint x="-6" y="-6" as="offset"/></mxGeometry></mxCell>');
           }
           return id;
         }
