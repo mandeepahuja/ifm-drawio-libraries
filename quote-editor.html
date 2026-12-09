@@ -96,6 +96,7 @@
     <button id="btnOpen">Open .drawio</button>
     <button id="btnTemplate">Load Starter Template</button>
     <button id="btnQuickBuild">Quick Build</button>
+    <button id="btnAutoWire">Auto-Wire</button>
     <button id="btnCablesFront">Bring Cables to Front</button>
     <button id="btnExportPng">Export Diagram (.png)</button>
     <button id="btnRequestPart">Request Missing Part</button>
@@ -329,7 +330,12 @@
     } else if (msg.event === "autosave") {
       stashAutosave(msg.xml);
     } else if (msg.event === "export" && msg.format === "xml") {
-      handleExportedXml(msg.xml);
+      if (pendingExportMode === "autowire") {
+        pendingExportMode = "quote";
+        autoWireDiagramXml(msg.xml);
+      } else {
+        handleExportedXml(msg.xml);
+      }
     } else if (msg.event === "export" && msg.format === "png") {
       downloadDataUri(msg.data, "ifm-diagram-" + new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-") + ".png");
       toast("Diagram image downloaded.", "success", 4000);
@@ -935,10 +941,363 @@
     toast("Quote generated: " + lines.length + " line item(s)" + (customerName ? " for " + customerName : "") + ".", "success", 6000);
   }
 
+  var pendingExportMode = "quote";
   document.getElementById("btnQuote").addEventListener("click", function () {
     if (!ready) { toast("Editor still loading, try again in a moment.", "error"); return; }
+    pendingExportMode = "quote";
     post({ action: "export", format: "xml" });
   });
+
+  document.getElementById("btnAutoWire").addEventListener("click", function () {
+    if (!ready) { toast("Editor still loading, try again in a moment.", "error"); return; }
+    pendingExportMode = "autowire";
+    post({ action: "export", format: "xml" });
+  });
+
+  // ---------------------------------------------------------------------
+  // Auto-Wire Canvas: reads all placed devices on the current diagram,
+  // classifies them (PLC, PSU, Switch, Master, Hub, Display, Sensor),
+  // respects existing cables, and wires unconnected ports with M12 cables.
+  // ---------------------------------------------------------------------
+  function parseStylePoints(style) {
+    var pts = [];
+    if (!style) return pts;
+    var m = style.match(/points=\[(.*?)\];/);
+    if (!m) return pts;
+    var re = /\[([0-9.]+),([0-9.]+),/g, hit;
+    while ((hit = re.exec(m[1])) !== null) {
+      pts.push([parseFloat(hit[1]), parseFloat(hit[2])]);
+    }
+    return pts;
+  }
+
+  function stripHtmlText(raw) {
+    if (!raw) return "";
+    return raw.replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim();
+  }
+
+  function classifyCanvasDevice(label, style, pts) {
+    var s = (label || "").toUpperCase();
+    if (/M12PLUG=1/.test(style.toUpperCase())) return "ignore";
+    if (!/shape=image/i.test(style)) {
+      if (/\bMANAGED\s*SWITCH\b|\bETHERNET\s*SWITCH\b/.test(s)) return "switch";
+      if (/\bPLC\b|CONTROLLOGIX|S7-1500|S7-1200/.test(s)) return "plc";
+      return "ignore";
+    }
+    if (/\b(AL11|AL13|AL14|AL15|AL16|AL19|AL4)\w{2}/.test(s)) return "master";
+    if (/\b(AL30|AL31)\w{2}/.test(s)) return "switch";
+    if (/\b(AL2\d|AL5\d)\w{2}/.test(s)) return "hub";
+    if (/\b(DN4\d|DN1\d|E84\d|E801)\w{2}/.test(s) || /POWER\s*SUPPLY/.test(s)) return "psu";
+    if (/\b(CR1\d|E2M\d)\w{2}/.test(s)) return "display";
+    if (/\b(CR7\d|CR4\d|CR0\d|CR25|AE24|QHA2)\w{2}/.test(s) || /CONTROLLOGIX|ROCKWELL|SIEMENS|S7-1500|S7-1200|LOGO!|SINUMERIK|EDGE\s*PC|\bPLC\b/.test(s)) return "plc";
+    if (/\b(AC505|AC295|EBC17|EBF01)\w/.test(s)) return "psu";
+    if (pts.length >= 10) return "master";
+    if (pts.length > 0) return "sensor";
+    return "ignore";
+  }
+
+  function autoWireDiagramXml(xml) {
+    var parser = new DOMParser();
+    var doc = parser.parseFromString(xml, "text/xml");
+    var model = doc.querySelector("mxGraphModel");
+    if (!model) {
+      toast("Auto-Wire could not read the diagram XML.", "error", 5000);
+      return;
+    }
+    var root = model.querySelector("root");
+    if (!root) return;
+
+    var cells = Array.from(root.querySelectorAll("mxCell"));
+    var maxId = 100;
+    var textLabels = [];
+    var rawNodes = [];
+    var existingEdges = [];
+
+    for (var i = 0; i < cells.length; i++) {
+      var c = cells[i];
+      var idStr = c.getAttribute("id") || "";
+      var numId = parseInt(idStr, 10);
+      if (!isNaN(numId) && numId >= maxId) maxId = numId + 1;
+
+      var geo = c.querySelector("mxGeometry");
+      var style = c.getAttribute("style") || "";
+      var val = stripHtmlText(c.getAttribute("value") || "");
+
+      if (c.getAttribute("edge") === "1") {
+        existingEdges.push({
+          source: c.getAttribute("source") || "",
+          target: c.getAttribute("target") || "",
+          style: style
+        });
+        continue;
+      }
+      if (c.getAttribute("vertex") !== "1" || c.getAttribute("parent") !== "1" || !geo) continue;
+
+      var x = parseFloat(geo.getAttribute("x") || "0");
+      var y = parseFloat(geo.getAttribute("y") || "0");
+      var w = parseFloat(geo.getAttribute("width") || "0");
+      var h = parseFloat(geo.getAttribute("height") || "0");
+      if (w <= 0 || h <= 0) continue;
+
+      if (!/shape=image/i.test(style) && val && !/\b(MANAGED\s*SWITCH|ETHERNET\s*SWITCH|PLC|CONTROLLOGIX|S7-1500|S7-1200)\b/i.test(val)) {
+        textLabels.push({ val: val, cx: x + w / 2, cy: y + h / 2 });
+        continue;
+      }
+
+      rawNodes.push({
+        id: idStr, val: val, style: style,
+        x: x, y: y, w: w, h: h,
+        cx: x + w / 2, cy: y + h / 2,
+        points: parseStylePoints(style)
+      });
+    }
+
+    // Attach nearest orphan text label to unlabeled image shapes
+    for (var ni = 0; ni < rawNodes.length; ni++) {
+      var nd = rawNodes[ni];
+      if (!nd.val) {
+        var bestDist = 110, bestTxt = "";
+        for (var ti = 0; ti < textLabels.length; ti++) {
+          var tl = textLabels[ti];
+          var d = Math.hypot(tl.cx - nd.cx, tl.cy - nd.cy);
+          if (d < bestDist) { bestDist = d; bestTxt = tl.val; }
+        }
+        nd.val = bestTxt;
+      }
+      nd.role = classifyCanvasDevice(nd.val, nd.style, nd.points);
+    }
+
+    var plcs = [], psus = [], switches = [], masters = [], displays = [], ioDevices = [];
+    for (var ri = 0; ri < rawNodes.length; ri++) {
+      var n = rawNodes[ri];
+      if (n.role === "plc") plcs.push(n);
+      else if (n.role === "psu") psus.push(n);
+      else if (n.role === "switch") switches.push(n);
+      else if (n.role === "master") masters.push(n);
+      else if (n.role === "display") displays.push(n);
+      else if (n.role === "sensor" || n.role === "hub") ioDevices.push(n);
+    }
+
+    if (!masters.length && !switches.length && !psus.length) {
+      toast("Place at least one IO-Link master, switch, or power supply on the canvas first.", "error", 5000);
+      return;
+    }
+
+    // Track already-connected pairs & occupied ports
+    var wiredPair = {};
+    var usedPorts = {};
+    var hasEthIn = {}, hasPwrIn = {}, hasIoIn = {};
+
+    function markPortUsed(devId, pt) {
+      if (!devId || !pt) return;
+      usedPorts[devId + "@" + pt[0].toFixed(2) + "," + pt[1].toFixed(2)] = true;
+    }
+    function isPortUsed(devId, pt) {
+      return !!usedPorts[devId + "@" + pt[0].toFixed(2) + "," + pt[1].toFixed(2)];
+    }
+
+    for (var ei = 0; ei < existingEdges.length; ei++) {
+      var e = existingEdges[ei];
+      if (e.source && e.target) {
+        wiredPair[e.source + "->" + e.target] = true;
+        wiredPair[e.target + "->" + e.source] = true;
+      }
+      var colM = e.style.match(/strokeColor=([^;]+)/i);
+      var col = colM ? colM[1].toUpperCase() : "";
+      var exM = e.style.match(/exitX=([0-9.]+);exitY=([0-9.]+)/);
+      var enM = e.style.match(/entryX=([0-9.]+);entryY=([0-9.]+)/);
+      if (exM && e.source) markPortUsed(e.source, [parseFloat(exM[1]), parseFloat(exM[2])]);
+      if (enM && e.target) markPortUsed(e.target, [parseFloat(enM[1]), parseFloat(enM[2])]);
+      if (col === "#FF0000" || col === "#E53935") { hasPwrIn[e.target] = true; hasPwrIn[e.source] = true; }
+      else if (col === "#5FB98E" || col === "#00A651") { hasEthIn[e.target] = true; }
+      else { hasIoIn[e.target] = true; hasIoIn[e.source] = true; }
+    }
+
+    function nextUid() { return "aw_" + (maxId++); }
+    var addedEth = 0, addedPwr = 0, addedIo = 0, unwiredIo = 0;
+
+    function appendCable(src, tgt, color, ex, ey, enx, eny, plugStart, plugEnd) {
+      if (wiredPair[src + "->" + tgt]) return false;
+      wiredPair[src + "->" + tgt] = true;
+      wiredPair[tgt + "->" + src] = true;
+      markPortUsed(src, [ex, ey]);
+      markPortUsed(tgt, [enx, eny]);
+
+      var cid = nextUid();
+      var edge = doc.createElement("mxCell");
+      edge.setAttribute("id", cid);
+      edge.setAttribute("value", "");
+      edge.setAttribute("style",
+        "edgeStyle=orthogonalEdgeStyle;rounded=1;arcSize=20;html=1;endArrow=none;startArrow=none;strokeWidth=4;strokeColor=" + color + ";" +
+        "exitX=" + ex.toFixed(3) + ";exitY=" + ey.toFixed(3) + ";exitDx=0;exitDy=0;exitPerimeter=0;" +
+        "entryX=" + enx.toFixed(3) + ";entryY=" + eny.toFixed(3) + ";entryDx=0;entryDy=0;entryPerimeter=0;"
+      );
+      edge.setAttribute("edge", "1");
+      edge.setAttribute("parent", "1");
+      edge.setAttribute("source", src);
+      edge.setAttribute("target", tgt);
+      var g = doc.createElement("mxGeometry");
+      g.setAttribute("relative", "1");
+      g.setAttribute("as", "geometry");
+      edge.appendChild(g);
+      root.appendChild(edge);
+
+      var pStyle = makeM12PlugStyle(color);
+      function addPlug(pos) {
+        var pc = doc.createElement("mxCell");
+        pc.setAttribute("id", nextUid());
+        pc.setAttribute("value", "");
+        pc.setAttribute("style", pStyle);
+        pc.setAttribute("vertex", "1");
+        pc.setAttribute("connectable", "0");
+        pc.setAttribute("parent", cid);
+        var pg = doc.createElement("mxGeometry");
+        pg.setAttribute("x", String(pos));
+        pg.setAttribute("relative", "1");
+        pg.setAttribute("width", "12");
+        pg.setAttribute("height", "12");
+        pg.setAttribute("as", "geometry");
+        var off = doc.createElement("mxPoint");
+        off.setAttribute("x", "-6");
+        off.setAttribute("y", "-6");
+        off.setAttribute("as", "offset");
+        pg.appendChild(off);
+        pc.appendChild(pg);
+        root.appendChild(pc);
+      }
+      if (plugStart) addPlug(-1);
+      if (plugEnd) addPlug(1);
+      return true;
+    }
+
+    function masterPorts(m) {
+      var pts = m.points || [];
+      var ethIn = pts[0] || [0.255, 0.188];
+      var ethOut = pts[1] || [0.745, 0.188];
+      var pwrIn = pts[2] || [0.255, 0.342];
+      var ioStart = (pts.length >= 12) ? 4 : (pts.length >= 7 ? 3 : 0);
+      var io = pts.slice(ioStart);
+      if (!io.length) io = [[0.255, 0.480], [0.745, 0.480], [0.255, 0.612], [0.745, 0.612], [0.255, 0.742], [0.745, 0.742], [0.255, 0.874], [0.745, 0.874]];
+      return { ethIn: ethIn, ethOut: ethOut, pwrIn: pwrIn, io: io };
+    }
+
+    function nearest(node, list) {
+      var best = null, bd = Infinity;
+      for (var k = 0; k < list.length; k++) {
+        var d = Math.hypot(list[k].cx - node.cx, list[k].cy - node.cy);
+        if (d < bd) { bd = d; best = list[k]; }
+      }
+      return best;
+    }
+
+    // Sort masters left-to-right for clean Ethernet daisy-chaining
+    masters.sort(function (a, b) { return a.cx - b.cx; });
+
+    // 1. Wire Ethernet (green #5FB98E)
+    if (switches.length) {
+      var sw = switches[0];
+      var swIsM12 = sw.points.length >= 4;
+      var swEthPorts = swIsM12 ? sw.points.slice(1) : [[0, 0.5], [1, 0.5], [0.5, 0], [0.5, 1]];
+      var swPortIdx = 0;
+      function nextSwPort() {
+        var p = swEthPorts[swPortIdx % swEthPorts.length];
+        swPortIdx++;
+        return p;
+      }
+      if (plcs.length) {
+        var p0 = plcs[0];
+        var plcPt = p0.points.length ? p0.points[0] : [1.0, 0.5];
+        var sp = nextSwPort();
+        if (appendCable(p0.id, sw.id, "#5FB98E", plcPt[0], plcPt[1], sp[0], sp[1], p0.points.length > 0, swIsM12)) addedEth++;
+      }
+      for (var mi = 0; mi < masters.length; mi++) {
+        if (hasEthIn[masters[mi].id]) continue;
+        var mp = masterPorts(masters[mi]);
+        var sp2 = nextSwPort();
+        if (appendCable(sw.id, masters[mi].id, "#5FB98E", sp2[0], sp2[1], mp.ethIn[0], mp.ethIn[1], swIsM12, true)) addedEth++;
+      }
+      for (var di = 0; di < displays.length; di++) {
+        if (hasEthIn[displays[di].id]) continue;
+        var dp = displays[di].points.length ? displays[di].points[0] : [0.0, 0.5];
+        var sp3 = nextSwPort();
+        if (appendCable(sw.id, displays[di].id, "#5FB98E", sp3[0], sp3[1], dp[0], dp[1], swIsM12, displays[di].points.length > 0)) addedEth++;
+      }
+    } else if (masters.length) {
+      if (plcs.length && !hasEthIn[masters[0].id]) {
+        var plc0 = plcs[0];
+        var plcPt0 = plc0.points.length ? plc0.points[0] : [1.0, 0.5];
+        var mp0 = masterPorts(masters[0]);
+        if (appendCable(plc0.id, masters[0].id, "#5FB98E", plcPt0[0], plcPt0[1], mp0.ethIn[0], mp0.ethIn[1], plc0.points.length > 0, true)) addedEth++;
+      }
+      for (var mj = 1; mj < masters.length; mj++) {
+        if (hasEthIn[masters[mj].id]) continue;
+        var prevM = masterPorts(masters[mj - 1]);
+        var currM = masterPorts(masters[mj]);
+        if (appendCable(masters[mj - 1].id, masters[mj].id, "#5FB98E", prevM.ethOut[0], prevM.ethOut[1], currM.ethIn[0], currM.ethIn[1], true, true)) addedEth++;
+      }
+    }
+
+    // 2. Wire 24V DC Power (red #FF0000)
+    if (psus.length) {
+      var pwrTargets = masters.concat(switches, displays);
+      for (var ptIdx = 0; ptIdx < pwrTargets.length; ptIdx++) {
+        var tgt = pwrTargets[ptIdx];
+        if (hasPwrIn[tgt.id]) continue;
+        var psu = nearest(tgt, psus);
+        var psuPts = psu.points.length ? psu.points : [[1.0, 0.5]];
+        var psuPt = psuPts[ptIdx % psuPts.length];
+        var tgtPt = (tgt.role === "master") ? masterPorts(tgt).pwrIn
+          : (tgt.points.length ? tgt.points[0] : [0.5, 0.0]);
+        if (appendCable(psu.id, tgt.id, "#FF0000", psuPt[0], psuPt[1], tgtPt[0], tgtPt[1], psu.points.length > 0, tgt.points.length > 0)) addedPwr++;
+      }
+    }
+
+    // 3. Wire IO-Link Sensors & Hubs (black #2E2E2E with orange M12 plugs)
+    ioDevices.sort(function (a, b) { return a.cx - b.cx; });
+    for (var si = 0; si < ioDevices.length; si++) {
+      var dev = ioDevices[si];
+      if (hasIoIn[dev.id]) continue;
+      // Find nearest master with an available IO-Link port
+      var rankedMasters = masters.slice().sort(function (a, b) {
+        return Math.hypot(a.cx - dev.cx, a.cy - dev.cy) - Math.hypot(b.cx - dev.cx, b.cy - dev.cy);
+      });
+      var wired = false;
+      for (var rm = 0; rm < rankedMasters.length && !wired; rm++) {
+        var m = rankedMasters[rm];
+        var mIo = masterPorts(m).io;
+        var preferLeft = dev.cx < m.cx;
+        // Prefer same-side free ports first to avoid crossing over the master
+        var ordered = mIo.filter(function (p) { return preferLeft ? p[0] < 0.5 : p[0] >= 0.5; })
+          .concat(mIo.filter(function (p) { return preferLeft ? p[0] >= 0.5 : p[0] < 0.5; }));
+        for (var pi = 0; pi < ordered.length; pi++) {
+          if (!isPortUsed(m.id, ordered[pi])) {
+            var devPt = dev.points.length ? dev.points[0] : [0.5, 0.02];
+            if (appendCable(m.id, dev.id, "#2E2E2E", ordered[pi][0], ordered[pi][1], devPt[0], devPt[1], true, true)) {
+              addedIo++;
+              wired = true;
+              break;
+            }
+          }
+        }
+      }
+      if (!wired) unwiredIo++;
+    }
+
+    var totalAdded = addedEth + addedPwr + addedIo;
+    if (!totalAdded && !unwiredIo) {
+      toast("Everything on the canvas is already wired!", "success", 4000);
+      return;
+    }
+
+    var newXml = new XMLSerializer().serializeToString(doc);
+    loadDiagramIntoEditor(newXml, currentDocTitle);
+    var summary = "Auto-wired " + totalAdded + " cable(s) (" + addedEth + " Ethernet, " + addedPwr + " 24VDC, " + addedIo + " IO-Link).";
+    if (unwiredIo) {
+      toast(summary + "\n" + unwiredIo + " device(s) had no free IO-Link port — add another master or hub.", "error", 7000);
+    } else {
+      toast(summary, "success", 5000);
+    }
+  }
 
   // ---------------------------------------------------------------------
   // Quick Build & URL Auto-Builder (?plc=...&psu=...&master=...&sensors=...)
