@@ -47,7 +47,7 @@
   function classifyOne(s) {    if (/\bMANAGED SWITCH\b|\bETHERNET SWITCH\b|^AL3[01]\w\w$/.test(s)) return "switch";
     if (/^CR1\d{3}$|^E2M\w{3}$/.test(s)) return "cr";
     if (/CONTROLLOGIX|ROCKWELL|SIEMENS|S7-1[25]00|LOGO!|SINUMERIK|EDGE PC|\bPLC\b/.test(s) ||
-        /^CR(7\d\d|4\d\d|0\d{3}|25\d\d)S?$/.test(s) || /^AE24\w\w$|^QHA2\w\w$/.test(s)) return "plc";
+        /^CR(7\d\d|4\d\d|0\d{3}|25\d\d)S?$/.test(s) || /^AE(21|24|31)\w\w$|^QHA2\w\w$/.test(s)) return "plc";
     if (/^AL(11|13|14|15|16|19|4[0-3])\w\w$/.test(s)) return "master";
     if (/^AL(2\d|5\d)\w\w$/.test(s)) return "hub";
     if (/^(DN4\w{3}|DN1\w{3}|E84\w{3}|E801\w\w)$/.test(s) || /POWER SUPPLY/.test(s)) return "psu";
