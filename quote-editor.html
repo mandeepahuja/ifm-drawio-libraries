@@ -89,7 +89,6 @@
   }
   #qbModal button.primary { background: var(--ifm-orange); border-color: var(--ifm-orange); }
   #qbModal button.primary:hover { background: #ff9c3f; }
-  #qbModal .descRow { display: flex; gap: 8px; margin-top: 6px; align-items: center; }
   #qbModal .section { margin-top: 12px; padding-top: 10px; border-top: 1px solid #323B4D; }
   #qbPreview { margin-top: 6px; font-size: 12px; }
   .qbTable { width: 100%; border-collapse: collapse; margin-bottom: 8px; }
@@ -104,8 +103,6 @@
   .qbCap.bad { color: #FF9AA5; font-weight: 700; }
   .qbWarn { background: #3A3120; border-left: 3px solid #F2B63C; padding: 6px 9px; margin-top: 6px; border-radius: 3px; color: #FFE9B8; }
   .qbEmpty { color: #94A3B8; padding: 8px 0; }
-  .qbAlt { margin-top: 3px; color: #94A3B8; }
-  #qbModal button.qbChip { padding: 1px 7px; font-size: 11px; margin: 0 3px 2px 0; border-radius: 9px; }
 </style>
 </head>
 <body>
@@ -123,13 +120,7 @@
   <div id="qbBackdrop">
     <div id="qbModal">
       <h3>Quick Build</h3>
-      <p class="hint">Describe the system in plain English, or type ifm part numbers. Check the preview, then build an M12-wired diagram. Use <code>AL2301(4x PN2094, SM6020)</code> to put standard (non IO-Link) sensors on a hub. A hub is itself one IO-Link device on a master port.</p>
-      <label for="qbDesc">Describe your system</label>
-      <textarea id="qbDesc" placeholder="e.g. ControlLogix PLC, 24V power supply, 1 IO-Link master with 4 pressure sensors, 2 flow meters and a vibration sensor. Customer: Acme Foods, 10% discount"></textarea>
-      <div class="descRow">
-        <button id="qbUnderstand">Fill in parts from description</button>
-        <button id="qbExample">Try an example</button>
-      </div>
+      <p class="hint">Type ifm part numbers. Check the preview, then build an M12-wired diagram. Use <code>AL2301(4x PN2094, SM6020)</code> to put standard (non IO-Link) sensors on a hub. A hub is itself one IO-Link device on a master port.</p>
       <div class="section">
         <div class="row">
           <div>
@@ -1289,138 +1280,8 @@
   }
 
   // ---------------------------------------------------------------------
-  // Quick Build: plain-English description -> part fields
-  // ---------------------------------------------------------------------
-  var NUM_WORDS = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12 };
-  var STOP = { the: 1, of: 1, for: 1, to: 1, in: 1, on: 1, sensor: 1, sensors: 1, a: 1, an: 1, with: 1, and: 1, ifm: 1, io: 1, link: 1, io_link: 1, each: 1, system: 1, build: 1, me: 1, i: 1, need: 1, want: 1, diagram: 1, make: 1 };
-  var SYN = { temp: "temperature", tank: "level", proximity: "inductive", photo: "photoelectric", optical: "photoelectric", distance: "distance",
-    camera: "vision", vision: "vision", barcode: "code", rfid: "rfid", tag: "rfid", speed: "speed", rpm: "speed", tilt: "inclination", angle: "inclination",
-    conductive: "conductivity", ph: "analytical", humidity: "humidity" };
-  var SKIP_LIBS = /Cables|Starter|M12 cables|Wires|Protocols|Controllers|Machines|Icons|IO-Link masters|Power supplies|Mobile automation/;
-
-  function stem(w) { return w.length > 4 && /s$/.test(w) && !/ss$/.test(w) ? w.slice(0, -1) : w; }
-
-  function codeOfTitle(title) {
-    var toks = String(title).match(/\b[A-Za-z0-9]{6}\b/g) || [];
-    for (var i = 0; i < toks.length; i++) {
-      if (/[A-Za-z]/.test(toks[i]) && (/\d/.test(toks[i]) || /x{2,}$/i.test(toks[i]))) return toks[i];
-    }
-    return String(title).split(/\s+/)[0];
-  }
-
-  function bestShapes(idx, phrase, libFilter, max) {
-    var words = phrase.toLowerCase().replace(/[^a-z0-9\/ -]/g, " ").split(/\s+/).filter(Boolean)
-      .map(stem).map(function (w) { return SYN[w] || w; }).filter(function (w) { return !STOP[w] && w.length > 1; });
-    if (!words.length) return [];
-    var scored = [];
-    Object.keys(idx.t).forEach(function (key) {
-      var li = parseInt(key.split(",")[0], 10);
-      var lib = idx.libs[li];
-      if (libFilter ? !libFilter.test(lib) : SKIP_LIBS.test(lib)) return;
-      var title = idx.t[key][0].toLowerCase(), score = 0;
-      words.forEach(function (w) { if (title.indexOf(w) >= 0) score += w.length > 3 ? 10 : 4; });
-      if (!score) return;
-      var models = parseInt((title.match(/\((\d+) models?\)/) || [0, 0])[1], 10) || 0;
-      score += Math.min(models, 100) / 100 * 3 - li * 0.01;
-      scored.push({ key: key, score: score, title: idx.t[key][0] });
-    });
-    scored.sort(function (a, b) { return b.score - a.score; });
-    var seen = {}, out = [];
-    scored.forEach(function (s) {
-      var code = codeOfTitle(s.title);
-      if (seen[code] || out.length >= max) return;
-      seen[code] = 1; out.push({ code: code, title: s.title, score: s.score });
-    });
-    return out;
-  }
-
-  function parseDescription(text, idx) {
-    var res = { plc: [], psu: [], master: [], sensors: [], title: "", customer: "", discount: "", notes: [], alts: {} };
-    var t = String(text || "");
-    var mc = t.match(/customer\s*(?:name)?\s*[:=-]\s*([^,;\n]+)/i);
-    if (mc) { res.customer = mc[1].trim(); t = t.replace(mc[0], " "); }
-    var md = t.match(/discount\s*[:=-]?\s*(\d+(?:\.\d+)?)\s*%?/i) || t.match(/(\d+(?:\.\d+)?)\s*%\s*(?:discount)?/i);
-    if (md) { res.discount = md[1]; t = t.replace(md[0], " "); }
-
-    var protocolPlc = null;
-    if (/ethernet\s*\/?\s*ip|rockwell|allen/i.test(t)) protocolPlc = "ControlLogix";
-    else if (/profinet|siemens|\bs7\b/i.test(t)) protocolPlc = /s7-?1200/i.test(t) ? "S7-1200" : "S7-1500";
-
-    var phrases = t.split(/\s*(?:,|;|\n|\band\b|\bwith\b|\bplus\b|\+|\bincluding\b)\s*/i).map(function (s) { return s.trim().replace(/[.]+$/, ""); }).filter(Boolean);
-    phrases.forEach(function (p) {
-      var qty = 1, rest = p;
-      var qm = p.match(/^(\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s*x?\s+(.*)$/i);
-      if (qm) { qty = /^\d+$/.test(qm[1]) ? parseInt(qm[1], 10) : NUM_WORDS[qm[1].toLowerCase()]; rest = qm[2]; }
-      else {
-        var tm = p.match(/^(.*?)\s*x\s*(\d+)$/i);
-        if (tm) { qty = parseInt(tm[2], 10); rest = tm[1]; }
-      }
-      qty = Math.min(32, Math.max(1, qty));
-      var lower = rest.toLowerCase();
-      function put(list, code, n) { list.push((n > 1 ? n + "x " : "") + code); }
-
-      var skuTok = (rest.match(/\b[A-Za-z0-9]{6}\b/g) || []).filter(function (s) { return /[A-Za-z]/.test(s) && /\d/.test(s) && resolveToken(idx, s).status !== "none"; })[0];
-      if (skuTok) {
-        var r0 = Engine.classifyLabel(skuTok);
-        put(r0 === "master" ? res.master : (r0 === "psu" ? res.psu : (r0 === "plc" || r0 === "switch" || r0 === "cr" ? res.plc : res.sensors)), skuTok.toUpperCase(), qty);
-        return;
-      }
-      if (/\bmasters?\b/.test(lower)) {
-        var masterOpts = bestShapes(idx, "io-link master", /IO-Link masters/, 40).filter(function (s) { return /master/i.test(s.title); });
-        var mm = lower.match(/\b(4|8|16)\s*[- ]?\s*(?:port|p)\b/);
-        var wantP = mm ? mm[1] + "P" : "8P";
-        var pick = null;
-        [new RegExp("PerformanceLine " + wantP + " \\(orange\\)", "i"), new RegExp("StandardLine " + wantP + " \\(orange\\)", "i"), new RegExp(wantP, "i")].forEach(function (re) {
-          if (!pick) pick = masterOpts.filter(function (s) { return re.test(s.title); })[0] || null;
-        });
-        pick = pick || masterOpts[0];
-        if (pick) {
-          put(res.master, pick.code, qty);
-          res.alts[pick.code] = masterOpts.map(function (s) { return s.code; }).filter(function (c) { return c !== pick.code; }).slice(0, 5);
-        }
-        return;
-      }
-      if (/\bhubs?\b|i\/o module|io module/.test(lower)) {
-        var bh = bestShapes(idx, "i/o module", /IO-Link masters/, 1)[0];
-        if (bh) put(res.sensors, bh.code, qty);
-        return;
-      }
-      if (/power supply|\bpsu\b|\b24\s?v/.test(lower)) {
-        var bp = bestShapes(idx, "switched-mode power supply", /Power supplies/, 1)[0];
-        if (bp) put(res.psu, bp.code, qty);
-        return;
-      }
-      if (/\bswitch(es)?\b/.test(lower)) {
-        var bs = bestShapes(idx, "ethernet switch", /IO-Link masters/, 1)[0];
-        if (bs) put(res.plc, bs.code, 1);
-        return;
-      }
-      if (/\bplc\b|controllogix|rockwell|siemens|\bs7\b|controller/.test(lower)) {
-        put(res.plc, /s7-?1200/.test(lower) ? "S7-1200" : (/siemens|s7/.test(lower) ? "S7-1500" : "ControlLogix"), 1);
-        return;
-      }
-      if (/ethernet\s*\/?\s*ip|profinet|ethercat|modbus/.test(lower) && lower.split(/\s+/).length <= 3) return;
-      if (/\b(hmi|display|touch ?screen)\b/.test(lower)) {
-        var bd = bestShapes(idx, "ecomatDisplay hmi", /Mobile automation/, 1)[0];
-        if (bd) put(res.plc, bd.code, 1);
-        return;
-      }
-      var cands = bestShapes(idx, rest, null, 5);
-      if (cands.length) {
-        put(res.sensors, cands[0].code, qty);
-        res.alts[cands[0].code] = cands.slice(1).map(function (s) { return s.code; });
-      } else {
-        res.notes.push("Could not match \"" + p + "\" to a product family.");
-      }
-    });
-    if (!res.plc.length && protocolPlc) res.plc.push(protocolPlc);
-    return res;
-  }
-
-  // ---------------------------------------------------------------------
   // Quick Build: preview (match confidence + port capacity, no library download)
   // ---------------------------------------------------------------------
-  var descAlts = {};
   var previewTimer = null;
 
   function readSpec() {
@@ -1442,7 +1303,7 @@
     var box = document.getElementById("qbPreview");
     var spec = readSpec();
     var items = specToItems(spec);
-    if (!items.length) { box.innerHTML = '<div class="qbEmpty">Nothing to build yet. Describe the system above or fill in part numbers.</div>'; return; }
+    if (!items.length) { box.innerHTML = '<div class="qbEmpty">Nothing to build yet. Enter some part numbers above.</div>'; return; }
     fetchCatalogIndex().then(function (idx) {
       resolveItems(idx, items, spec.allowGuess);
       var counts = { exact: 0, family: 0, guess: 0, none: 0 };
@@ -1462,12 +1323,7 @@
         var badge = { exact: ["ok", "Exact"], family: ["warn", "Family"], guess: ["bad", "Not found"], none: ["bad", "Not found"] }[it.status];
         var detail = it.status === "exact" || it.status === "family" ? htmlEsc(it.matched)
           : (it.status === "guess" ? "Closest: " + htmlEsc(titleOfHit(idx, it.guessHit)) + (spec.allowGuess ? " (picture used)" : " (placeholder box used)") : "No catalog entry (placeholder box used)");
-        var chips = "";
-        (descAlts[it.token] || []).slice(0, 4).forEach(function (a) {
-          chips += '<button class="qbChip" data-from="' + htmlEsc(it.token) + '" data-to="' + htmlEsc(a) + '">' + htmlEsc(a) + "</button>";
-        });
-        html += '<tr><td>' + g.qty + '</td><td>' + htmlEsc(it.token) + (it.hubId ? ' <span class="qbDim">(on hub, standard sensor)</span>' : "") + '</td><td>' + it.role + '</td><td><span class="qbBadge ' + badge[0] + '">' + badge[1] + "</span> " + detail +
-          (chips ? '<div class="qbAlt">Other options: ' + chips + "</div>" : "") + "</td></tr>";
+        html += '<tr><td>' + g.qty + '</td><td>' + htmlEsc(it.token) + (it.hubId ? ' <span class="qbDim">(on hub, standard sensor)</span>' : "") + '</td><td>' + it.role + '</td><td><span class="qbBadge ' + badge[0] + '">' + badge[1] + "</span> "         + detail + "</td></tr>";
       });
       html += "</table>";
 
@@ -1491,17 +1347,6 @@
       }
       if (counts.none + counts.guess) msgs.push('<div class="qbWarn">' + (counts.none + counts.guess) + " part(s) not found. They appear as orange placeholder boxes with the part number you typed.</div>");
       box.innerHTML = html + msgs.join("");
-      Array.from(box.querySelectorAll(".qbChip")).forEach(function (b) {
-        b.addEventListener("click", function () {
-          var from = b.getAttribute("data-from"), to = b.getAttribute("data-to");
-          ["qbPlc", "qbPsu", "qbMaster", "qbSensors"].forEach(function (id) {
-            var el = document.getElementById(id);
-            el.value = el.value.split(from).join(to);
-          });
-          descAlts[to] = (descAlts[from] || []).filter(function (a) { return a !== to; }).concat([from]);
-          renderPreview();
-        });
-      });
     }).catch(function (e) { box.innerHTML = '<div class="qbWarn">Preview unavailable: ' + htmlEsc(e.message) + "</div>"; });
   }
 
@@ -1659,30 +1504,7 @@
   // Quick Build modal wiring
   // ---------------------------------------------------------------------
   var qbBackdrop = document.getElementById("qbBackdrop");
-  var QB_FIELDS = ["qbDesc", "qbPlc", "qbPsu", "qbMaster", "qbSensors", "qbTitle", "qbCustomer", "qbDiscount"];
-
-  function applyParsedToFields(p) {
-    if (p.plc.length) document.getElementById("qbPlc").value = p.plc.join(", ");
-    if (p.psu.length) document.getElementById("qbPsu").value = p.psu.join(", ");
-    if (p.master.length) document.getElementById("qbMaster").value = p.master.join(", ");
-    if (p.sensors.length) document.getElementById("qbSensors").value = p.sensors.join(", ");
-    if (p.customer) document.getElementById("qbCustomer").value = p.customer;
-    if (p.discount) document.getElementById("qbDiscount").value = p.discount;
-    Object.keys(p.alts).forEach(function (k) { descAlts[k] = p.alts[k]; });
-  }
-
-  function understandDescription() {
-    var text = document.getElementById("qbDesc").value;
-    if (!text.trim()) { toast("Describe the system first, e.g. \"1 IO-Link master with 4 pressure sensors and 2 flow meters\".", "error", 4500); return Promise.resolve(); }
-    return fetchCatalogIndex().then(function (idx) {
-      var p = parseDescription(text, idx);
-      ["qbPlc", "qbPsu", "qbMaster", "qbSensors"].forEach(function (id) { document.getElementById(id).value = ""; });
-      descAlts = {};
-      applyParsedToFields(p);
-      renderPreview();
-      if (p.notes.length) toast(p.notes.join("\n"), "error", 6000);
-    });
-  }
+  var QB_FIELDS = ["qbPlc", "qbPsu", "qbMaster", "qbSensors", "qbTitle", "qbCustomer", "qbDiscount"];
 
   document.getElementById("btnQuickBuild").addEventListener("click", function () {
     qbBackdrop.style.display = "flex";
@@ -1692,12 +1514,7 @@
   qbBackdrop.addEventListener("click", function (e) { if (e.target === qbBackdrop) qbBackdrop.style.display = "none"; });
   QB_FIELDS.concat(["qbGuess"]).forEach(function (id) {
     var el = document.getElementById(id);
-    if (el && id !== "qbDesc") el.addEventListener(id === "qbGuess" ? "change" : "input", schedulePreview);
-  });
-  document.getElementById("qbUnderstand").addEventListener("click", understandDescription);
-  document.getElementById("qbExample").addEventListener("click", function () {
-    document.getElementById("qbDesc").value = "ControlLogix PLC, 24V power supply, 1 IO-Link master with 4 pressure sensors, 2 flow meters and a vibration sensor. Customer: Acme Foods, 10% discount";
-    understandDescription();
+    if (el) el.addEventListener(id === "qbGuess" ? "change" : "input", schedulePreview);
   });
   document.getElementById("qbBuild").addEventListener("click", function () {
     var spec = readSpec();
@@ -1711,10 +1528,7 @@
         buildQuickDiagram(spec);
       }
     };
-    // a pasted description that was never converted: convert it first
-    if (!spec.plc.trim() && !spec.psu.trim() && !spec.master.trim() && !spec.sensors.trim() && document.getElementById("qbDesc").value.trim()) {
-      understandDescription().then(function () { spec = readSpec(); go(); });
-    } else go();
+    go();
   });
   document.getElementById("qbCopyLink").addEventListener("click", function () {
     var params = new URLSearchParams();
@@ -1734,18 +1548,15 @@
     }
   });
 
-  // URL auto-builder: ?plc=&psu=&master=&sensors=&title=&customer=&discount=   or   ?desc=<plain English>
+  // URL auto-builder: ?plc=&psu=&master=&sensors=&title=&customer=&discount=
   (function checkUrlQuickBuild() {
     var params = new URLSearchParams(window.location.search);
-    if (!(params.has("master") || params.has("sensors") || params.has("plc") || params.has("psu") || params.has("desc"))) return;
+    if (!(params.has("master") || params.has("sensors") || params.has("plc") || params.has("psu"))) return;
     var set = function (id, v) { document.getElementById(id).value = v || ""; };
     set("qbPlc", params.get("plc")); set("qbPsu", params.get("psu")); set("qbMaster", params.get("master"));
     set("qbSensors", params.get("sensors")); set("qbTitle", params.get("title") || "IO-Link System Architecture");
     set("qbCustomer", params.get("customer")); set("qbDiscount", params.get("discount"));
-    set("qbDesc", params.get("desc"));
-    var start = function () { buildQuickDiagram(readSpec()); };
-    if (params.get("desc") && !params.has("master") && !params.has("sensors")) understandDescription().then(start);
-    else start();
+    buildQuickDiagram(readSpec());
   })();
 })();
 </script>
