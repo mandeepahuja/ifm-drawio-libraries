@@ -61,6 +61,33 @@
     padding: 6px 10px; font-size: 12px; font-weight: 600; cursor: pointer;
   }
   #restoreBanner button.secondary { background: #3C4454; }
+  #qbBackdrop {
+    position: fixed; inset: 0; background: rgba(12, 16, 24, 0.65);
+    display: none; align-items: center; justify-content: center; z-index: 100;
+  }
+  #qbModal {
+    background: #1F2633; color: #F1F5F9; border: 1px solid #384357;
+    border-top: 4px solid var(--ifm-orange); border-radius: 8px;
+    width: 520px; max-width: calc(100vw - 32px); padding: 18px 20px;
+    box-shadow: 0 12px 36px rgba(0,0,0,.45); font-size: 13px;
+  }
+  #qbModal h3 { margin: 0 0 6px; font-size: 16px; color: #fff; }
+  #qbModal p.hint { margin: 0 0 14px; color: #94A3B8; font-size: 12px; line-height: 1.4; }
+  #qbModal .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px; }
+  #qbModal label { display: block; font-size: 11.5px; font-weight: 600; color: #CBD5E1; margin-bottom: 4px; }
+  #qbModal input, #qbModal textarea {
+    width: 100%; box-sizing: border-box; background: #131822; color: #fff;
+    border: 1px solid #3C4454; border-radius: 5px; padding: 7px 9px;
+    font-family: inherit; font-size: 13px;
+  }
+  #qbModal textarea { min-height: 76px; resize: vertical; }
+  #qbModal .actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px; }
+  #qbModal button {
+    background: #2A313D; color: #fff; border: 1px solid #3C4454;
+    border-radius: 5px; padding: 7px 12px; font-size: 12.5px; font-weight: 600; cursor: pointer;
+  }
+  #qbModal button.primary { background: var(--ifm-orange); border-color: var(--ifm-orange); }
+  #qbModal button.primary:hover { background: #ff9c3f; }
 </style>
 </head>
 <body>
@@ -68,10 +95,46 @@
     <span class="title">ifm Architecture &amp; Quote Generator</span>
     <button id="btnOpen">Open .drawio</button>
     <button id="btnTemplate">Load Starter Template</button>
+    <button id="btnQuickBuild">Quick Build</button>
     <button id="btnCablesFront">Bring Cables to Front</button>
     <button id="btnExportPng">Export Diagram (.png)</button>
     <button id="btnRequestPart">Request Missing Part</button>
     <button id="btnQuote" class="primary">Generate Quote (.xlsx)</button>
+  </div>
+  <div id="qbBackdrop">
+    <div id="qbModal">
+      <h3>Quick Build IO-Link Architecture</h3>
+      <p class="hint">Enter ifm part numbers (supports quantities like <code>2x PN2094</code>) to auto-generate an M12-wired diagram — or copy a shareable link for Copilot / Teams.</p>
+      <div class="row">
+        <div>
+          <label for="qbPlc">PLC / Controller (or none)</label>
+          <input id="qbPlc" type="text" value="ControlLogix" placeholder="ControlLogix, S7-1500, CR1203, none" />
+        </div>
+        <div>
+          <label for="qbPsu">24V DC Power Supply (or none)</label>
+          <input id="qbPsu" type="text" value="DN4012" placeholder="DN4012, DN4218, none" />
+        </div>
+      </div>
+      <div class="row">
+        <div>
+          <label for="qbMaster">IO-Link Master(s)</label>
+          <input id="qbMaster" type="text" value="AL1422" placeholder="AL1422, 2x AL1122" />
+        </div>
+        <div>
+          <label for="qbTitle">Diagram Title</label>
+          <input id="qbTitle" type="text" value="IO-Link System Architecture" />
+        </div>
+      </div>
+      <div>
+        <label for="qbSensors">Sensors / Hubs / Devices (comma or newline separated)</label>
+        <textarea id="qbSensors" placeholder="PN2094, SM6020, VVB306, O6D100">PN2094, SM6020, VVB306, O6D100</textarea>
+      </div>
+      <div class="actions">
+        <button id="qbCancel">Cancel</button>
+        <button id="qbCopyLink">Copy Share Link</button>
+        <button id="qbBuild" class="primary">Build Diagram</button>
+      </div>
+    </div>
   </div>
   <div id="frameWrap">
     <iframe id="editorFrame"
@@ -876,6 +939,432 @@
     if (!ready) { toast("Editor still loading, try again in a moment.", "error"); return; }
     post({ action: "export", format: "xml" });
   });
+
+  // ---------------------------------------------------------------------
+  // Quick Build & URL Auto-Builder (?plc=...&psu=...&master=...&sensors=...)
+  // Lets sales engineers or Copilot generate a complete M12-wired draw.io
+  // diagram directly from part numbers using our hosted shape libraries.
+  // ---------------------------------------------------------------------
+  var catalogIndexCache = null;
+  var libraryXmlCache = {};
+  var M12_PLUG_STYLE = "ellipse;html=1;aspect=fixed;fillColor=#F28C28;strokeColor=#8C8C8C;strokeWidth=2.5;m12plug=1;movable=0;resizable=0;rotatable=0;deletable=0;editable=0;cloneable=0;";
+
+  function escapeXmlAttr(s) {
+    return String(s == null ? "" : s)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/\n/g, "&#xa;");
+  }
+
+  function parseSpecList(raw) {
+    var out = [];
+    if (!raw) return out;
+    var parts = String(raw).split(/[\n,;]+/);
+    for (var i = 0; i < parts.length; i++) {
+      var tok = parts[i].trim();
+      if (!tok || /^none$/i.test(tok)) continue;
+      var qty = 1;
+      var mLead = tok.match(/^(\d+)\s*[xX×]\s*(.+)$/);
+      var mTrail = !mLead && tok.match(/^(.+?)\s*[xX×]\s*(\d+)$/);
+      if (mLead) { qty = Math.min(32, Math.max(1, parseInt(mLead[1], 10))); tok = mLead[2].trim(); }
+      else if (mTrail) { qty = Math.min(32, Math.max(1, parseInt(mTrail[2], 10))); tok = mTrail[1].trim(); }
+      for (var q = 0; q < qty; q++) out.push(tok);
+    }
+    return out;
+  }
+
+  function fetchCatalogIndex() {
+    if (catalogIndexCache) return Promise.resolve(catalogIndexCache);
+    var url = (location.protocol === "http:" || location.protocol === "https:")
+      ? "catalog-index.json"
+      : (BASE_URL + "catalog-index.json");
+    return fetch(url).then(function (r) {
+      if (!r.ok) throw new Error("Could not load catalog-index.json (" + r.status + ")");
+      return r.json();
+    }).then(function (idx) {
+      catalogIndexCache = idx;
+      return idx;
+    });
+  }
+
+  function lookupInIndex(idx, token) {
+    var u = token.trim().toUpperCase();
+    if (!u) return null;
+    if (idx.aliases && idx.aliases[u]) return idx.aliases[u];
+    if (idx.skus && idx.skus[u]) return idx.skus[u];
+    // Try wildcard family fallbacks (e.g. PN2099 -> PN20XX -> PN2XXX -> PNXXXX)
+    if (/^[A-Z0-9]{6}$/.test(u)) {
+      var tries = [
+        u.slice(0, 5) + "X",
+        u.slice(0, 4) + "XX",
+        u.slice(0, 3) + "XXX",
+        u.slice(0, 2) + "XXXX",
+        u.slice(0, 4) + "X" + u.slice(5)
+      ];
+      for (var i = 0; i < tries.length; i++) {
+        if (idx.skus[tries[i]]) return idx.skus[tries[i]];
+      }
+    }
+    // Longest prefix match against indexed SKUs (min 3 chars)
+    if (u.length >= 3) {
+      var keys = Object.keys(idx.skus);
+      for (var len = Math.min(5, u.length); len >= 3; len--) {
+        var pref = u.slice(0, len);
+        for (var k = 0; k < keys.length; k++) {
+          if (keys[k].slice(0, len) === pref) return idx.skus[keys[k]];
+        }
+      }
+    }
+    return null;
+  }
+
+  function fetchLibraryItems(libFile) {
+    if (libraryXmlCache[libFile]) return Promise.resolve(libraryXmlCache[libFile]);
+    var url = (location.protocol === "http:" || location.protocol === "https:")
+      ? encodeURIComponent(libFile)
+      : (BASE_URL + encodeURIComponent(libFile));
+    return fetch(url).then(function (r) {
+      if (!r.ok) throw new Error("Could not load library " + libFile);
+      return r.text();
+    }).then(function (txt) {
+      var doc = new DOMParser().parseFromString(txt, "text/xml");
+      var items = JSON.parse(doc.documentElement.textContent);
+      libraryXmlCache[libFile] = items;
+      return items;
+    });
+  }
+
+  function extractShapeMeta(item) {
+    var xml = item.xml || "";
+    var mStyle = xml.match(/style="([^"]+)"/);
+    var style = mStyle ? mStyle[1] : "";
+    var pts = [];
+    var mPts = style.match(/points=\[(.*?)\];/);
+    if (mPts) {
+      var re = /\[([0-9.]+),([0-9.]+),/g, m;
+      while ((m = re.exec(mPts[1])) !== null) {
+        pts.push([parseFloat(m[1]), parseFloat(m[2])]);
+      }
+    }
+    return {
+      style: style,
+      w: Number(item.w) || 80,
+      h: Number(item.h) || 80,
+      title: item.title || "",
+      points: pts
+    };
+  }
+
+  function makeDevStyle(baseStyle, topLabel) {
+    var s = baseStyle
+      .replace(/verticalLabelPosition=[^;]*;?/g, "")
+      .replace(/verticalAlign=[^;]*;?/g, "");
+    if (topLabel) {
+      return s + "verticalLabelPosition=top;verticalAlign=bottom;labelPosition=center;align=center;fontSize=12;fontStyle=1;fontColor=#1A1A1A;spacingBottom=4;";
+    }
+    return s + "verticalLabelPosition=bottom;verticalAlign=top;labelPosition=center;align=center;fontSize=12;fontStyle=1;fontColor=#1A1A1A;spacingTop=4;";
+  }
+
+  function buildQuickDiagram(spec) {
+    var plcList = parseSpecList(spec.plc);
+    var psuList = parseSpecList(spec.psu);
+    var masterList = parseSpecList(spec.master);
+    var sensorList = parseSpecList(spec.sensors);
+    var titleText = (spec.title || "IO-Link System Architecture").trim();
+
+    if (!plcList.length && !psuList.length && !masterList.length && !sensorList.length) {
+      toast("Enter at least one part number to build a diagram.", "error");
+      return Promise.resolve();
+    }
+
+    toast("Building diagram from " + (plcList.length + psuList.length + masterList.length + sensorList.length) + " device(s)...", "", 4000);
+
+    return fetchCatalogIndex().then(function (idx) {
+      var allTokens = plcList.concat(psuList, masterList, sensorList);
+      var resolved = {};
+      var neededLibIdxs = {};
+      var missing = [];
+
+      for (var i = 0; i < allTokens.length; i++) {
+        var tok = allTokens[i];
+        var hit = lookupInIndex(idx, tok);
+        if (hit) {
+          resolved[tok] = hit;
+          neededLibIdxs[hit[0]] = true;
+        } else if (missing.indexOf(tok) === -1) {
+          missing.push(tok);
+        }
+      }
+
+      // Also include ifm logo if indexed
+      var logoHit = idx.aliases && idx.aliases.IFM_LOGO;
+      if (logoHit) neededLibIdxs[logoHit[0]] = true;
+
+      var libPromises = Object.keys(neededLibIdxs).map(function (li) {
+        return fetchLibraryItems(idx.libs[Number(li)]).then(function (items) {
+          return { li: Number(li), items: items };
+        });
+      });
+
+      return Promise.all(libPromises).then(function (loaded) {
+        var byLib = {};
+        for (var j = 0; j < loaded.length; j++) byLib[loaded[j].li] = loaded[j].items;
+
+        function getMeta(tok) {
+          var h = resolved[tok];
+          if (!h) return null;
+          var it = byLib[h[0]] && byLib[h[0]][h[1]];
+          return it ? extractShapeMeta(it) : null;
+        }
+
+        var cells = [];
+        var cid = 2;
+        function nextId() { return String(cid++); }
+
+        function addVertex(val, style, x, y, w, h) {
+          var id = nextId();
+          cells.push(
+            '<mxCell id="' + id + '" value="' + escapeXmlAttr(val) + '" style="' + escapeXmlAttr(style) + '" vertex="1" parent="1">' +
+            '<mxGeometry x="' + Math.round(x) + '" y="' + Math.round(y) + '" width="' + Math.round(w) + '" height="' + Math.round(h) + '" as="geometry"/></mxCell>'
+          );
+          return id;
+        }
+
+        function addM12Cable(src, tgt, color, ex, ey, enx, eny, waypoints, plugStart, plugEnd) {
+          var id = nextId();
+          var style =
+            "edgeStyle=orthogonalEdgeStyle;rounded=1;arcSize=20;html=1;endArrow=none;startArrow=none;strokeWidth=4;strokeColor=" + color + ";" +
+            "exitX=" + ex.toFixed(3) + ";exitY=" + ey.toFixed(3) + ";exitDx=0;exitDy=0;exitPerimeter=0;" +
+            "entryX=" + enx.toFixed(3) + ";entryY=" + eny.toFixed(3) + ";entryDx=0;entryDy=0;entryPerimeter=0;";
+          var ptsXml = "";
+          if (waypoints && waypoints.length) {
+            ptsXml = '<Array as="points">' + waypoints.map(function (p) {
+              return '<mxPoint x="' + Math.round(p[0]) + '" y="' + Math.round(p[1]) + '"/>';
+            }).join("") + "</Array>";
+          }
+          cells.push(
+            '<mxCell id="' + id + '" value="" style="' + escapeXmlAttr(style) + '" edge="1" parent="1" source="' + src + '" target="' + tgt + '">' +
+            '<mxGeometry relative="1" as="geometry">' + ptsXml + "</mxGeometry></mxCell>"
+          );
+          if (plugStart) {
+            cells.push('<mxCell id="' + nextId() + '" value="" style="' + M12_PLUG_STYLE + '" vertex="1" connectable="0" parent="' + id + '"><mxGeometry x="-1" relative="1" width="12" height="12" as="geometry"><mxPoint x="-6" y="-6" as="offset"/></mxGeometry></mxCell>');
+          }
+          if (plugEnd) {
+            cells.push('<mxCell id="' + nextId() + '" value="" style="' + M12_PLUG_STYLE + '" vertex="1" connectable="0" parent="' + id + '"><mxGeometry x="1" relative="1" width="12" height="12" as="geometry"><mxPoint x="-6" y="-6" as="offset"/></mxGeometry></mxCell>');
+          }
+          return id;
+        }
+
+        function placeDevice(tok, x, y, topLabel) {
+          var meta = getMeta(tok);
+          if (!meta) {
+            var pid = addVertex(tok, "rounded=1;whiteSpace=wrap;html=1;fillColor=#FFF3E0;strokeColor=#F28C28;strokeWidth=2;fontSize=12;fontStyle=1;fontColor=#1A1A1A;", x, y, 90, 64);
+            return { id: pid, x: x, y: y, w: 90, h: 64, points: [[0.5, 0.0], [0.5, 1.0]] };
+          }
+          var id = addVertex(tok, makeDevStyle(meta.style, topLabel), x, y, meta.w, meta.h);
+          return { id: id, x: x, y: y, w: meta.w, h: meta.h, points: meta.points };
+        }
+
+        // Compute dynamic canvas size
+        var numMasters = Math.max(1, masterList.length);
+        var sensorsPerMaster = Math.ceil(sensorList.length / numMasters);
+        var sensorColGap = 135;
+        var masterBlockW = Math.max(360, Math.max(2, sensorsPerMaster) * sensorColGap + 80);
+        var leftColW = (plcList.length || psuList.length) ? 260 : 40;
+        var pageW = Math.max(1120, leftColW + numMasters * masterBlockW + 80);
+        var pageH = 740;
+
+        // Title bar & ifm logo
+        addVertex("", "rounded=0;whiteSpace=wrap;html=1;fillColor=#F58220;strokeColor=none;", 32, 12, 180, 12);
+        addVertex(titleText, "text;html=1;align=left;verticalAlign=middle;fontSize=22;fontStyle=1;fontColor=#333333;", 32, 28, 620, 34);
+        if (logoHit && byLib[logoHit[0]] && byLib[logoHit[0]][logoHit[1]]) {
+          var lm = extractShapeMeta(byLib[logoHit[0]][logoHit[1]]);
+          addVertex("", lm.style, pageW - 96, 14, 68, 68);
+        }
+
+        // Compact legend (top-right next to logo)
+        var legX = pageW - 320;
+        addVertex("", "rounded=1;whiteSpace=wrap;html=1;fillColor=#F8FAFC;strokeColor=#CBD5E1;strokeWidth=1;", legX, 14, 210, 74);
+        var legRows = [
+          { y: 28, col: "#5FB98E", txt: "Ethernet (M12)" },
+          { y: 50, col: "#FF0000", txt: "24V DC Power" },
+          { y: 72, col: "#2E2E2E", txt: "IO-Link (M12)" }
+        ];
+        for (var lr = 0; lr < legRows.length; lr++) {
+          var lid = nextId();
+          cells.push('<mxCell id="' + lid + '" value="" style="endArrow=none;startArrow=none;html=1;strokeColor=' + legRows[lr].col + ';strokeWidth=4;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="' + (legX + 12) + '" y="' + legRows[lr].y + '" as="sourcePoint"/><mxPoint x="' + (legX + 74) + '" y="' + legRows[lr].y + '" as="targetPoint"/></mxGeometry></mxCell>');
+          addVertex(legRows[lr].txt, "text;html=1;align=left;verticalAlign=middle;fontSize=11;fontColor=#334155;", legX + 82, legRows[lr].y - 10, 120, 20);
+        }
+
+        // Left column: PLC (top) + PSU (bottom)
+        var plcNode = null, psuNode = null;
+        if (plcList.length) {
+          plcNode = placeDevice(plcList[0], 56, 130, true);
+        }
+        if (psuList.length) {
+          psuNode = placeDevice(psuList[0], 68, 360, false);
+        }
+
+        // Place masters + their sensors
+        var masterNodes = [];
+        var sensorCursor = 0;
+        for (var mi = 0; mi < masterList.length; mi++) {
+          var blockX = leftColW + mi * masterBlockW;
+          var mTok = masterList[mi];
+          var mMeta = getMeta(mTok);
+          var mw = mMeta ? mMeta.w : 60;
+          var mx = blockX + Math.round((masterBlockW - mw) / 2);
+          var my = 155;
+          var mNode = placeDevice(mTok, mx, my, true);
+          masterNodes.push(mNode);
+
+          // Identify Master Ethernet / Power / IO-Link ports from its verified points
+          var mPts = mNode.points || [];
+          var ethIn = mPts[0] || [0.255, 0.188];
+          var ethOut = mPts[1] || [0.745, 0.188];
+          var pwrIn = mPts[2] || [0.255, 0.342];
+          // 12-port masters have XD2 at index 3; 11-port have X01 at index 3
+          var ioStart = (mPts.length >= 12) ? 4 : 3;
+          var ioPorts = mPts.slice(ioStart);
+          if (!ioPorts.length) ioPorts = [[0.255, 0.480], [0.745, 0.480], [0.255, 0.612], [0.745, 0.612], [0.255, 0.742], [0.745, 0.742], [0.255, 0.874], [0.745, 0.874]];
+
+          // Wire Ethernet: PLC -> Master 0, or Master i-1 -> Master i
+          if (mi === 0 && plcNode) {
+            var pEx = plcNode.points.length ? plcNode.points[0][0] : 1.0;
+            var pEy = plcNode.points.length ? plcNode.points[0][1] : 0.5;
+            addM12Cable(plcNode.id, mNode.id, "#5FB98E", pEx, pEy, ethIn[0], ethIn[1], [[mx - 40, my + mNode.h * ethIn[1]]], false, true);
+          } else if (mi > 0) {
+            var prev = masterNodes[mi - 1];
+            var prevOut = (prev.points && prev.points[1]) || [0.745, 0.188];
+            addM12Cable(prev.id, mNode.id, "#5FB98E", prevOut[0], prevOut[1], ethIn[0], ethIn[1], null, true, true);
+          }
+
+          // Wire 24V DC Power: PSU -> Master XD1
+          if (psuNode) {
+            var psPt = (psuNode.points && psuNode.points[psuNode.points.length - 1]) || [1.0, 0.5];
+            var pwrY = my + mNode.h * pwrIn[1];
+            var busY = 395 + mi * 18;
+            addM12Cable(psuNode.id, mNode.id, "#FF0000", psPt[0], psPt[1], pwrIn[0], pwrIn[1], [[mx - 32, busY], [mx - 32, pwrY]], psuNode.points.length > 0, true);
+          }
+
+          // Place & wire sensors for this master
+          var countHere = (mi === masterList.length - 1) ? (sensorList.length - sensorCursor) : Math.min(sensorsPerMaster, sensorList.length - sensorCursor);
+          var rowY = 475;
+          var totalRowW = Math.max(1, countHere - 1) * sensorColGap;
+          var rowStartX = blockX + Math.round((masterBlockW - totalRowW) / 2) - 40;
+
+          for (var si = 0; si < countHere; si++) {
+            var sTok = sensorList[sensorCursor++];
+            var sMeta = getMeta(sTok);
+            var sw = sMeta ? sMeta.w : 80;
+            var sx = rowStartX + si * sensorColGap + Math.round((80 - sw) / 2);
+            var sNode = placeDevice(sTok, sx, rowY, false);
+
+            var mPort = ioPorts[si % ioPorts.length];
+            var sPort = (sNode.points && sNode.points[0]) || [0.500, 0.020];
+            var isLeftPort = mPort[0] < 0.5;
+            var laneX = isLeftPort ? (mx - 24 - (si % 4) * 14) : (mx + mNode.w + 24 + (si % 4) * 14);
+            var routeY = rowY - 36 - (si % 4) * 14;
+            var sAnchorX = sNode.x + sNode.w * sPort[0];
+            var wps = [[laneX, my + mNode.h * mPort[1]], [laneX, routeY], [sAnchorX, routeY]];
+            addM12Cable(mNode.id, sNode.id, "#2E2E2E", mPort[0], mPort[1], sPort[0], sPort[1], wps, true, true);
+          }
+        }
+
+        // If sensors were entered with no master, place them in a neat row
+        if (!masterList.length && sensorList.length) {
+          for (var k = 0; k < sensorList.length; k++) {
+            placeDevice(sensorList[k], leftColW + k * 140, 220, false);
+          }
+        }
+
+        var xmlDoc =
+          '<?xml version="1.0" encoding="UTF-8"?>\n' +
+          '<mxfile host="app.diagrams.net" type="device">\n' +
+          '  <diagram id="quick-build" name="' + escapeXmlAttr(titleText) + '">\n' +
+          '    <mxGraphModel dx="' + pageW + '" dy="' + pageH + '" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="' + pageW + '" pageHeight="' + pageH + '" math="0" shadow="0">\n' +
+          '      <root>\n        <mxCell id="0"/>\n        <mxCell id="1" parent="0"/>\n        ' +
+          cells.join("\n        ") +
+          '\n      </root>\n    </mxGraphModel>\n  </diagram>\n</mxfile>';
+
+        document.getElementById("restoreBanner").style.display = "none";
+        loadDiagramIntoEditor(xmlDoc, titleText.replace(/[^A-Za-z0-9_-]+/g, "-"));
+        if (missing.length) {
+          toast("Diagram built! Placeholder used for unknown part(s): " + missing.join(", "), "error", 7000);
+        } else {
+          toast("Diagram built with " + allTokens.length + " ifm devices & M12 cables!", "success", 5000);
+        }
+      });
+    }).catch(function (err) {
+      toast("Quick Build failed: " + err.message, "error", 6000);
+    });
+  }
+
+  // Modal wiring
+  var qbBackdrop = document.getElementById("qbBackdrop");
+  document.getElementById("btnQuickBuild").addEventListener("click", function () {
+    qbBackdrop.style.display = "flex";
+  });
+  document.getElementById("qbCancel").addEventListener("click", function () {
+    qbBackdrop.style.display = "none";
+  });
+  qbBackdrop.addEventListener("click", function (e) {
+    if (e.target === qbBackdrop) qbBackdrop.style.display = "none";
+  });
+  document.getElementById("qbBuild").addEventListener("click", function () {
+    qbBackdrop.style.display = "none";
+    buildQuickDiagram({
+      plc: document.getElementById("qbPlc").value,
+      psu: document.getElementById("qbPsu").value,
+      master: document.getElementById("qbMaster").value,
+      sensors: document.getElementById("qbSensors").value,
+      title: document.getElementById("qbTitle").value
+    });
+  });
+  document.getElementById("qbCopyLink").addEventListener("click", function () {
+    var params = new URLSearchParams();
+    var plc = document.getElementById("qbPlc").value.trim();
+    var psu = document.getElementById("qbPsu").value.trim();
+    var master = document.getElementById("qbMaster").value.trim();
+    var sensors = document.getElementById("qbSensors").value.trim().replace(/[\r\n]+/g, ",");
+    var title = document.getElementById("qbTitle").value.trim();
+    if (plc) params.set("plc", plc);
+    if (psu) params.set("psu", psu);
+    if (master) params.set("master", master);
+    if (sensors) params.set("sensors", sensors);
+    if (title && title !== "IO-Link System Architecture") params.set("title", title);
+    var shareUrl = BASE_URL + "quote-editor.html?" + params.toString();
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(shareUrl).then(function () {
+        toast("Share / Copilot link copied to clipboard!", "success", 4000);
+      });
+    } else {
+      window.prompt("Copy this shareable Quick Build URL:", shareUrl);
+    }
+  });
+
+  // Auto-trigger Quick Build if URL query parameters are provided
+  (function checkUrlQuickBuild() {
+    var params = new URLSearchParams(window.location.search);
+    if (params.has("master") || params.has("sensors") || params.has("plc") || params.has("psu")) {
+      var spec = {
+        plc: params.has("plc") ? params.get("plc") : "ControlLogix",
+        psu: params.has("psu") ? params.get("psu") : "DN4012",
+        master: params.get("master") || "AL1422",
+        sensors: params.get("sensors") || "",
+        title: params.get("title") || "IO-Link System Architecture"
+      };
+      // Populate modal inputs to match URL
+      document.getElementById("qbPlc").value = spec.plc;
+      document.getElementById("qbPsu").value = spec.psu;
+      document.getElementById("qbMaster").value = spec.master;
+      document.getElementById("qbSensors").value = spec.sensors;
+      document.getElementById("qbTitle").value = spec.title;
+      buildQuickDiagram(spec);
+    }
+  })();
 })();
 </script>
 </body>
