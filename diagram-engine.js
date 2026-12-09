@@ -60,6 +60,10 @@
   function sidePort(p) { return { x: p[0], y: p[1], dir: p[0] < 0.5 ? "west" : "east", m12: true }; }
   function vertPort(p) { return { x: p[0], y: p[1], dir: p[1] < 0.5 ? "north" : "south", m12: true }; }
 
+  function isEdgeBox(n) {
+    return /^AE(24|34)\d\d$/.test(String(n.label || "").toUpperCase()) && (n.points || []).length >= 7;
+  }
+
   function portsFor(n) {
     var pts = n.points || [], len = pts.length, label = String(n.label || "").toUpperCase();
     var out = {};
@@ -107,8 +111,15 @@
       else if (len === 1) out.outs.push(vertPort(pts[0]));
       else out.outs.push({ x: 0.5, y: 0.025, dir: "north", m12: false });
     } else if (n.role === "cr" || n.isCr) {
-      out.eth = { x: 0.65, y: 0.98, dir: "south", m12: true };
-      out.pwr = { x: 0.35, y: 0.98, dir: "south", m12: true };
+      if (isEdgeBox(n)) {
+        // AE2400/AE3400 shape: pts[0] power in (top left), pts[1..2] USB, pts[3..6] M12 Ethernet.
+        // Bottom row left to right is X3 X2 X0 X1; X1 (pts[6]) takes the local Ethernet devices, X2 (pts[3]) is for the Internet / AE9001
+        out.eth = { x: pts[6][0], y: pts[6][1], dir: "south", m12: true };
+        out.pwr = { x: pts[0][0], y: pts[0][1], dir: "west", m12: true };
+      } else {
+        out.eth = { x: 0.65, y: 0.98, dir: "south", m12: true };
+        out.pwr = { x: 0.35, y: 0.98, dir: "south", m12: true };
+      }
     } else if (n.role === "plc") {
       out.eth = len ? { x: pts[0][0], y: pts[0][1], dir: pts[0][0] >= 0.5 ? "east" : "west", m12: true }
                     : { x: 1, y: 0.5, dir: "east", m12: false };
@@ -138,7 +149,7 @@
     nodes.forEach(function (n, i) {
       n._i = i; n.kids = []; n.parent = null;
       n._ox = n.x || 0; n._oy = n.y || 0;
-      n.isCr = n.role === "cr";
+      n.isCr = n.role === "cr" || isEdgeBox(n);
       n.ports = portsFor(n);
       byId[n.id] = n;
       (R[n.role] || R.sensor).push(n);
@@ -448,6 +459,12 @@
       if (!d.isCr || !d.ports.pwr || !psus.length) return;
       var psu = psuFor(psuUse), k = psuUse++;
       var op = psuOut(psu, k), oa = ab(psu, op);
+      if (d.ports.pwr.dir === "west") {
+        // power port on the top left (AE2400/AE3400): leave the PSU upward, run up the left side, enter from the west
+        var pwa = ab(d, d.ports.pwr), up = oa.y - 20, lane = d.x - 30 - k * 10;
+        cable("pwr", psu, d, COLORS.pwr, op, d.ports.pwr, [{ x: oa.x, y: up }, { x: lane, y: up }, { x: lane, y: pwa.y }]);
+        return;
+      }
       var by = d.y + d.h + 36 + k * 8;
       cable("pwr", psu, d, COLORS.pwr, op, d.ports.pwr,
         [{ x: oa.x, y: by }, { x: ab(d, d.ports.pwr).x, y: by }]);

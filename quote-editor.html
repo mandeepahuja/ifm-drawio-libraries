@@ -1,11 +1,11 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8" />
 <title>ifm Architecture &amp; Quote Generator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
-<script src="diagram-engine.js?v=7"></script>
+<script src="diagram-engine.js?v=8"></script>
 <style>
   :root {
     --ifm-orange: #F28C28;
@@ -453,7 +453,7 @@
   }
 
   // ---------------------------------------------------------------------
-  // "Open .drawio" â€” load a local file into the embedded editor
+  // "Open .drawio" Ã¢â‚¬â€ load a local file into the embedded editor
   // ---------------------------------------------------------------------
   var fileOpen = document.getElementById("fileOpen");
   document.getElementById("btnOpen").addEventListener("click", function () {
@@ -475,7 +475,7 @@
   });
 
   // ---------------------------------------------------------------------
-  // "Load Starter Template" â€” fetches a small real example diagram
+  // "Load Starter Template" Ã¢â‚¬â€ fetches a small real example diagram
   // (IO-Link master + 2 sensors, with Customer/Discount/qty labels already
   // placed) from this same site, so a new engineer can see every labeling
   // convention in one working diagram and adapt it instead of starting
@@ -500,7 +500,7 @@
   });
 
   // ---------------------------------------------------------------------
-  // "Export Diagram (.png)" â€” downloads a picture of the current diagram,
+  // "Export Diagram (.png)" Ã¢â‚¬â€ downloads a picture of the current diagram,
   // so it can go in an email/proposal alongside the Excel BOM.
   // ---------------------------------------------------------------------
   document.getElementById("btnExportPng").addEventListener("click", function () {
@@ -509,7 +509,7 @@
   });
 
   // ---------------------------------------------------------------------
-  // "Bring Cables to Front" â€” selects every edge (cable), brings them to
+  // "Bring Cables to Front" Ã¢â‚¬â€ selects every edge (cable), brings them to
   // the front of the z-order, and clears selection so an immediate
   // keypress doesn't edit/delete every cable. One-click action via
   // invokeAction (selectEdges -> toFront -> selectNone).
@@ -596,7 +596,7 @@
 
   function normalizePartToken(rawPart) {
     var cleaned = String(rawPart).trim()
-      .replace(/\s+[-â€“â€”:]\s+.*$/, "")
+      .replace(/\s+[-Ã¢â‚¬â€œÃ¢â‚¬â€:]\s+.*$/, "")
       .replace(/\s*\([^)]*\)\s*$/, "")
       .trim();
     if (cleaned.length !== 6) return null;
