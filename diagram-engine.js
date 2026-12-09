@@ -37,8 +37,14 @@
     return null;
   }
 
-  function classifyOne(s) {
-    if (/\bMANAGED SWITCH\b|\bETHERNET SWITCH\b|^AL3[01]\w\w$/.test(s)) return "switch";
+  // Families that are IO-Link devices. They need a master port, never a hub port (a hub is one IO-Link device
+  // whose ports take standard switching sensors). Heuristic by family prefix.
+  function isIoLinkDevice(label) {
+    var s = String(label || "").toUpperCase().replace(/^\s+/, "");
+    return /^(PN|PQ|SM|SA|SB|SD|SF|SI|SU|SV|SL|SP|TW|TN|TA|TV|TM|TD|TT|TP|LR|LMT|LMC|LDL|LDH|LK|LT|VVB|VVQ|VSA|VSE|VSP|O6D|O5D|O3D|O2D|O1D|OGD|R1D|JN|DI)\w*/.test(s) || /IO-LINK/.test(s);
+  }
+
+  function classifyOne(s) {    if (/\bMANAGED SWITCH\b|\bETHERNET SWITCH\b|^AL3[01]\w\w$/.test(s)) return "switch";
     if (/^CR1\d{3}$|^E2M\w{3}$/.test(s)) return "cr";
     if (/CONTROLLOGIX|ROCKWELL|SIEMENS|S7-1[25]00|LOGO!|SINUMERIK|EDGE PC|\bPLC\b/.test(s) ||
         /^CR(7\d\d|4\d\d|0\d{3}|25\d\d)S?$/.test(s) || /^AE24\w\w$|^QHA2\w\w$/.test(s)) return "plc";
@@ -177,7 +183,11 @@
     var freeSensors = [];
     R.sensor.slice().sort(byPos).forEach(function (s) {
       var h = s.hubId && byId[s.hubId];
-      if (h && h.role === "hub" && h.parent && free(h) > 0) { h.kids.push(s); s.parent = h; }
+      if (h && h.role === "hub" && isIoLinkDevice(s.label)) {
+        warnings.push(s.label + " is an IO-Link device and cannot connect to hub " + h.label + " (hub ports take standard sensors). It is placed on an IO-Link master port instead.");
+        freeSensors.push(s);
+      }
+      else if (h && h.role === "hub" && h.parent && free(h) > 0) { h.kids.push(s); s.parent = h; }
       else freeSensors.push(s);
     });
 
