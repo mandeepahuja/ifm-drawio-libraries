@@ -227,7 +227,8 @@
       } else {
         freeSensors.forEach(function (s) {
           var best = null;
-          masters.concat(placedHubs).forEach(function (p) {
+          // a hub takes standard sensors only; IO-Link sensors always go to a master
+          (isIoLinkDevice(s.label) ? masters : masters.concat(placedHubs)).forEach(function (p) {
             if (free(p) <= 0) return;
             if (!best || dist(s, p) < dist(s, best)) best = p;
           });
@@ -910,5 +911,5 @@
     return best;
   }
 
-  return { plan: plan, planOnce: planOnce, gridRoute: gridRoute, score: score, routes: routes, variantsFor: variantsFor, classifyLabel: classifyLabel, portsFor: portsFor, ioCapacity: ioCapacity, COLORS: COLORS };
+  return { plan: plan, planOnce: planOnce, gridRoute: gridRoute, score: score, routes: routes, variantsFor: variantsFor, isIoLinkDevice: isIoLinkDevice, classifyLabel: classifyLabel, portsFor: portsFor, ioCapacity: ioCapacity, COLORS: COLORS };
 });
