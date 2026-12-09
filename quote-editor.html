@@ -110,6 +110,15 @@
   #qbSuggest div.on, #qbSuggest div:hover { background: #2A313D; }
   #qbSuggest .sp { color: #F28C28; font-weight: 700; margin-right: 6px; }
   #qbSuggest .sd { color: #94A3B8; }
+  .qbHelp { margin: 4px 0 8px; font-size: 12px; color: #CBD5E1; }
+  .qbHelp summary { cursor: pointer; color: #F28C28; font-weight: 600; }
+  .qbHelpTable { width: 100%; border-collapse: collapse; margin: 6px 0; }
+  .qbHelpTable th { text-align: left; color: #94A3B8; font-weight: 600; padding: 3px 6px; border-bottom: 1px solid #323B4D; }
+  .qbHelpTable td { padding: 4px 6px; border-bottom: 1px solid #28303F; }
+  .qbHelp code { background: #2A313D; padding: 1px 5px; border-radius: 3px; color: #FFE9B8; }
+  .qbHelpList { margin: 6px 0; padding-left: 18px; }
+  .qbHelpList li { margin: 2px 0; }
+  .qbHelpBtns { display: flex; gap: 8px; align-items: center; margin-top: 6px; }
 </style>
 </head>
 <body>
@@ -127,8 +136,29 @@
   <div id="qbBackdrop">
     <div id="qbModal">
       <h3>Quick Build</h3>
-      <p class="hint">Type ifm part numbers and pick from the suggestions. Check the preview, then build an M12-wired diagram. Use <code>AL2301(4x PN2094, SM6020)</code> to put standard (non IO-Link) sensors on a hub (a hub is itself one IO-Link device on a master port).<br>
-        <b>Cables:</b> add <code>@</code> and a cable part number to label the cable and put it in the quote, e.g. <code>4x PN2094 @ EVC354</code>. Wirable connector plus bulk cable (length in metres): <code>PN2094 @ EVC810 + E11686 12 m</code>. A master or switch takes two cables, Ethernet then 24 V: <code>AL1422 @ E12283 | EVC354</code>.</p>
+      <p class="hint">Type ifm part numbers (suggestions appear as you type), check the preview, then build. Everything is capitalised for you.</p>
+      <details class="qbHelp">
+        <summary>How to type it - examples and cables</summary>
+        <table class="qbHelpTable">
+          <tr><th>You want</th><th>Type</th></tr>
+          <tr><td>Several of the same part</td><td><code>4x PN2094</code></td></tr>
+          <tr><td>Label the cable to a sensor (also goes in the quote)</td><td><code>PN2094 @ EVC354</code></td></tr>
+          <tr><td>Wirable connector plus bulk cable (length in metres)</td><td><code>O6D100 @ EVC810 + E11686 12 m</code></td></tr>
+          <tr><td>Master: Ethernet cable, then 24 V cable</td><td><code>AL1422 @ E12283 | EVC354</code></td></tr>
+          <tr><td>Standard (non IO-Link) sensors on a hub</td><td><code>AL2301(4x IF6123)</code></td></tr>
+        </table>
+        <ul class="qbHelpList">
+          <li>After <code>@</code>, start typing a cable part number or words like <code>ethernet</code> or <code>5m</code> and pick from the list.</li>
+          <li>A hub is itself one IO-Link device on a master port. Only standard sensors can go on it; IO-Link sensors are moved to a master.</li>
+          <li>Wirable connectors need bulk cable. It is sold per reel, so the quote shows how many reels the metres add up to.</li>
+          <li>Red <b>Not found</b> in the preview means the part is not in the catalog; it still appears as an orange box or a label.</li>
+        </ul>
+        <div class="qbHelpBtns">
+          <span class="qbDim">Try an example:</span>
+          <button type="button" id="qbEx1">Basic system</button>
+          <button type="button" id="qbEx2">With cable part numbers</button>
+        </div>
+      </details>
       <div class="section">
         <div class="row">
           <div>
@@ -161,7 +191,7 @@
           </div>
         </div>
         <label for="qbSensors">Sensors / Hubs / Devices</label>
-        <textarea id="qbSensors" placeholder="PN2094 @ EVC354, SM6020, VVB306, O6D100, AL2301(4x PN2094)"></textarea>
+        <textarea id="qbSensors" placeholder="PN2094 @ EVC354, SM6020, VVB306, O6D100, AL2301(4x IF6123)"></textarea>
       </div>
       <div class="section">
         <label>Preview</label>
@@ -1289,7 +1319,7 @@
     return { status: "none" };
   }
 
-  // "AL2301(4x PN2094, SM6020), 2x O6D100" -> entries, with hub groups
+  // "AL2301(4x IF6123, IF6124), 2x O6D100" -> entries, with hub groups
   function splitTop(raw) {
     var out = [], depth = 0, cur = "";
     String(raw || "").split("").forEach(function (ch) {
@@ -1796,6 +1826,23 @@
     e.preventDefault();
     var row = e.target.closest("div[data-i]");
     if (row) acceptSuggest(parseInt(row.getAttribute("data-i"), 10));
+  });
+
+  // example buttons in the help section fill the fields so a new user sees a working build
+  function fillExample(vals) {
+    ["qbPlc", "qbPsu", "qbMaster", "qbSensors"].forEach(function (id) {
+      var el = document.getElementById(id);
+      el.value = vals[id] || "";
+    });
+    hideSuggest();
+    schedulePreview();
+  }
+  document.getElementById("qbEx1").addEventListener("click", function () {
+    fillExample({ qbPlc: "CONTROLLOGIX", qbPsu: "DN4012", qbMaster: "AL1422", qbSensors: "PN2094, SM6020, O6D100, TW7000, 2x VVB306" });
+  });
+  document.getElementById("qbEx2").addEventListener("click", function () {
+    fillExample({ qbPlc: "CONTROLLOGIX", qbPsu: "DN4012", qbMaster: "AL1422 @ E12283 | EVC354",
+      qbSensors: "PN2094 @ EVC354, 2x SM6020 @ EVC354, O6D100 @ EVC810 + E11686 12 m, TW7000" });
   });
 
   document.getElementById("qbBuild").addEventListener("click", function () {

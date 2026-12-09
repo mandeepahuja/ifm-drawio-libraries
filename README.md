@@ -19,13 +19,14 @@
 
 ### Option C — Architecture & Quote Generator (all libraries auto-loaded, zero setup)
 Open **[quote-editor.html](https://mandeepahuja.github.io/ifm-drawio-libraries/quote-editor.html)** — a
-standalone draw.io editor with all 12 ifm libraries pre-loaded automatically
+standalone draw.io editor with all ifm libraries pre-loaded automatically
 (no copy/paste config step at all), purpose-built for drawing IO-Link/sensor
 architectures and turning them straight into a quote: a **Generate Quote
 (.xlsx)** button reads the part numbers, quantities, and customer name off
 your diagram and exports a BOM with a Discount % column and a direct ifm.com
 link for each line, and a **Bring Cables to Front** button fixes any M12
 cable that ended up visually hidden behind a device.
+**Quick Build** turns a list of part numbers (with optional cable part numbers) into a finished, wired diagram, and **Auto-Wire** arranges and wires a diagram you drew by hand. Start with the **[Quick Build and Auto-Wire guide](QUICK-BUILD-GUIDE.md)**.
 See [Generating a Quote from a Diagram](#generating-a-quote-from-a-diagram) below.
 
 ## Updates
@@ -38,8 +39,9 @@ New sensors and devices added to existing `.xml` libraries sync automatically �
 customer name you type directly onto the diagram and produces a downloadable
 Excel BOM (`.xlsx`) with quantities, a Discount % column, and a direct
 ifm.com link for each part — no backend server of ours, nothing is uploaded
-anywhere. Pricing is not included (see [Notes](#notes) below for why) — fill
-it in afterward from the linked product pages or your own price list.
+anywhere. List prices are pre-filled only for cables (from the ifm US catalog); for
+other parts (see [Notes](#notes) below for why) fill them in afterward from the linked
+product pages or your own price list.
 
 ### 1. Label your diagram
 Part-specific shapes in the libraries (like `AL1602`, `O6D100`, `SUCxxx`,
@@ -78,7 +80,8 @@ fill in manually.
 ### 2. Generate the quote
 Click **Generate Quote (.xlsx)**. A formatted workbook downloads with the
 customer name at the top, one **Quote** sheet containing **#**, **Part
-Number**, **Qty**, **List Price** (blank, currency-formatted), **Discount %**
+Number**, **Description** (catalog name; for cables it includes the length),
+**Qty**, **List Price** (filled in for cables, blank for other parts, currency-formatted), **Discount %**
 (pre-filled from any `Discount:` labels or blank, formatted as `0.0%`), live
 **Cost** (`= List Price * (1 - Discount %)`) and **Total** (`= Qty * Cost`)
 formulas, clickable `ifm.com` product links, and a bottom **Total** row with
@@ -128,12 +131,12 @@ Two options, depending on how soon you need it:
   using **Save**/**Open .drawio** to keep your own copy of important work.
 
 ### Notes
-- **No pricing is pulled automatically.** `ifm.com/us` blocks both automated
+- **Only cables have prices.** Cable list prices come from `cables-index.json` (ifm US catalog, loaded when the quote is generated). For all other parts `ifm.com/us` blocks both automated
   requests and in-browser cross-origin fetches from a plain webpage, so a
   webpage alone cannot read live prices. A browser extension can bypass
   that, but on IT-managed laptops enterprise policy
   (`ExtensionInstallBlocklist`) blocks installing it anyway — so, for now,
-  price is intentionally left out of the generated workbook; use the
+  price is intentionally left blank for those parts; use the
   ifm.com link on each line to look it up, or fill it in from your own
   price list.
 - Use **Open .drawio** to load an existing diagram file (e.g. from the

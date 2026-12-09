@@ -1,0 +1,136 @@
+# Quick Build and Auto-Wire: a guide for sales engineers
+
+Open the tool: **[quote-editor.html](https://mandeepahuja.github.io/ifm-drawio-libraries/quote-editor.html)**
+
+Quick Build turns a list of ifm part numbers into a finished, wired architecture diagram in a few seconds. Auto-Wire arranges and wires a diagram you drew by hand. Both feed the **Generate Quote (.xlsx)** button.
+
+---
+
+## 1. Build a diagram in four steps
+
+1. Click **Quick Build**.
+2. Type part numbers in the boxes. Suggestions appear as you type; press **Enter** or **Tab** to accept one. Everything is capitalised for you.
+3. Read the **Preview** at the bottom of the window (see section 4).
+4. Click **Build Diagram**.
+
+Not sure what to type? Open **How to type it** inside the window and click **Basic system** or **With cable part numbers** to see a working example.
+
+### The boxes
+
+| Box | What goes in it | Example |
+|---|---|---|
+| PLC / Controller / Switch | The controller or Ethernet switch | `CONTROLLOGIX`, `CR1203`, `AL3050` |
+| 24V DC Power Supply | The power supply | `DN4012` |
+| IO-Link Master(s) | One or more masters | `AL1422`, `2x AL1422` |
+| Sensors / Hubs / Devices | Everything else | `PN2094, SM6020, 2x VVB306` |
+| Customer, Discount % | Optional. They print on the diagram and carry into the quote | `Acme Foods`, `10` |
+
+### Typing tips
+
+- **Several of one part:** `4x PN2094`.
+- **A hub with its own sensors:** `AL2301(4x IF6123)`. A hub is itself one IO-Link device that plugs into a master port. Only standard (non IO-Link) sensors can plug into a hub. If you put an IO-Link sensor on a hub, the tool moves it to a master and tells you.
+- **Add to an existing diagram:** tick *Append as a new skid / zone*. Your current diagram stays and the new zone is added beside it.
+- **Share your setup:** **Copy Share Link** gives a link that rebuilds the same diagram for a colleague.
+
+---
+
+## 2. Putting cable part numbers on the diagram
+
+Add `@` and the cable's part number after any device. The cable is labeled on the diagram and counted in the quote.
+
+| You want | Type | What you get |
+|---|---|---|
+| A cable to one sensor | `PN2094 @ EVC354` | The cable from the master to that sensor is labeled `EVC354` |
+| The same cable on 4 sensors | `4x PN2094 @ EVC354` | Four cables labeled `EVC354` |
+| A master's two cables | `AL1422 @ E12283 \| EVC354` | First part number = **Ethernet** cable, second = **24 V power** cable |
+| A cable you will wire yourself | `O6D100 @ EVC810 + E11686 12 m` | Wirable connector `EVC810` plus 12 m of bulk cable `E11686` |
+
+### Finding the right cable part number
+
+After typing `@`, just start typing. The list searches the whole ifm US connection-technology catalog (about 2,400 parts):
+
+- a part number: `EVC35`
+- words from the description: `ethernet`, `m12 5p`, `female cordset`
+- a length: `5m` (shows cables that are exactly 5 m)
+
+Each suggestion shows the description, the length, the connector, and the US list price.
+
+### Wirable connectors
+
+A **wirable connector** has no cable on it, so you need to add cable.
+
+- Type the connector, then `+`, then the **bulk cable** part number and the length in metres.
+- Bulk cable is sold on a reel. The quote adds up every length you used and tells you how many reels that is, for example "12 m needed = 1 reel(s)".
+- The preview warns you if a wirable connector has no bulk cable, or a bulk cable has no length.
+
+---
+
+## 3. Reading the preview
+
+| What you see | What it means |
+|---|---|
+| Green **Exact** | The part number is in the catalog. The right picture is used |
+| Yellow **Family** | The part is matched to its product family (for example `AL1422` to `AL14x2`) |
+| Red **Not found** | The part is not in the catalog. It appears as an orange box with the text you typed. Check the spelling, or use *Request Missing Part* |
+| "3 of 8 IO-Link ports used" | How full each master or hub is. Red means you added more devices than it has ports. The extras are shown as *unplaced* |
+| Yellow warning boxes | Things to fix before you send the diagram, such as a wirable connector with no cable |
+
+The tool never guesses a picture. A part it does not know is shown as an orange box, not a lookalike.
+
+---
+
+## 4. Auto-Wire
+
+Drew the diagram by hand, or dragged shapes from the library? Click **Auto-Wire**.
+
+- It arranges the devices neatly and connects every port with the right cable color.
+- It keeps any cable part-number labels you already typed.
+- It needs at least one controller, IO-Link master, switch, or power supply on the canvas.
+
+**Cable colors:**
+
+| Color | Meaning |
+|---|---|
+| Green | Ethernet (M12) |
+| Red | 24 V DC power |
+| Black | IO-Link (M12) |
+| Blue | Standard sensor on a hub (M12) |
+
+---
+
+## 5. Generate the quote
+
+Click **Generate Quote (.xlsx)** at the top. The Excel file has one line per part number:
+
+| Column | What it holds |
+|---|---|
+| Part Number | The part number from the diagram, including cables |
+| **Description** | What the part is. For cables this includes the **length**, for example "Female cordset, 10 m PUR-Cable; M12 Connector" |
+| Qty | How many. Cables are counted from the labels. Bulk cable is converted to reels |
+| List Price | Pre-filled for cables from the ifm US price list. **Blank for other parts: fill it in from your own price list** |
+| Discount % | From the Discount you entered |
+| Cost, Total | Calculated automatically once a List Price is entered |
+| ifm.com Link | Opens the product page |
+
+Cables are also counted once for each cable label on the diagram. If the diagram shows `EVC354` on four cables, the quote shows quantity 4.
+
+---
+
+## 6. Things to know
+
+- **Family codes.** Many sensors share one picture, so you may see codes like `PNxxxx` or `SMxxxx`. Your exact part number (for example `PN2094`) still prints on the diagram and goes into the quote.
+- **Cable part numbers are only checked against the connection-technology catalog.** If you type something else after `@`, it still prints on the cable, and the preview shows it as *Not found*.
+- **Cable fit is not checked.** The tool does not check that a cable's connector fits the sensor. Choose the cable the way you normally would.
+- **Prices:** cable list prices come from the ifm US catalog and can change. Check them before sending a quote.
+- **IO-Link sensors cannot be placed on a hub.** The tool moves them to a master port and shows a warning.
+- **Missing a part?** Click **Request Missing Part** to send us the part number so it is added to the shared library.
+
+## 7. If something looks wrong
+
+| Problem | What to do |
+|---|---|
+| The suggestion list does not appear | Type at least two characters of a part number (cables: right after `@`). Click into the box again |
+| A part shows **Not found** | Check the spelling. Type fewer characters and pick from the suggestions |
+| A cable label is in the way | Drag the label on the diagram. It is a normal draw.io label |
+| The diagram looks crowded after many edits | Click **Auto-Wire** to re-arrange it. Your cable labels are kept |
+| The quote has no Description for a part | The part is not in the catalog. Fill in the description by hand |
