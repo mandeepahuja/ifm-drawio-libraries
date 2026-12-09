@@ -1,12 +1,22 @@
-﻿# Layout preview
+﻿# Layout tools
 
-Plans a few typical systems with `diagram-engine.js` and draws them with metrics, so layout and wiring
-changes can be judged without opening the editor.
+Judge and protect the auto-arrange / wiring engine (`diagram-engine.js`) without opening the editor.
 
 ```
-python extract_shapes.py                       # once: sizes and snap points from the libraries
-node dump.js screenshot out.json               # scenarios: screenshot, basic, two, switch2, ae, cr, three, hub2
-python render.py out.json out.png label        # prints: cable length, crossings, cables through a device
+python extract_shapes.py                    # once: sizes and snap points from the libraries -> shapes.json
+node suite.js                               # pass / fail regression: typical systems and odd inputs (run before every engine change)
+node fuzz.js 300                            # random systems: what share comes out clean, how long planning takes
+node dump.js screenshot out.json            # scenarios: screenshot basic two three switch2 ae cr hub2 al13
+python render.py out.json out.png label     # draws it and prints length, crossings, cables through devices
 ```
 
-A good layout has 0 crossings, 0 cables through a device and a short total cable length.
+**How the engine plans** (all of it is scored the same way):
+
+1. Several candidate layouts are generated (hub side, left/right split, bottom-connector sensors on the top row,
+   sources aligned to the master or in a column, power supply above or below the controller).
+2. Each is scored: crossings, cables through devices and overlapping devices cost a lot, then cable length and diagram size.
+   Two 24 V (or two Ethernet) cables of one bus meeting is a junction, not a crossing.
+3. The best few are re-routed with a grid router (orthogonal A* that avoids devices and already-routed cables), in three routing orders,
+   and the lowest-scoring result wins.
+
+A good result has 0 crossings, 0 cables through a device and a short total cable length.

@@ -5,7 +5,7 @@
 <title>ifm Architecture &amp; Quote Generator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
-<script src="diagram-engine.js?v=10"></script>
+<script src="diagram-engine.js?v=11"></script>
 <style>
   :root {
     --ifm-orange: #F28C28;
@@ -1551,7 +1551,7 @@
       var unresolvedMaster = items.some(function (it) { return (it.role === "master" || it.role === "hub") && !it.hit; });
       var msgs = [];
       if (!unresolvedMaster) {
-        var plan = Engine.plan(nodes, { sequential: true });
+        var plan = Engine.plan(nodes, { sequential: true, quick: true });
         plan.capacity.forEach(function (c) {
           msgs.push('<div class="qbCap ' + (c.used > c.total ? "bad" : "") + '">' + htmlEsc(c.label) + " (" + c.role + "): " + c.used + " of " + c.total + (c.role === "hub" ? " ports used (standard sensors only)" : " IO-Link ports used") + "</div>");
         });
