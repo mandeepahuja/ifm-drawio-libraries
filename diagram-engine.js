@@ -17,7 +17,7 @@
   var COLORS = { eth: "#5FB98E", pwr: "#FF0000", io: "#2E2E2E", sio: "#1F6FD1" };
   var L = {
     leftX: 56, plcY: 120, switchY: 100, masterY: 290, topRowBottom: 255,
-    rowGap: 90, sensorGap: 150, hubKidGap: 140, startNoSwitch: 250
+    rowGap: 72, sensorGap: 150, hubKidGap: 140, startNoSwitch: 110, minSlot: 76
   };
 
   // ------------------------------------------------------------------
@@ -316,19 +316,21 @@
     var cursor = switches.length ? swRight + 40 : L.startNoSwitch;
 
     function entrySouth(k) { return k.ports.entry && k.ports.entry.y > 0.5; }
+    // a 14 pt bold part number is about 9.5 px per character; a slot never needs to be narrower than its label
+    function labelW(d) { return String(d.label || "").length * 9.5 + 16; }
     // width of one sensor slot under a hub
     function kidW(h) {
       var m = 0;
-      h._part.left.concat(h._part.right).forEach(function (k) { m = Math.max(m, k.w); });
-      return Math.max(110, m + 24);
+      h._part.left.concat(h._part.right).forEach(function (k) { m = Math.max(m, k.w, labelW(k)); });
+      return Math.max(84, m + 22);
     }
     function slotW(d) {
       if (d.role === "hub" && d._part) {
-        return Math.max(L.sensorGap, d._part.left.length * kidW(d) + 36 + d.w + 36 + d._part.right.length * kidW(d));
+        return Math.max(L.minSlot, d._part.left.length * kidW(d) + 36 + d.w + 36 + d._part.right.length * kidW(d));
       }
       var bw = 0;
-      (d.behind || []).forEach(function (k) { bw += k.w + 30; });
-      return Math.max(L.sensorGap, d.w + 50, bw + 20);
+      (d.behind || []).forEach(function (k) { bw += Math.max(k.w, labelW(k)) + 20; });
+      return Math.max(L.minSlot, d.w + 30, labelW(d), bw + 20);
     }
 
     // splits the kids of a parent into top / left / right groups and assigns ports.
@@ -419,7 +421,7 @@
       }
       var leftW = 0;
       part.left.forEach(function (d) { leftW += slotW(d); });
-      m.x = cursor + leftW + 110;
+      m.x = cursor + leftW + 70;
       m.y = L.masterY + rowOff;
       var rowY = m.y + m.h + L.rowGap;
 
@@ -456,11 +458,11 @@
         (d._part ? d._part.left.concat(d._part.right) : []).forEach(function (k) { rowBottom = Math.max(rowBottom, bottomOf(k) + 30); });
       });
       maxEnd = Math.max(maxEnd, end);
-      cursor = end + 90;
+      cursor = end + 40;
     });
 
     // devices that could not be placed
-    var ux = Math.max(cursor, maxEnd + 90);
+    var ux = Math.max(cursor, maxEnd + 50);
     unplaced.forEach(function (u) { u.x = ux; u.y = L.masterY + 40; ux += Math.max(130, u.w + 30); });
     if (!masters.length && !unplaced.length) { /* nothing to place */ }
 
@@ -798,7 +800,7 @@
     // page bounds (include lanes margin)
     return {
       nodes: nodes, cables: cables, warnings: warnings, stats: stats, capacity: capacity,
-      bounds: { w: Math.max(1120, maxX + 80), h: Math.max(780, maxY + 100) }
+      bounds: { w: Math.max(900, maxX + 60), h: Math.max(560, maxY + 70) }
     };
   }
 

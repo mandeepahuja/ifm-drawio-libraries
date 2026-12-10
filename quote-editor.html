@@ -5,7 +5,7 @@
 <title>ifm Architecture &amp; Quote Generator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
-<script src="diagram-engine.js?v=23"></script>
+<script src="diagram-engine.js?v=24"></script>
 <style>
   :root {
     --ifm-orange: #F28C28;
@@ -337,6 +337,13 @@
   // PowerPoint widescreen slide (13.33 x 7.5 in at 96 dpi): the page every new diagram starts on
   var SLIDE_W = 1280, SLIDE_H = 720;
   var BLANK_SLIDE = '<mxGraphModel dx="1100" dy="700" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="' + SLIDE_W + '" pageHeight="' + SLIDE_H + '" math="0" shadow="0"><root><mxCell id="0"/><mxCell id="1" parent="0"/></root></mxGraphModel>';
+  // page for a generated diagram: hugs the drawing (no big empty slide around it), kept between 3:2 and 21:10
+  function fitPage(w, h) {
+    var pw = Math.max(1000, w), ph = Math.max(560, h);
+    if (pw / ph > 2.1) ph = pw / 2.1;
+    if (pw / ph < 1.5) pw = ph * 1.5;
+    return { w: Math.ceil(pw / 10) * 10, h: Math.ceil(ph / 10) * 10 };
+  }
   // smallest 16:9 page that holds w x h, never smaller than one slide
   function slideSize(w, h) {
     var sw = Math.max(SLIDE_W, w, Math.ceil(h * 16 / 9));
@@ -1296,7 +1303,7 @@
     var frag = new DOMParser().parseFromString("<wrap>" + xmlCables + "</wrap>", "text/xml");
     Array.from(frag.documentElement.children).forEach(function (n) { root.appendChild(doc.importNode(n, true)); });
 
-    var slide = slideSize(plan.bounds.w, plan.bounds.h);
+    var slide = fitPage(plan.bounds.w, plan.bounds.h);
     model.setAttribute("pageWidth", String(slide.w));
     model.setAttribute("pageHeight", String(slide.h));
     loadDiagramIntoEditor(new XMLSerializer().serializeToString(doc), currentDocTitle);
@@ -1729,7 +1736,7 @@
           cells.push('<mxCell id="' + idPrefix + id + '" value="' + escapeXmlAttr(val) + '" style="' + escapeXmlAttr(style) + '" vertex="1" parent="1"><mxGeometry x="' + Math.round(x + offsetX) + '" y="' + Math.round(y) + '" width="' + Math.round(w) + '" height="' + Math.round(h) + '" as="geometry"/></mxCell>');
         }
 
-        var slide = slideSize(plan.bounds.w, plan.bounds.h);
+        var slide = fitPage(plan.bounds.w, plan.bounds.h);
         var pageW = slide.w, pageH = slide.h;
         var hid = 0;
         function hdr(val, style, x, y, w, h) { vtx("h" + (hid++), val, style, x, y, w, h); }
