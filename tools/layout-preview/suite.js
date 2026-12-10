@@ -81,7 +81,7 @@ Object.keys(sc.S).forEach((name) => {
   row("explicit ports: bad numbers warn", `${r2.warnings.length} warning(s)`, r2.warnings.length >= 2 && r2.stats.unplaced === 0);
 }
 
-// Digital I/O on master ports: DO needs a Class B port (AL14 / AL15: X1 to X4), AL11 / AL13 are DI only, two signals per port at most
+// Digital I/O on master ports: two DO on one port need a Class B port (AL14 / AL15: X1 to X4), Class A ports take one DO, two signals per port at most
 {
   const dig = (label, extra) => Object.assign({ id: "d" + Math.random().toString(36).slice(2, 7), label, role: "sensor", w: 90, h: 64, points: [[0.5, 0]] }, extra || {});
   const mk = (masterLabel, kids) => {
@@ -94,10 +94,10 @@ Object.keys(sc.S).forEach((name) => {
   const warn = (nodes) => E.plan(nodes, { sequential: true }).warnings.join(" | ");
   const a = mk("AL1422", [dig("DO"), dig("DI+DI"), dig("DO+DO")]);
   const ra = E.plan(a, { sequential: true });
-  const doPorts = ra.nodes.filter((x) => /DO/.test(x.label)).map((x) => x.portNo);
-  row("digital: DO lands on Class B ports", `ports ${doPorts.join(",")}`, doPorts.every((p) => p >= 1 && p <= 4) && !ra.warnings.length);
-  row("digital: DO on X6 of AL1422 warns", warn(mk("AL1422", [dig("DO", { portNo: 6 })])).slice(0, 60), /Class B/.test(warn(mk("AL1422", [dig("DO", { portNo: 6 })]))));
-  row("digital: DO on AL1340 warns", "", /Class A/.test(warn(mk("AL1340", [dig("DO")]))));
+  const doPorts = ra.nodes.filter((x) => x.label === "DO+DO").map((x) => x.portNo);
+  row("digital: DO+DO lands on a Class B port", `ports ${doPorts.join(",")}`, doPorts.every((p) => p >= 1 && p <= 4) && !ra.warnings.length);
+  row("digital: DO on X6 of AL1422 warns", warn(mk("AL1422", [dig("DO+DO", { portNo: 6 })])).slice(0, 60), /Class B/.test(warn(mk("AL1422", [dig("DO+DO", { portNo: 6 })]))));
+  row("digital: one DO on AL1340 is fine, DO+DO warns", "", warn(mk("AL1340", [dig("DO")])) === "" && /Class A/.test(warn(mk("AL1340", [dig("DO+DO")]))));
   row("digital: DI+DI on AL1340 is fine", "", warn(mk("AL1340", [dig("DI+DI")])) === "");
   row("digital: 3 signals warn", "", /two signal pins/.test(warn(mk("AL1422", [dig("DI+DI+DO")]))));
 }

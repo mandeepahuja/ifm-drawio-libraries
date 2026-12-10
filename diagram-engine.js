@@ -295,8 +295,9 @@
     }
 
     // digital signals on master ports: DI, DO, or two on one port ("DI+DO"). Every port has two signal pins (MP1 / MP2).
-    // DO needs the actuator supply (Class B port): AL11 and AL13 are Class A only (DI only); on the 8-port AL14 / AL15 the
-    // top four ports X1 to X4 are Class B and the bottom four X5 to X8 are Class A; AL16 and AL12 ports are not restricted here.
+    // Class A ports (AL11, AL13, and X5 to X8 of the 8-port AL14 / AL15): pin 2 is a DI, pin 4 is IO-Link or one DO,
+    // so at most one DO per port. Two DO on one port need a Class B port (actuator supply): X1 to X4 of the 8-port AL14 / AL15.
+    // AL16 ports are set to A or B individually and AL12 is not restricted here.
     masters.forEach(function (m) {
       var lab = String(m.label).toUpperCase();
       var classA = /^AL1[13]\w\w$/.test(lab), splitAB = /^AL1[45]\w\w$/.test(lab) && m.ports.io.length === 8;
@@ -305,22 +306,22 @@
       m.kids.forEach(function (k) { if (k.portNo) takenPort[k.portNo] = true; });
       m.kids.forEach(function (k) {
         if (!isDig(k)) return;
-        var sig = String(k.label).toUpperCase().split("+"), hasDo = sig.indexOf("DO") >= 0;
+        var sig = String(k.label).toUpperCase().split("+"), nDo = sig.filter(function (s) { return s === "DO"; }).length;
         if (sig.length > 2) tooMany.push(k.label);
-        if (classA && hasDo) noDo = true;
-        if (splitAB && hasDo) {
+        if (classA && nDo > 1) noDo = true;
+        if (splitAB && nDo > 1) {
           if (k.portNo) { if (k.portNo > 4) doOnA.push(k.label + " on X" + k.portNo); }
           else {
-            // an output with no port of its own goes on the first free Class B port
+            // two outputs with no port of their own go on the first free Class B port
             var p = 1;
             while (p <= 4 && takenPort[p]) p++;
             if (p <= 4) { k.portNo = p; takenPort[p] = true; } else noFreeB = true;
           }
         }
       });
-      if (noDo) warnings.push(m.label + " is a Class A master (sensor supply only), so its ports cannot drive a digital output (DO). Use an AL12, AL14, AL15 or AL16 master for DO.");
-      if (doOnA.length) warnings.push(m.label + ": only ports X1 to X4 are Class B and can drive a digital output (DO). X5 to X8 are Class A (DI only): " + doOnA.join(", ") + ".");
-      if (noFreeB) warnings.push(m.label + " has no free Class B port (X1 to X4) left for a digital output (DO).");
+      if (noDo) warnings.push(m.label + " is a Class A master: a port can drive only one digital output (DO, on pin 4 instead of IO-Link). Two DO on one port need a Class B port (AL14 / AL15 X1 to X4, AL12, AL16).");
+      if (doOnA.length) warnings.push(m.label + ": two digital outputs on one port need a Class B port (X1 to X4). X5 to X8 are Class A and take one DO: " + doOnA.join(", ") + ".");
+      if (noFreeB) warnings.push(m.label + " has no free Class B port (X1 to X4) left for two digital outputs (DO+DO).");
       if (tooMany.length) warnings.push("A master port has only two signal pins (MP1 and MP2): " + tooMany.join(", ") + " has more than two signals.");
     });
 

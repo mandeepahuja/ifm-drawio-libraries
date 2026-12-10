@@ -5,7 +5,7 @@
 <title>ifm Architecture &amp; Quote Generator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
-<script src="diagram-engine.js?v=25"></script>
+<script src="diagram-engine.js?v=26"></script>
 <style>
   :root {
     --ifm-orange: #F28C28;
@@ -148,7 +148,7 @@
           <tr><td>Standard (non IO-Link) sensors on a hub</td><td><code>AL2301(4x IF6123)</code></td></tr>
           <tr><td>A sensor behind an IO-Link adapter (e.g. analog sensor)</td><td><code>DP2200(PN2094)</code></td></tr>
           <tr><td>Choose what goes on a master's ports, in order X1, X2 ... (<code>-</code> = leave free, <code>DI</code> / <code>DO</code> = plain digital input / output)</td><td><code>AL1422(PN2094, SM6020, -, O6D100, DI, DO)</code></td></tr>
-          <tr><td>Two plain signals on one port (<code>+</code> = same port). Every master can do DI; DO needs a Class B port (AL14 / AL15: X1 to X4; not AL11 / AL13)</td><td><code>AL1422(DI+DI, DI+DO, DO+DO)</code></td></tr>
+          <tr><td>Two plain signals on one port (<code>+</code> = same port). A Class A port (AL11 / AL13, AL14 / AL15 X5-X8) takes one DO; DO+DO needs Class B (AL14 / AL15 X1-X4)</td><td><code>AL1422(DI+DI, DI+DO, DO+DO)</code></td></tr>
           <tr><td>Two masters with different sensors</td><td><code>AL1422(PN2094, SM6020), AL1422(O6D100, X5: TW7000)</code></td></tr>
         </table>
         <ul class="qbHelpList">
