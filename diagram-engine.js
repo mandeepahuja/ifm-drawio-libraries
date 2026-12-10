@@ -119,7 +119,13 @@
       }
     } else if (n.role === "psu") {
       out.outs = [];
-      if (len >= 4) { for (i = 1; i < len; i++) out.outs.push(vertPort(pts[i])); out.acIn = vertPort(pts[0]); }
+      if (/^DN42\w\w$/.test(label) && len >= 3) {
+        // IP67 field power supplies: left-most socket is mains (AC in), next is IO-Link communication, the rest are 24 V outputs
+        out.acIn = vertPort(pts[0]);
+        out.comm = vertPort(pts[1]);
+        for (i = 2; i < len; i++) out.outs.push(vertPort(pts[i]));
+      }
+      else if (len >= 4) { for (i = 1; i < len; i++) out.outs.push(vertPort(pts[i])); out.acIn = vertPort(pts[0]); }
       else if (len >= 2) out.outs.push(vertPort(pts[0]));
       else if (len === 1) out.outs.push(vertPort(pts[0]));
       else out.outs.push({ x: 0.5, y: 0.025, dir: "north", m12: false });

@@ -35,6 +35,7 @@ const S = {
   },
   iotOnly() { return [n("DN4012", "psu"), n("AL1352", "master"), n("AL1352", "master"), n("AE2400", "gateway"), P(), n("SM6020", "sensor"), P(), n("O6D100", "sensor")]; },
   iotOnly1() { return [n("DN4012", "psu"), n("AL1352", "master"), n("AE2400", "gateway"), P(), n("SM6020", "sensor")]; },
+  ip67psu() { return [n("CONTROLLOGIX", "plc"), n("DN4218", "psu"), M(), n("AE2400", "gateway"), P(), n("SM6020", "sensor")]; },
   gwIot() { return [n("CONTROLLOGIX", "plc"), n("DN4012", "psu"), n("AL1340", "master"), n("AE2400", "gateway"), P(), n("SM6020", "sensor"), n("O6D100", "sensor")]; },
   gwIot2() { return [n("CONTROLLOGIX", "plc"), n("DN4012", "psu"), n("AL1590", "master"), n("AE2400", "gateway"), P(), n("SM6020", "sensor"), n("O6D100", "sensor")]; },
   gwNoIot() { return [n("CONTROLLOGIX", "plc"), n("DN4012", "psu"), M(), n("AE2400", "gateway"), P(), n("SM6020", "sensor")]; }
