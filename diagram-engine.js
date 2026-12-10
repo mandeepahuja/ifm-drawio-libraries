@@ -397,7 +397,7 @@
 
     // devices that could not be placed
     var ux = cursor;
-    unplaced.forEach(function (u) { u.x = ux; u.y = L.masterY + 40; ux += 130; });
+    unplaced.forEach(function (u) { u.x = ux; u.y = L.masterY + 40; ux += Math.max(130, u.w + 30); });
     if (!masters.length && !unplaced.length) { /* nothing to place */ }
 
     // sensors behind an adapter sit directly below it
