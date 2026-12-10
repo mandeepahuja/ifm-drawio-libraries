@@ -397,18 +397,36 @@
       d.y = rowY;
     }
 
-    masters.forEach(function (m) {
+    var stackRows = !!V.stack && masters.length > 1;
+    var perRow = stackRows ? Math.ceil(masters.length / 2) : masters.length;
+    var startCursor = cursor, rowOff = 0, rowBottom = 0, maxEnd = 0;
+    function bottomOf(d) {
+      var b = d.y + d.h;
+      if (d.behind && d.behind.length) { var bh = 0; d.behind.forEach(function (k) { bh = Math.max(bh, k.h); }); b += 70 + bh; }
+      return b;
+    }
+
+    masters.forEach(function (m, mi) {
       var part = partition(m, true, true);
+      // stacked layout: the masters wrap into a second row below the first, so the drawing is closer to a slide shape
+      if (stackRows && mi > 0 && mi % perRow === 0) {
+        var topH = 0;
+        part.top.forEach(function (k) { topH = Math.max(topH, k.h); });
+        cursor = startCursor;
+        rowOff = Math.max(rowBottom + 60 + topH - L.topRowBottom, rowBottom + 70 - L.masterY);
+        m._newRow = true; m._rowGapY = Math.round(rowBottom + 25);
+        rowBottom = 0;
+      }
       var leftW = 0;
       part.left.forEach(function (d) { leftW += slotW(d); });
       m.x = cursor + leftW + 110;
-      m.y = L.masterY;
+      m.y = L.masterY + rowOff;
       var rowY = m.y + m.h + L.rowGap;
 
       part.top.forEach(function (k, i) {
         k.x = m.x + m.w + 100 + i * L.sensorGap + Math.round((80 - k.w) / 2);
-        k.y = L.topRowBottom - k.h;
-        topMin = Math.min(topMin, k.y);
+        k.y = L.topRowBottom + rowOff - k.h;
+        if (!rowOff) topMin = Math.min(topMin, k.y);
       });
       var lx = m.x - 40 - leftW;
       part.left.forEach(function (d) { var sw = slotW(d); placeIn(d, lx, sw, rowY); lx += sw; });
@@ -432,11 +450,17 @@
         });
       });
       blocks.push({ master: m, end: end });
+      rowBottom = Math.max(rowBottom, bottomOf(m) + 30);
+      part.left.concat(part.right).forEach(function (d) {
+        rowBottom = Math.max(rowBottom, bottomOf(d) + 30);
+        (d._part ? d._part.left.concat(d._part.right) : []).forEach(function (k) { rowBottom = Math.max(rowBottom, bottomOf(k) + 30); });
+      });
+      maxEnd = Math.max(maxEnd, end);
       cursor = end + 90;
     });
 
     // devices that could not be placed
-    var ux = cursor;
+    var ux = Math.max(cursor, maxEnd + 90);
     unplaced.forEach(function (u) { u.x = ux; u.y = L.masterY + 40; ux += Math.max(130, u.w + 30); });
     if (!masters.length && !unplaced.length) { /* nothing to place */ }
 
@@ -563,7 +587,12 @@
       if (!pm.ports.ethOut || !cm.ports.ethIn) continue;
       var tIn = ab(cm, cm.ports.ethIn);
       var overTop = pm._part && pm._part.top.length > 0;
-      var w2 = overTop
+      var w2;
+      if (cm._newRow) {
+        // next row: out of the master's right edge, down between the rows, then in from the left
+        var pb = blocks.filter(function (b) { return b.master === pm; })[0], endX = pb ? pb.end : pm.x + pm.w + 60;
+        w2 = [{ x: endX, y: ab(pm, pm.ports.ethOut).y }, { x: endX, y: cm._rowGapY }, { x: cm.x - 44, y: cm._rowGapY }, { x: cm.x - 44, y: tIn.y }];
+      } else w2 = overTop
         ? [{ x: pm.x + pm.w + 22, y: greenY }, { x: cm.x - 44, y: greenY }, { x: cm.x - 44, y: tIn.y }]
         : [];
       cable("eth", pm, cm, COLORS.eth, pm.ports.ethOut, cm.ports.ethIn, w2);
@@ -855,9 +884,11 @@
       }
     }
     var area = res.bounds.w * res.bounds.h;
+    // the diagram is shown on a 16:9 slide: the smaller it has to be shrunk to fit, the harder it is to read
+    var fit = Math.min(1, 1280 / res.bounds.w, 720 / res.bounds.h);
     return {
-      length: Math.round(length), crossings: crossings, junctions: soft + mixed, through: through, overlaps: overlaps, area: Math.round(area),
-      cost: 6000 * (crossings + through + overlaps) + 600 * soft + 150 * mixed + length + 0.0004 * area
+      length: Math.round(length), crossings: crossings, junctions: soft + mixed, through: through, overlaps: overlaps, area: Math.round(area), fit: Math.round(fit * 100) / 100,
+      cost: 6000 * (crossings + through + overlaps) + 600 * soft + 150 * mixed + length + 0.0004 * area + 6000 * (1 - fit)
     };
   }
 
@@ -871,14 +902,17 @@
     var tops = anyBottom ? [true, false] : [true];
     var orders = (nodes.some(function (n) { return n.role === "switch"; }) && nodes.some(function (n) { return n.role === "plc" || n.role === "cr"; }) && nodes.some(function (n) { return n.role === "psu"; })) ? ["default", "psu-first"] : ["default"];
     var list = [];
+    var stacks = nodes.filter(function (n) { return n.role === "master"; }).length > 1 ? [false, true] : [false];
+    stacks.forEach(function (stack) {
     ["aligned", "column"].forEach(function (src) {
       orders.forEach(function (order) {
         tops.forEach(function (top) {
           splits.forEach(function (split) {
-            hubSides.forEach(function (hubSide) { list.push({ sources: src, srcOrder: order, topRow: top, split: split, hubSide: hubSide }); });
+            hubSides.forEach(function (hubSide) { list.push({ sources: src, srcOrder: order, topRow: top, split: split, hubSide: hubSide, stack: stack }); });
           });
         });
       });
+    });
     });
     return list;
   }
@@ -1061,22 +1095,37 @@
     if (!cands.length) return planOnce(nodes.map(function (n) { return Object.assign({}, n); }), opts);
     cands.sort(function (a, b) { return a.score.cost - b.score.cost; });
     var best = cands[0];
+    // best result per layout family (masters in one row / wrapped into rows), to prefer the more compact one when it is as clean
+    var bestBy = {};
+    function consider(r) {
+      var k = "" + !!r.variant.stack;
+      if (!bestBy[k] || r.score.cost < bestBy[k].score.cost) bestBy[k] = r;
+    }
+    cands.forEach(consider);
     if (!(opts && opts.noGrid)) {
       // the cheap ranking cannot see what the grid router will manage, so route the top few and one of each source order
       var pool = cands.slice(0, nodes.length > 18 ? 3 : 6), seen = {};
-      pool.forEach(function (r) { seen[r.variant.srcOrder] = true; });
-      cands.forEach(function (r) { if (!seen[r.variant.srcOrder]) { seen[r.variant.srcOrder] = true; pool.push(r); } });
+      pool.forEach(function (r) { seen[r.variant.srcOrder] = true; seen["s" + !!r.variant.stack] = true; });
+      cands.forEach(function (r) {
+        if (!seen[r.variant.srcOrder]) { seen[r.variant.srcOrder] = true; pool.push(r); }
+        if (!seen["s" + !!r.variant.stack]) { seen["s" + !!r.variant.stack] = true; pool.push(r); }
+      });
       pool.forEach(function (r) {
         [0, 1, 2].forEach(function (mode) {
           try {
             var routed = gridRoute(r, mode);
             var alt = Object.assign({}, r, { cables: r.cables.map(function (c, i) { return routed[i] ? Object.assign({}, c, { wps: routed[i] }) : c; }) });
             var sc2 = score(alt);
-            if (sc2.cost < best.score.cost) { alt.score = sc2; alt.routing = "grid"; best = alt; }
+            alt.score = sc2; alt.routing = "grid";
+            consider(alt);
+            if (sc2.cost < best.score.cost) best = alt;
           } catch (e) { /* keep the hand routing */ }
         });
       });
     }
+    var wrapped = bestBy["true"];
+    if (wrapped && wrapped !== best && wrapped.score.crossings <= best.score.crossings && wrapped.score.through <= best.score.through &&
+        wrapped.score.overlaps <= best.score.overlaps && wrapped.score.fit >= best.score.fit + 0.05) best = wrapped;
     return best;
   }
 
