@@ -1471,7 +1471,7 @@
     var items = [], seq = 0;
     function add(token, fieldRole, hubId, cables, viaId, masterId, portNo) {
       var role = Engine.classifyLabel(token) || fieldRole;
-      var it = { id: "q" + (seq++), token: token, role: role, hubId: hubId || null, viaId: viaId || null, masterId: masterId || null, portNo: portNo || null, cables: cables || null };
+      var it = { id: "q" + (seq++), token: token, role: role, field: fieldRole, hubId: hubId || null, viaId: viaId || null, masterId: masterId || null, portNo: portNo || null, cables: cables || null };
       items.push(it);
       return it;
     }
@@ -1493,6 +1493,16 @@
     addEntries(parseEntries(spec.psu), "psu");
     addEntries(parseEntries(spec.master, { masterField: true }), "master");
     addEntries(parseEntries(spec.sensors), "sensor");
+    // A plain master in the master box (with its cable part numbers) plus masters with port lists typed in the sensor box
+    // are the same masters: the port lists move onto the plain masters, in order, instead of creating extra ones.
+    var plain = items.filter(function (m) { return m.role === "master" && m.field === "master" && !items.some(function (k) { return k.masterId === m.id; }); });
+    items.filter(function (m) { return m.role === "master" && m.field === "sensor" && items.some(function (k) { return k.masterId === m.id; }); })
+      .forEach(function (sm, i) {
+        var target = plain[i];
+        if (!target) return;
+        items.forEach(function (k) { if (k.masterId === sm.id) k.masterId = target.id; });
+        items.splice(items.indexOf(sm), 1);
+      });
     return items;
   }
 
