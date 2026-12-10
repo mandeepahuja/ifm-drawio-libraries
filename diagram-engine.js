@@ -452,7 +452,12 @@
       }
       var leftW = 0;
       part.left.forEach(function (d) { leftW += slotW(d); });
-      m.x = cursor + leftW + 70;
+      // a hub next to the master may hang its inner sensor cluster under the master: that space is empty, because the sensors
+      // sit lower than the hub body
+      var lastL = part.left[part.left.length - 1], firstR = part.right[0];
+      var overL = lastL && lastL.role === "hub" && lastL._part ? Math.min(lastL._part.right.length * kidW(lastL), m.w + 30) : 0;
+      var overR = firstR && firstR.role === "hub" && firstR._part ? Math.min(firstR._part.left.length * kidW(firstR), m.w + 30) : 0;
+      m.x = cursor + leftW + 70 - overL;
       m.y = L.masterY + rowOff;
       var rowY = m.y + m.h + L.rowGap;
 
@@ -461,9 +466,9 @@
         k.y = L.topRowBottom + rowOff - k.h;
         if (!rowOff) topMin = Math.min(topMin, k.y);
       });
-      var lx = m.x - 40 - leftW;
+      var lx = m.x - 40 + overL - leftW;
       part.left.forEach(function (d) { var sw = slotW(d); placeIn(d, lx, sw, rowY); lx += sw; });
-      var rx = m.x + m.w + 30;
+      var rx = m.x + m.w + 30 - overR;
       part.right.forEach(function (d) { var sw = slotW(d); placeIn(d, rx, sw, rowY); rx += sw; });
       var end = Math.max(m.x + m.w + 60, rx,
         part.top.length ? m.x + m.w + 100 + part.top.length * L.sensorGap : 0);
