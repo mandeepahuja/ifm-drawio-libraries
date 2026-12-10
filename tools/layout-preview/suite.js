@@ -102,5 +102,20 @@ Object.keys(sc.S).forEach((name) => {
   row("digital: 3 signals warn", "", /two signal pins/.test(warn(mk("AL1422", [dig("DI+DI+DO")]))));
 }
 
+// Accessory in brackets after a sensor without a sensor-side connector: hangs below it, no port, cable only if it has one
+{
+  const nodes = sc.build("basic");
+  const parent = nodes.find((x) => x.label === "PN2094");
+  const acc = Object.assign({}, nodes.find((x) => x.label === "TW7000"), { id: "acc1", label: "E21XXX", viaId: parent.id });
+  const acc2 = Object.assign({}, nodes.find((x) => x.label === "SM6020"), { id: "acc2", label: "E30XXX", viaId: parent.id, accCable: true });
+  const withAcc = nodes.filter((x) => x.label !== "TW7000" && x.label !== "SM6020").concat([acc, acc2]);
+  const r = E.plan(withAcc, { sequential: true });
+  const p = r.nodes.find((x) => x.id === parent.id), a1 = r.nodes.find((x) => x.id === "acc1");
+  const portsUsed = r.nodes.filter((x) => x.role === "master").reduce((s, m) => s + m.kids.length, 0);
+  const accCables = r.cables.filter((c) => c.tgt === "acc1" || c.tgt === "acc2");
+  row("accessory: below sensor, no port, one cable", `warnings=${r.warnings.length} cables=${accCables.length}`,
+    !r.warnings.length && a1.y >= p.y + p.h && accCables.length === 1 && accCables[0].tgt === "acc2" && !r.nodes.find((x) => x.id === "acc1").parent && r.score.overlaps === 0);
+}
+
 console.log(failed ? `\n${failed} FAILED` : "\nall passed");
 process.exit(failed ? 1 : 0);

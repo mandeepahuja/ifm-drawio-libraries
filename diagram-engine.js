@@ -175,7 +175,7 @@
     var byId = {};
 
     nodes.forEach(function (n, i) {
-      n._i = i; n.kids = []; n.parent = null; n.behind = []; n.behindOf = null;
+      n._i = i; n.kids = []; n.parent = null; n.behind = []; n.behindOf = null; n.acc = [];
       n._ox = n.x || 0; n._oy = n.y || 0;
       n.isCr = n.role === "cr" || n.role === "gateway" || isEdgeBox(n);
       n.ports = portsFor(n);
@@ -249,7 +249,13 @@
         ad.behind.push(s); s.behindOf = ad;
         return;
       }
-      if (ad && ad !== s) warnings.push(s.label + " is specified behind " + ad.label + ", but that device has no sensor-side connector in the library. It is wired to a master instead.");
+      // anything else typed in brackets after a sensor is an accessory (bracket, cover, display ...): it hangs below the
+      // sensor, takes no port, and is only joined by a cable when it was given one
+      if (ad && ad !== s && ad.role === "sensor") {
+        ad.acc.push(s); s._acc = true;
+        return;
+      }
+      if (ad && ad !== s) warnings.push(s.label + " is specified behind " + ad.label + ", but that device cannot carry it. It is wired to a master instead.");
       if (s._fixed) return;
       var h = s.hubId && byId[s.hubId];
       if (h && h.role === "hub" && isIoLinkDevice(s.label)) {
@@ -363,7 +369,9 @@
       }
       var bw = 0;
       (d.behind || []).forEach(function (k) { bw += Math.max(k.w, labelW(k)) + 20; });
-      return Math.max(L.minSlot, d.w + 30, labelW(d), bw + 20);
+      var aw = 0;
+      (d.acc || []).forEach(function (k) { aw += Math.max(k.w, labelW(k)) + 20; });
+      return Math.max(L.minSlot, d.w + 30, labelW(d), bw + 20, aw + 20);
     }
 
     // splits the kids of a parent into top / left / right groups and assigns ports.
@@ -438,6 +446,7 @@
     function bottomOf(d) {
       var b = d.y + d.h;
       if (d.behind && d.behind.length) { var bh = 0; d.behind.forEach(function (k) { bh = Math.max(bh, k.h); }); b += 70 + bh; }
+      if (d.acc && d.acc.length) { var ah = 0; d.acc.forEach(function (k) { ah = Math.max(ah, k.h); }); b = Math.max(b, d.y + d.h + 46 + ah); }
       return b;
     }
 
@@ -514,6 +523,20 @@
       a.behind.forEach(function (k) {
         k.x = Math.round(bx); k.y = Math.round(a.y + a.h + 70);
         bx += k.w + 30;
+      });
+    });
+
+    // accessories hang just below their sensor (below its label)
+    nodes.forEach(function (a) {
+      if (!a.acc || !a.acc.length) return;
+      var total = 0;
+      a.acc.forEach(function (k) { total += Math.max(k.w, labelW(k)); });
+      total += 16 * (a.acc.length - 1);
+      var ax = a.x + a.w / 2 - total / 2;
+      a.acc.forEach(function (k) {
+        var cw = Math.max(k.w, labelW(k));
+        k.x = Math.round(ax + (cw - k.w) / 2); k.y = Math.round(a.y + a.h + 46);
+        ax += cw + 16;
       });
     });
 
@@ -827,6 +850,14 @@
         var bp = a.ports.behind[Math.min(i, a.ports.behind.length - 1)], sa = ab(a, bp), kp = k.ports.entry, ke = ab(k, kp);
         var midY = kp.dir === "north" ? ke.y - 24 : sa.y + 24;
         cable("sio", a, k, COLORS.sio, bp, kp, [{ x: sa.x, y: midY }, { x: ke.x, y: midY }]);
+      });
+    });
+
+    // 4e. accessories with their own cable part number: a plain cable from the sensor down to the accessory
+    nodes.forEach(function (a) {
+      (a.acc || []).forEach(function (k) {
+        if (!k.accCable) return;
+        cable("sio", a, k, COLORS.sio, { x: 0.5, y: 1, dir: "south", m12: false }, { x: 0.5, y: 0, dir: "north", m12: false }, []);
       });
     });
 
