@@ -41,7 +41,7 @@
   // whose ports take standard switching sensors). Heuristic by family prefix.
   function isIoLinkDevice(label) {
     var s = String(label || "").toUpperCase().replace(/^\s+/, "");
-    return /^(PN|PQ|SM|SA|SB|SD|SF|SI|SU|SV|SL|SP|TW|TN|TA|TV|TM|TD|TT|TP|LR|LMT|LMC|LDL|LDH|LK|LT|VVB|VVQ|VSA|VSE|VSP|O6D|O5D|O3D|O2D|O1D|OGD|R1D|JN|DI)\w*/.test(s) || /IO-LINK/.test(s);
+    return /^(PN|PQ|SM|SA|SB|SD|SF|SI|SU|SV|SL|SP|TW|TN|TA|TV|TM|TD|TT|TP|LR|LMT|LMC|LDL|LDH|LK|LT|VVB|VVQ|VSA|VSE|VSP|O6D|O5D|O3D|O2D|O1D|OGD|R1D|JN|DI|DP)\w*/.test(s) || /IO-LINK/.test(s);
   }
 
   function classifyOne(s) {    if (/\bMANAGED SWITCH\b|\bETHERNET SWITCH\b|^AL3[01]\w\w$/.test(s)) return "switch";
@@ -147,6 +147,9 @@
                     : { x: 1, y: 0.5, dir: "east", m12: false };
     } else {
       out.entry = len ? vertPort(pts[0]) : { x: 0.5, y: 0.02, dir: "north", m12: true };
+      // inline adapters (DP2200 and friends): the other end of the housing takes the sensor that sits behind it
+      out.behind = [];
+      for (i = 1; i < len; i++) if (pts[i][1] > 0.5) out.behind.push(vertPort(pts[i]));
     }
     return out;
   }
@@ -170,7 +173,7 @@
     var byId = {};
 
     nodes.forEach(function (n, i) {
-      n._i = i; n.kids = []; n.parent = null;
+      n._i = i; n.kids = []; n.parent = null; n.behind = []; n.behindOf = null;
       n._ox = n.x || 0; n._oy = n.y || 0;
       n.isCr = n.role === "cr" || n.role === "gateway" || isEdgeBox(n);
       n.ports = portsFor(n);
@@ -217,6 +220,13 @@
     // 2. sensors: only explicitly tagged ones go on a hub (standard sensors); IO-Link sensors fill masters
     var freeSensors = [];
     R.sensor.slice().sort(byPos).forEach(function (s) {
+      // a sensor behind an adapter (e.g. an analog sensor behind a DP2200) hangs off the adapter, not off a master
+      var ad = s.viaId && byId[s.viaId];
+      if (ad && ad !== s && ad.role === "sensor" && ad.ports.behind && ad.ports.behind.length) {
+        ad.behind.push(s); s.behindOf = ad;
+        return;
+      }
+      if (ad && ad !== s) warnings.push(s.label + " is specified behind " + ad.label + ", but that device has no sensor-side connector in the library. It is wired to a master instead.");
       var h = s.hubId && byId[s.hubId];
       if (h && h.role === "hub" && isIoLinkDevice(s.label)) {
         warnings.push(s.label + " is an IO-Link device and cannot connect to hub " + h.label + " (hub ports take standard sensors). It is placed on an IO-Link master port instead.");
@@ -294,7 +304,9 @@
       if (d.role === "hub" && d._part) {
         return Math.max(L.sensorGap, d._part.left.length * kidW(d) + 36 + d.w + 36 + d._part.right.length * kidW(d));
       }
-      return Math.max(L.sensorGap, d.w + 50);
+      var bw = 0;
+      (d.behind || []).forEach(function (k) { bw += k.w + 30; });
+      return Math.max(L.sensorGap, d.w + 50, bw + 20);
     }
 
     // splits the kids of a parent into top / left / right groups and assigns ports.
@@ -387,6 +399,19 @@
     var ux = cursor;
     unplaced.forEach(function (u) { u.x = ux; u.y = L.masterY + 40; ux += 130; });
     if (!masters.length && !unplaced.length) { /* nothing to place */ }
+
+    // sensors behind an adapter sit directly below it
+    nodes.forEach(function (a) {
+      if (!a.behind || !a.behind.length) return;
+      var total = 0;
+      a.behind.forEach(function (k) { total += k.w; });
+      total += 30 * (a.behind.length - 1);
+      var bx = a.x + a.w / 2 - total / 2;
+      a.behind.forEach(function (k) {
+        k.x = Math.round(bx); k.y = Math.round(a.y + a.h + 70);
+        bx += k.w + 30;
+      });
+    });
 
     // IoT gateways (AE21xx / AE24xx) sit to the right of the IO-Link masters and connect to a master's IoT port.
     // A master without an IoT port takes the gateway on its right-hand fieldbus Ethernet port instead.
@@ -684,6 +709,15 @@
           // hub IN port is the cable entry; hub kids use the hub's own IO ports
           ioCables(h, h._part, true);
         }
+      });
+    });
+
+    // 4d. sensors behind an inline adapter: standard (blue) cable from the adapter's sensor-side connector
+    nodes.forEach(function (a) {
+      (a.behind || []).forEach(function (k, i) {
+        var bp = a.ports.behind[Math.min(i, a.ports.behind.length - 1)], sa = ab(a, bp), kp = k.ports.entry, ke = ab(k, kp);
+        var midY = kp.dir === "north" ? ke.y - 24 : sa.y + 24;
+        cable("sio", a, k, COLORS.sio, bp, kp, [{ x: sa.x, y: midY }, { x: ke.x, y: midY }]);
       });
     });
 

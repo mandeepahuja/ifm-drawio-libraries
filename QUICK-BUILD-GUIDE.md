@@ -29,6 +29,7 @@ Not sure what to type? Open **How to type it** inside the window and click **Bas
 
 - **Several of one part:** `4x PN2094`.
 - **A hub with its own sensors:** `AL2301(4x IF6123)`. A hub is itself one IO-Link device that plugs into a master port. Only standard (non IO-Link) sensors can plug into a hub. If you put an IO-Link sensor on a hub, the tool moves it to a master and tells you.
+- **A sensor that needs an IO-Link adapter:** put the sensor in brackets after the adapter, for example `DP2200(PN2094)`. The adapter plugs into a master port (black IO-Link cable) and the sensor plugs into the other end of the adapter (blue cable). Both go into the quote. `4x DP2200(PN2094)` gives four adapters, each with its own sensor. Add cable part numbers the usual way: `DP2200(PN2094 @ EVC001) @ EVC354`.
 - **Add to an existing diagram:** tick *Append as a new skid / zone*. Your current diagram stays and the new zone is added beside it.
 - **Share your setup:** **Copy Share Link** gives a link that rebuilds the same diagram for a colleague.
 

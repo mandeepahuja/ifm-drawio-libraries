@@ -5,7 +5,7 @@
 <title>ifm Architecture &amp; Quote Generator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
-<script src="diagram-engine.js?v=18"></script>
+<script src="diagram-engine.js?v=19"></script>
 <style>
   :root {
     --ifm-orange: #F28C28;
@@ -147,6 +147,7 @@
           <tr><td>Wirable connector plus bulk cable (length in metres)</td><td><code>O6D100 @ EVC810 + E11686 12 m</code></td></tr>
           <tr><td>Master: Ethernet cable, then 24 V cable</td><td><code>AL1422 @ E12283 | EVC354</code></td></tr>
           <tr><td>Standard (non IO-Link) sensors on a hub</td><td><code>AL2301(4x IF6123)</code></td></tr>
+          <tr><td>A sensor behind an IO-Link adapter (e.g. analog sensor)</td><td><code>DP2200(PN2094)</code></td></tr>
         </table>
         <ul class="qbHelpList">
           <li>After <code>@</code>, start typing a cable part number or words like <code>ethernet</code> or <code>5m</code> and pick from the list.</li>
@@ -1481,17 +1482,21 @@
   // flat list of devices from the form fields, with explicit hub groups
   function specToItems(spec) {
     var items = [], seq = 0;
-    function add(token, fieldRole, hubId, cables) {
+    function add(token, fieldRole, hubId, cables, viaId) {
       var role = Engine.classifyLabel(token) || fieldRole;
-      var it = { id: "q" + (seq++), token: token, role: role, hubId: hubId || null, cables: cables || null };
+      var it = { id: "q" + (seq++), token: token, role: role, hubId: hubId || null, viaId: viaId || null, cables: cables || null };
       items.push(it);
       return it;
     }
-    function addEntries(entries, fieldRole, hubId) {
+    // Brackets after a hub list the standard sensors on its ports. Brackets after any other device (e.g. DP2200(PN2094))
+    // mean the sensor sits behind that device: an inline adapter that converts it to IO-Link.
+    function addEntries(entries, fieldRole, hubId, viaId) {
       entries.forEach(function (e) {
         for (var i = 0; i < e.qty; i++) {
-          var it = add(e.token, fieldRole, hubId, e.cables);
-          if (e.kids && i === 0) addEntries(e.kids, "sensor", it.id);
+          var it = add(e.token, fieldRole, hubId, e.cables, viaId);
+          if (!e.kids) continue;
+          if (it.role === "hub") { if (i === 0) addEntries(e.kids, "sensor", it.id, null); }
+          else addEntries(e.kids, "sensor", null, it.id);
         }
       });
     }
@@ -1582,7 +1587,7 @@
       // collapse repeats
       var groups = [], byKey = {};
       items.forEach(function (it) {
-        var k = it.role + "|" + it.token.toUpperCase() + "|" + (it.hubId || "") + "|" + JSON.stringify(it.cables || null);
+        var k = it.role + "|" + it.token.toUpperCase() + "|" + (it.hubId || "") + "|" + (it.viaId ? "via" : "") + "|" + JSON.stringify(it.cables || null);
         counts[it.status]++;
         if (byKey[k]) { byKey[k].qty++; return; }
         byKey[k] = { it: it, qty: 1 };
@@ -1601,7 +1606,7 @@
               (p.rec ? " - " + htmlEsc(p.rec.d) + (p.rec.price ? " - $" + p.rec.price.toFixed(2) : "") : ' - <span class="qbBadge bad">Not found</span>') + "</div>";
           });
         });
-        html += '<tr><td>' + g.qty + '</td><td>' + htmlEsc(it.token) + (it.hubId ? ' <span class="qbDim">(on hub, standard sensor)</span>' : "") + '</td><td>' + it.role + '</td><td><span class="qbBadge ' + badge[0] + '">' + badge[1] + "</span> " + detail + cableHtml + "</td></tr>";
+        html += '<tr><td>' + g.qty + '</td><td>' + htmlEsc(it.token) + (it.hubId ? ' <span class="qbDim">(on hub, standard sensor)</span>' : (it.viaId ? ' <span class="qbDim">(behind adapter)</span>' : "")) + '</td><td>' + it.role + '</td><td><span class="qbBadge ' + badge[0] + '">' + badge[1] + "</span> " + detail + cableHtml + "</td></tr>";
       });
       html += "</table>";
 
@@ -1610,7 +1615,8 @@
         var np = 0, t = it.hit && idx.t[it.hit[0] + "," + it.hit[1]];
         if (t) np = t[1];
         var pts = []; for (var i = 0; i < np; i++) pts.push([i % 2 ? 0.75 : 0.25, 0.1 + i * 0.05]);
-        return { id: it.id, label: it.token, role: it.role, w: 60, h: 100, points: pts, hubId: it.hubId };
+        if (it.role === "sensor") for (var j = 1; j < np; j++) pts[j] = [0.5, 0.98];
+        return { id: it.id, label: it.token, role: it.role, w: 60, h: 100, points: pts, hubId: it.hubId, viaId: it.viaId };
       });
       var unresolvedMaster = items.some(function (it) { return (it.role === "master" || it.role === "hub") && !it.hit; });
       var msgs = [];
@@ -1683,7 +1689,7 @@
           it.meta = meta;
           var isPh = !meta;
           return {
-            id: it.id, label: it.token, role: it.role, hubId: it.hubId,
+            id: it.id, label: it.token, role: it.role, hubId: it.hubId, viaId: it.viaId,
             w: meta ? meta.w : 90, h: meta ? meta.h : 64,
             points: meta ? meta.points : (it.role === "sensor" ? [[0.5, 0.0]] : []),
             placeholder: isPh
