@@ -5,7 +5,7 @@
 <title>ifm Architecture &amp; Quote Generator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
-<script src="diagram-engine.js?v=27"></script>
+<script src="diagram-engine.js?v=28"></script>
 <style>
   :root {
     --ifm-orange: #F28C28;
@@ -1237,7 +1237,11 @@
       if (!/shape=image/i.test(style)) {
         var r = Engine.classifyLabel(val);
         var isBlock = !/^text;/.test(style) && /fillColor=/.test(style);
-        if (isBlock && (r === "switch" || r === "plc" || r === "gateway")) {
+        // a grey box labelled DI, DO or DI+DO (two signals on one port) is a plain digital input / output device
+        var digLabel = val.replace(/\s+/g, "").toUpperCase();
+        if (isBlock && /^(DI|DO)(\+(DI|DO))*$/.test(digLabel)) {
+          items.push({ cell: c, geo: geo, id: c.getAttribute("id"), val: digLabel, style: style, x: x, y: y, w: w, h: h, points: [[0.5, 0.0]], role: "sensor" });
+        } else if (isBlock && (r === "switch" || r === "plc" || r === "gateway")) {
           items.push({ cell: c, geo: geo, id: c.getAttribute("id"), val: val, style: style, x: x, y: y, w: w, h: h, points: [], role: r });
         } else if (val) {
           textLabels.push({ geo: geo, val: val, x: x, y: y, cx: x + w / 2, cy: y + h / 2, used: false });

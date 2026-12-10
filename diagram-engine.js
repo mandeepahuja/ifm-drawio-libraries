@@ -41,6 +41,8 @@
   // whose ports take standard switching sensors). Heuristic by family prefix.
   function isIoLinkDevice(label) {
     var s = String(label || "").toUpperCase().replace(/^\s+/, "");
+    // plain digital inputs / outputs (DI, DO, DI+DO) are standard devices, not the DI5xxx IO-Link family
+    if (/^(DI|DO)(\+(DI|DO))*$/.test(s.replace(/\s+/g, ""))) return false;
     return /^(PN|PQ|SM|SA|SB|SD|SF|SI|SU|SV|SL|SP|TW|TN|TA|TV|TM|TD|TT|TP|LR|LMT|LMC|LDL|LDH|LK|LT|VVB|VVQ|VSA|VSE|VSP|O6D|O5D|O3D|O2D|O1D|OGD|R1D|JN|DI|DP)\w*/.test(s) || /IO-LINK/.test(s);
   }
 
