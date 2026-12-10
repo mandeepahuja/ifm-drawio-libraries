@@ -52,6 +52,7 @@ Good to know:
 - If you type a plain master (for example `AL1422 @ E12283 | EVC354`) in the master box and the masters with port lists in the *Sensors* box, the port lists are moved onto the plain master(s) in order. You do not get extra masters.
 - Anything left in the *Sensors* box is placed automatically on a free port.
 - `DI` and `DO` are drawn as grey boxes. They have no part number, so they are not in the quote.
+- **Digital signals share a port.** Every master port has two signal pins, so `DI+DI`, `DI+DO` or `DO+DO` puts two plain signals on one port. Every master can do DI, but DO needs a Class B port (actuator supply). AL11 and AL13 are Class A only (DI only). On the 8-port AL14 and AL15 the top four ports X1 to X4 are Class B and the bottom four X5 to X8 are Class A, so a `DO` with no port number is placed on the first free port from X1 to X4, and a `DO` typed on X5 to X8 gives a warning. AL16 ports can each be set to A or B, and AL12 ports are not restricted. More than two signals on one port also gives a warning.
 - A port number that does not exist, or is used twice, gives a warning and that device goes on a free port instead.
 - `2x AL1422(...)` puts the brackets on the first master only. List masters separately when they differ.
 

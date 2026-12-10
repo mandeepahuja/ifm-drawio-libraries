@@ -81,5 +81,26 @@ Object.keys(sc.S).forEach((name) => {
   row("explicit ports: bad numbers warn", `${r2.warnings.length} warning(s)`, r2.warnings.length >= 2 && r2.stats.unplaced === 0);
 }
 
+// Digital I/O on master ports: DO needs a Class B port (AL14 / AL15: X1 to X4), AL11 / AL13 are DI only, two signals per port at most
+{
+  const dig = (label, extra) => Object.assign({ id: "d" + Math.random().toString(36).slice(2, 7), label, role: "sensor", w: 90, h: 64, points: [[0.5, 0]] }, extra || {});
+  const mk = (masterLabel, kids) => {
+    const m = Object.assign({}, sc.build("basic").find((x) => x.role === "master"), { label: masterLabel });
+    if (masterLabel === "AL1340") Object.assign(m, sc.build("al13").find((x) => x.role === "master"), { label: masterLabel });
+    const base = sc.build("basic").filter((x) => x.role === "plc" || x.role === "psu");
+    kids.forEach((k) => { k.masterId = m.id; });
+    return base.concat([m], kids);
+  };
+  const warn = (nodes) => E.plan(nodes, { sequential: true }).warnings.join(" | ");
+  const a = mk("AL1422", [dig("DO"), dig("DI+DI"), dig("DO+DO")]);
+  const ra = E.plan(a, { sequential: true });
+  const doPorts = ra.nodes.filter((x) => /DO/.test(x.label)).map((x) => x.portNo);
+  row("digital: DO lands on Class B ports", `ports ${doPorts.join(",")}`, doPorts.every((p) => p >= 1 && p <= 4) && !ra.warnings.length);
+  row("digital: DO on X6 of AL1422 warns", warn(mk("AL1422", [dig("DO", { portNo: 6 })])).slice(0, 60), /Class B/.test(warn(mk("AL1422", [dig("DO", { portNo: 6 })]))));
+  row("digital: DO on AL1340 warns", "", /Class A/.test(warn(mk("AL1340", [dig("DO")]))));
+  row("digital: DI+DI on AL1340 is fine", "", warn(mk("AL1340", [dig("DI+DI")])) === "");
+  row("digital: 3 signals warn", "", /two signal pins/.test(warn(mk("AL1422", [dig("DI+DI+DO")]))));
+}
+
 console.log(failed ? `\n${failed} FAILED` : "\nall passed");
 process.exit(failed ? 1 : 0);

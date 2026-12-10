@@ -294,6 +294,36 @@
         unplaced.map(function (u) { return u.label; }).join(", ") + "). Add another IO-Link master.");
     }
 
+    // digital signals on master ports: DI, DO, or two on one port ("DI+DO"). Every port has two signal pins (MP1 / MP2).
+    // DO needs the actuator supply (Class B port): AL11 and AL13 are Class A only (DI only); on the 8-port AL14 / AL15 the
+    // top four ports X1 to X4 are Class B and the bottom four X5 to X8 are Class A; AL16 and AL12 ports are not restricted here.
+    masters.forEach(function (m) {
+      var lab = String(m.label).toUpperCase();
+      var classA = /^AL1[13]\w\w$/.test(lab), splitAB = /^AL1[45]\w\w$/.test(lab) && m.ports.io.length === 8;
+      var noDo = false, noFreeB = false, tooMany = [], doOnA = [], takenPort = {};
+      function isDig(k) { return /^(DI|DO)(\+(DI|DO))*$/.test(String(k.label).toUpperCase()); }
+      m.kids.forEach(function (k) { if (k.portNo) takenPort[k.portNo] = true; });
+      m.kids.forEach(function (k) {
+        if (!isDig(k)) return;
+        var sig = String(k.label).toUpperCase().split("+"), hasDo = sig.indexOf("DO") >= 0;
+        if (sig.length > 2) tooMany.push(k.label);
+        if (classA && hasDo) noDo = true;
+        if (splitAB && hasDo) {
+          if (k.portNo) { if (k.portNo > 4) doOnA.push(k.label + " on X" + k.portNo); }
+          else {
+            // an output with no port of its own goes on the first free Class B port
+            var p = 1;
+            while (p <= 4 && takenPort[p]) p++;
+            if (p <= 4) { k.portNo = p; takenPort[p] = true; } else noFreeB = true;
+          }
+        }
+      });
+      if (noDo) warnings.push(m.label + " is a Class A master (sensor supply only), so its ports cannot drive a digital output (DO). Use an AL12, AL14, AL15 or AL16 master for DO.");
+      if (doOnA.length) warnings.push(m.label + ": only ports X1 to X4 are Class B and can drive a digital output (DO). X5 to X8 are Class A (DI only): " + doOnA.join(", ") + ".");
+      if (noFreeB) warnings.push(m.label + " has no free Class B port (X1 to X4) left for a digital output (DO).");
+      if (tooMany.length) warnings.push("A master port has only two signal pins (MP1 and MP2): " + tooMany.join(", ") + " has more than two signals.");
+    });
+
     // 3. layout -----------------------------------------------------
     var y = L.plcY;
     plcs.forEach(function (n) { n.x = L.leftX; n.y = y; y += n.h + 70; });

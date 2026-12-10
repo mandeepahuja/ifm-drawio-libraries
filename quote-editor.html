@@ -5,7 +5,7 @@
 <title>ifm Architecture &amp; Quote Generator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
-<script src="diagram-engine.js?v=24"></script>
+<script src="diagram-engine.js?v=25"></script>
 <style>
   :root {
     --ifm-orange: #F28C28;
@@ -148,6 +148,7 @@
           <tr><td>Standard (non IO-Link) sensors on a hub</td><td><code>AL2301(4x IF6123)</code></td></tr>
           <tr><td>A sensor behind an IO-Link adapter (e.g. analog sensor)</td><td><code>DP2200(PN2094)</code></td></tr>
           <tr><td>Choose what goes on a master's ports, in order X1, X2 ... (<code>-</code> = leave free, <code>DI</code> / <code>DO</code> = plain digital input / output)</td><td><code>AL1422(PN2094, SM6020, -, O6D100, DI, DO)</code></td></tr>
+          <tr><td>Two plain signals on one port (<code>+</code> = same port). Every master can do DI; DO needs a Class B port (AL14 / AL15: X1 to X4; not AL11 / AL13)</td><td><code>AL1422(DI+DI, DI+DO, DO+DO)</code></td></tr>
           <tr><td>Two masters with different sensors</td><td><code>AL1422(PN2094, SM6020), AL1422(O6D100, X5: TW7000)</code></td></tr>
         </table>
         <ul class="qbHelpList">
@@ -1519,10 +1520,12 @@
 
   function resolveItems(idx, items, allowGuess) {
     items.forEach(function (it) {
-      // DI / DO: a plain digital input or output on a master port; no part number, so it is drawn as a grey box
-      if (/^(DI|DO)$/.test(it.token)) {
+      // DI / DO: a plain digital input or output on a master port; no part number, so it is drawn as a grey box.
+      // "DI+DO" is two signals on the same port (a port has two signal pins)
+      if (/^(DI|DO)(\+(DI|DO))*$/.test(it.token)) {
+        var sigs = it.token.split("+"), nDi = sigs.filter(function (s) { return s === "DI"; }).length, nDo = sigs.length - nDi;
         it.status = "exact"; it.via = ""; it.hit = null; it.guessHit = null; it.generic = true;
-        it.matched = it.token === "DI" ? "Digital input (standard device, no part number)" : "Digital output (standard device, no part number)";
+        it.matched = (sigs.length === 1 ? (nDi ? "Digital input" : "Digital output") : "Two digital signals on one port (" + (nDi ? nDi + " in" : "") + (nDi && nDo ? ", " : "") + (nDo ? nDo + " out" : "") + ")") + " (standard device, no part number)";
         return;
       }
       var r = resolveToken(idx, it.token);
