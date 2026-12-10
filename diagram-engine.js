@@ -204,9 +204,30 @@
       return Math.abs((a._ox + a.w / 2) - (b._ox + b.w / 2)) + Math.abs((a._oy + a.h / 2) - (b._oy + b.h / 2));
     }
 
+    // 0. devices the user put on a specific master (AL1422(PN2094, -, SM6020)): they go there, on their port number if given
+    var taken = {};
+    nodes.forEach(function (n) {
+      if (!n.masterId || (n.role !== "sensor" && n.role !== "hub")) return;
+      var pm = byId[n.masterId];
+      if (!pm || pm.role !== "master" || free(pm) <= 0) return;
+      var ioList = pm.ports.io;
+      if (n.portNo) {
+        var tk = pm.id + ":" + n.portNo;
+        if (n.portNo > ioList.length) {
+          warnings.push(pm.label + " has no port X" + n.portNo + " (it has X1 to X" + ioList.length + "). " + n.label + " is placed on a free port instead.");
+          n.portNo = null;
+        } else if (taken[tk]) {
+          warnings.push("Port X" + n.portNo + " of " + pm.label + " is used twice. " + n.label + " is placed on a free port instead.");
+          n.portNo = null;
+        } else taken[tk] = true;
+      }
+      pm.kids.push(n); n.parent = pm; n._fixed = true;
+    });
+
     // 1. hubs consume one master IO-Link port each
     var orphanHubs = [];
     hubs.forEach(function (h) {
+      if (h._fixed) return;
       var best = null;
       masters.forEach(function (m) {
         if (free(m) <= 0) return;
@@ -227,6 +248,7 @@
         return;
       }
       if (ad && ad !== s) warnings.push(s.label + " is specified behind " + ad.label + ", but that device has no sensor-side connector in the library. It is wired to a master instead.");
+      if (s._fixed) return;
       var h = s.hubId && byId[s.hubId];
       if (h && h.role === "hub" && isIoLinkDevice(s.label)) {
         warnings.push(s.label + " is an IO-Link device and cannot connect to hub " + h.label + " (hub ports take standard sensors). It is placed on an IO-Link master port instead.");
@@ -313,6 +335,24 @@
     // For masters (useV) the variant decides where hubs go, how sensors split left/right and whether
     // bottom-connector sensors use the top row.
     function partition(P, allowTop, useV) {
+      // sensors with a port number of their own: each goes to its socket, the rest fill the free sockets in order
+      if (P.role === "master" && P.kids.some(function (k) { return k.portNo; })) {
+        var ioP = P.ports.io, usedIdx = {}, entries = [];
+        P.kids.forEach(function (k) { if (k.portNo) { usedIdx[k.portNo - 1] = true; entries.push({ k: k, port: ioP[k.portNo - 1] }); } });
+        var nextIdx = 0;
+        P.kids.forEach(function (k) {
+          if (k.portNo) return;
+          while (usedIdx[nextIdx]) nextIdx++;
+          usedIdx[nextIdx] = true;
+          entries.push({ k: k, port: ioP[nextIdx] });
+        });
+        var wE = entries.filter(function (e) { return e.port && e.port.dir === "west"; }).sort(function (a, b) { return a.port.y - b.port.y; });
+        var eE = entries.filter(function (e) { return e.port && e.port.dir === "east"; }).sort(function (a, b) { return b.port.y - a.port.y; });
+        return {
+          east: eE.map(function (e) { return e.port; }).reverse(), west: wE.map(function (e) { return e.port; }), top: [],
+          left: wE.map(function (e) { return e.k; }), right: eE.map(function (e) { return e.k; })
+        };
+      }
       var east = P.ports.io.filter(function (p) { return p.dir === "east"; }).sort(function (a, b) { return a.y - b.y; });
       var west = P.ports.io.filter(function (p) { return p.dir === "west"; }).sort(function (a, b) { return a.y - b.y; });
       var top = [], bottom = [];

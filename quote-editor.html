@@ -5,7 +5,7 @@
 <title>ifm Architecture &amp; Quote Generator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
-<script src="diagram-engine.js?v=20"></script>
+<script src="diagram-engine.js?v=21"></script>
 <style>
   :root {
     --ifm-orange: #F28C28;
@@ -147,6 +147,8 @@
           <tr><td>Master: Ethernet cable, then 24 V cable</td><td><code>AL1422 @ E12283 | EVC354</code></td></tr>
           <tr><td>Standard (non IO-Link) sensors on a hub</td><td><code>AL2301(4x IF6123)</code></td></tr>
           <tr><td>A sensor behind an IO-Link adapter (e.g. analog sensor)</td><td><code>DP2200(PN2094)</code></td></tr>
+          <tr><td>Choose what goes on a master's ports, in order X1, X2 ... (<code>-</code> = leave free, <code>DI</code> / <code>DO</code> = plain digital input / output)</td><td><code>AL1422(PN2094, SM6020, -, O6D100, DI, DO)</code></td></tr>
+          <tr><td>Two masters with different sensors</td><td><code>AL1422(PN2094, SM6020), AL1422(O6D100, X5: TW7000)</code></td></tr>
         </table>
         <ul class="qbHelpList">
           <li>After <code>@</code>, start typing a cable part number or words like <code>ethernet</code> or <code>5m</code> and pick from the list.</li>
@@ -1390,7 +1392,7 @@
   }
 
   // "AL2301(4x IF6123, IF6124), 2x O6D100" -> entries, with hub groups
-  function splitTop(raw) {
+  function splitTop(raw, keepEmpty) {
     var out = [], depth = 0, cur = "";
     String(raw || "").split("").forEach(function (ch) {
       if (ch === "(") depth++;
@@ -1399,7 +1401,8 @@
       else cur += ch;
     });
     out.push(cur);
-    return out.map(function (s) { return s.trim(); }).filter(Boolean);
+    var trimmed = out.map(function (s) { return s.trim(); });
+    return keepEmpty ? trimmed : trimmed.filter(Boolean);
   }
 
   // index of `ch` outside any parentheses, or -1
@@ -1430,24 +1433,34 @@
     return links.length ? links : null;
   }
 
-  function parseEntries(raw) {
-    var entries = [];
-    splitTop(raw).forEach(function (piece) {
+  // opts.ports: this list is the port list of a master, so the position of each entry is its port number (X1, X2 ...);
+  //   an empty entry or "-" leaves a port free, "X3: PN2094" jumps to port 3.
+  // opts.masterField: every entry of this list is a master (so its brackets are a port list)
+  function parseEntries(raw, opts) {
+    opts = opts || {};
+    var entries = [], pos = 1;
+    splitTop(raw, !!opts.ports).forEach(function (piece) {
+      if (opts.ports) {
+        var jump = piece.match(/^X\s*(\d{1,2})\s*[:=]\s*(.*)$/i);
+        if (jump) { pos = parseInt(jump[1], 10); piece = jump[2].trim(); }
+        if (!piece || /^(-+|none|free|empty)$/i.test(piece)) { pos++; return; }
+      }
       if (/^none$/i.test(piece)) return;
       var cables = null;
       var at = topLevelIndex(piece, "@");
       if (at >= 0) { cables = parseCableSpec(piece.slice(at + 1)); piece = piece.slice(0, at).trim(); }
-      var kids = null, head = piece;
-      var g = piece.match(/^(.*?)\((.*)\)\s*$/);
-      if (g) { head = g[1].trim(); kids = parseEntries(g[2]); }
+      var kids = null, head = piece, g = piece.match(/^(.*?)\((.*)\)\s*$/);
+      if (g) head = g[1].trim();
       var qty = 1, tok = head;
       var lead = head.match(/^(\d+)\s*[xX\u00D7]\s+(.+)$/) || head.match(/^(\d+)\s*[xX\u00D7](?=[A-Za-z])(.+)$/);
       var trail = !lead && head.match(/^(.+?)\s+[xX\u00D7]\s*(\d+)$/);
       if (lead) { qty = Math.min(32, Math.max(1, parseInt(lead[1], 10))); tok = lead[2].trim(); }
       else if (trail) { qty = Math.min(32, Math.max(1, parseInt(trail[2], 10))); tok = trail[1].trim(); }
+      if (g) kids = parseEntries(g[2], { ports: !!opts.masterField || Engine.classifyLabel(tok.toUpperCase()) === "master" });
       if (tok) {
         // Quick Build part labels are always upper case ("ae2400" -> "AE2400", "ControlLogix" -> "CONTROLLOGIX")
-        entries.push({ token: tok.toUpperCase(), qty: qty, kids: kids, cables: cables });
+        entries.push({ token: tok.toUpperCase(), qty: qty, kids: kids, cables: cables, port: opts.ports ? pos : null });
+        if (opts.ports) pos += qty;
       }
     });
     return entries;
@@ -1456,33 +1469,41 @@
   // flat list of devices from the form fields, with explicit hub groups
   function specToItems(spec) {
     var items = [], seq = 0;
-    function add(token, fieldRole, hubId, cables, viaId) {
+    function add(token, fieldRole, hubId, cables, viaId, masterId, portNo) {
       var role = Engine.classifyLabel(token) || fieldRole;
-      var it = { id: "q" + (seq++), token: token, role: role, hubId: hubId || null, viaId: viaId || null, cables: cables || null };
+      var it = { id: "q" + (seq++), token: token, role: role, hubId: hubId || null, viaId: viaId || null, masterId: masterId || null, portNo: portNo || null, cables: cables || null };
       items.push(it);
       return it;
     }
+    // Brackets after a master list what is on its ports, in port order (X1, X2 ...): AL1422(PN2094, -, SM6020, DI, DO).
     // Brackets after a hub list the standard sensors on its ports. Brackets after any other device (e.g. DP2200(PN2094))
     // mean the sensor sits behind that device: an inline adapter that converts it to IO-Link.
-    function addEntries(entries, fieldRole, hubId, viaId) {
+    function addEntries(entries, fieldRole, hubId, viaId, masterId) {
       entries.forEach(function (e) {
         for (var i = 0; i < e.qty; i++) {
-          var it = add(e.token, fieldRole, hubId, e.cables, viaId);
+          var it = add(e.token, fieldRole, hubId, e.cables, viaId, masterId, masterId && e.port ? e.port + i : null);
           if (!e.kids) continue;
-          if (it.role === "hub") { if (i === 0) addEntries(e.kids, "sensor", it.id, null); }
-          else addEntries(e.kids, "sensor", null, it.id);
+          if (it.role === "master") { if (i === 0) addEntries(e.kids, "sensor", null, null, it.id); }
+          else if (it.role === "hub") { if (i === 0) addEntries(e.kids, "sensor", it.id, null, null); }
+          else addEntries(e.kids, "sensor", null, it.id, null);
         }
       });
     }
     addEntries(parseEntries(spec.plc), "plc");
     addEntries(parseEntries(spec.psu), "psu");
-    addEntries(parseEntries(spec.master), "master");
+    addEntries(parseEntries(spec.master, { masterField: true }), "master");
     addEntries(parseEntries(spec.sensors), "sensor");
     return items;
   }
 
   function resolveItems(idx, items, allowGuess) {
     items.forEach(function (it) {
+      // DI / DO: a plain digital input or output on a master port; no part number, so it is drawn as a grey box
+      if (/^(DI|DO)$/.test(it.token)) {
+        it.status = "exact"; it.via = ""; it.hit = null; it.guessHit = null; it.generic = true;
+        it.matched = it.token === "DI" ? "Digital input (standard device, no part number)" : "Digital output (standard device, no part number)";
+        return;
+      }
       var r = resolveToken(idx, it.token);
       it.status = r.status;
       it.via = r.via || "";
@@ -1561,7 +1582,7 @@
       // collapse repeats
       var groups = [], byKey = {};
       items.forEach(function (it) {
-        var k = it.role + "|" + it.token.toUpperCase() + "|" + (it.hubId || "") + "|" + (it.viaId ? "via" : "") + "|" + JSON.stringify(it.cables || null);
+        var k = it.role + "|" + it.token.toUpperCase() + "|" + (it.hubId || "") + "|" + (it.viaId ? "via" : "") + "|" + (it.portNo || "") + "|" + JSON.stringify(it.cables || null);
         counts[it.status]++;
         if (byKey[k]) { byKey[k].qty++; return; }
         byKey[k] = { it: it, qty: 1 };
@@ -1580,7 +1601,7 @@
               (p.rec ? " - " + htmlEsc(p.rec.d) + (p.rec.price ? " - $" + p.rec.price.toFixed(2) : "") : ' - <span class="qbBadge bad">Not found</span>') + "</div>";
           });
         });
-        html += '<tr><td>' + g.qty + '</td><td>' + htmlEsc(it.token) + (it.hubId ? ' <span class="qbDim">(on hub, standard sensor)</span>' : (it.viaId ? ' <span class="qbDim">(behind adapter)</span>' : "")) + '</td><td>' + it.role + '</td><td><span class="qbBadge ' + badge[0] + '">' + badge[1] + "</span> " + detail + cableHtml + "</td></tr>";
+        html += '<tr><td>' + g.qty + '</td><td>' + htmlEsc(it.token) + (it.hubId ? ' <span class="qbDim">(on hub, standard sensor)</span>' : (it.viaId ? ' <span class="qbDim">(behind adapter)</span>' : (it.portNo ? ' <span class="qbDim">(port X' + it.portNo + ')</span>' : ""))) + '</td><td>' + it.role + '</td><td><span class="qbBadge ' + badge[0] + '">' + badge[1] + "</span> " + detail + cableHtml + "</td></tr>";
       });
       html += "</table>";
 
@@ -1590,7 +1611,7 @@
         if (t) np = t[1];
         var pts = []; for (var i = 0; i < np; i++) pts.push([i % 2 ? 0.75 : 0.25, 0.1 + i * 0.05]);
         if (it.role === "sensor") for (var j = 1; j < np; j++) pts[j] = [0.5, 0.98];
-        return { id: it.id, label: it.token, role: it.role, w: 60, h: 100, points: pts, hubId: it.hubId, viaId: it.viaId };
+        return { id: it.id, label: it.token, role: it.role, w: 60, h: 100, points: pts, hubId: it.hubId, viaId: it.viaId, masterId: it.masterId, portNo: it.portNo };
       });
       var unresolvedMaster = items.some(function (it) { return (it.role === "master" || it.role === "hub") && !it.hit; });
       var msgs = [];
@@ -1663,7 +1684,7 @@
           it.meta = meta;
           var isPh = !meta;
           return {
-            id: it.id, label: it.token, role: it.role, hubId: it.hubId, viaId: it.viaId,
+            id: it.id, label: it.token, role: it.role, hubId: it.hubId, viaId: it.viaId, masterId: it.masterId, portNo: it.portNo,
             w: meta ? meta.w : 90, h: meta ? meta.h : 64,
             points: meta ? meta.points : (it.role === "sensor" ? [[0.5, 0.0]] : []),
             placeholder: isPh
@@ -1726,7 +1747,9 @@
           else topLabel = n.ports && n.ports.entry ? n.ports.entry.y > 0.5 : false;
           var style = it.meta
             ? makeDevStyle(it.meta.style, topLabel, it.hubId ? (idPrefix + it.hubId) : null)
-            : "rounded=1;whiteSpace=wrap;html=1;fillColor=#FFF3E0;strokeColor=#F28C28;strokeWidth=2;fontSize=14;fontStyle=1;fontColor=#1A1A1A;" + (it.hubId ? "qbhub=" + idPrefix + it.hubId + ";" : "");
+            : (it.generic
+              ? "rounded=1;whiteSpace=wrap;html=1;fillColor=#EEF2F6;strokeColor=#64748B;strokeWidth=2;fontSize=14;fontStyle=1;fontColor=#1A1A1A;"
+              : "rounded=1;whiteSpace=wrap;html=1;fillColor=#FFF3E0;strokeColor=#F28C28;strokeWidth=2;fontSize=14;fontStyle=1;fontColor=#1A1A1A;") + (it.hubId ? "qbhub=" + idPrefix + it.hubId + ";" : "");
           vtx(n.id, n.label, style, n.x, n.y, n.w, n.h);
         });
         var itemById = {};
@@ -1762,7 +1785,7 @@
 
         document.getElementById("restoreBanner").style.display = "none";
         loadDiagramIntoEditor(xmlDoc, isAppend ? currentDocTitle : titleText.replace(/[^A-Za-z0-9_-]+/g, "-"));
-        var notFound = items.filter(function (it) { return !it.hit; }).map(function (it) { return it.token; });
+        var notFound = items.filter(function (it) { return !it.hit && !it.generic; }).map(function (it) { return it.token; });
         var msg = (isAppend ? "Zone appended. " : "Diagram built. ") + planSummary(plan);
         var extra = plan.warnings.slice().concat(cableWarnings(items));
         if (notFound.length) extra.push("Placeholder used for: " + Array.from(new Set(notFound)).join(", "));

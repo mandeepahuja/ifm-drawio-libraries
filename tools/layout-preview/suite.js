@@ -62,5 +62,24 @@ Object.keys(sc.S).forEach((name) => {
   if (bad.length) row("hub rule: " + name, "IO-Link sensor on a hub: " + bad.join(","), false);
 });
 
+// Explicit master / port assignment (Quick Build: AL1422(PN2094, -, SM6020)): every device sits on its master, on its port
+{
+  const res = E.plan(sc.build("ports"), { sequential: true });
+  const byId = {}; res.nodes.forEach((x) => { byId[x.id] = x; });
+  const bad = [];
+  res.nodes.forEach((x) => {
+    if (!x.masterId) return;
+    const m = byId[x.masterId];
+    const port = E.portsFor(m).io[x.portNo - 1];
+    const c = res.cables.find((cc) => cc.tgt === x.id && cc.src === m.id);
+    if (x.parent !== m) bad.push(x.label + " not on its master");
+    else if (!c || Math.abs(c.ex - port.x) > 0.001 || Math.abs(c.ey - port.y) > 0.001) bad.push(x.label + " not on port X" + x.portNo);
+  });
+  row("explicit ports", bad.length ? bad.join("; ") : `ok, crossings=${res.score.crossings} through=${res.score.through}`, !bad.length && res.score.crossings === 0 && res.score.through === 0 && res.score.overlaps === 0);
+  const dup = sc.build("ports"); dup[5].portNo = 2; dup[7].portNo = 9;
+  const r2 = E.plan(dup, { sequential: true });
+  row("explicit ports: bad numbers warn", `${r2.warnings.length} warning(s)`, r2.warnings.length >= 2 && r2.stats.unplaced === 0);
+}
+
 console.log(failed ? `\n${failed} FAILED` : "\nall passed");
 process.exit(failed ? 1 : 0);
