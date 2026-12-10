@@ -114,11 +114,6 @@ Two options, depending on how soon you need it:
   no way to fetch it directly.
 
 ### Other quote-editor conveniences
-- **Load Starter Template** drops in a complete, already-labeled IO-Link
-  architecture (`ControlLogix PLC` over green M12 Ethernet to `AL1602` `XF1`,
-  `DN4012` 24V power supply to `XD1`, and 5 sensors — `O6D100`, `R1D102`,
-  `VVB306`, `PQC612`, `TW7000 x2` — wired to real M12 ports, plus
-  `Customer:` and `Discount:` labels) as a starting point for a new drawing.
 - **Export Diagram (.png)** downloads a flattened image of the current
   canvas, handy for pasting into an email or a customer-facing doc.
 - **Double-click empty canvas** opens draw.io's own shape picker with

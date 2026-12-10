@@ -126,7 +126,6 @@
   <div id="topbar">
     <span class="title">ifm Architecture &amp; Quote Generator</span>
     <button id="btnOpen">Open .drawio</button>
-    <button id="btnTemplate">Load Starter Template</button>
     <button id="btnQuickBuild">Quick Build</button>
     <button id="btnAutoWire">Auto-Wire</button>
     <button id="btnCablesFront">Bring Cables to Front</button>
@@ -483,31 +482,6 @@
     };
     reader.readAsText(f);
     fileOpen.value = "";
-  });
-
-  // ---------------------------------------------------------------------
-  // "Load Starter Template" ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â fetches a small real example diagram
-  // (IO-Link master + 2 sensors, with Customer/Discount/qty labels already
-  // placed) from this same site, so a new engineer can see every labeling
-  // convention in one working diagram and adapt it instead of starting
-  // from a blank canvas. Same-origin fetch, so no CORS issue.
-  // ---------------------------------------------------------------------
-  document.getElementById("btnTemplate").addEventListener("click", function () {
-    if (!ready) { toast("Editor still loading, try again in a moment.", "error"); return; }
-    if (hasCanvasContent && !window.confirm("Replace the current diagram with the starter template?")) return;
-    fetch("templates/starter-io-link-system.drawio")
-      .then(function (resp) {
-        if (!resp.ok) throw new Error("HTTP " + resp.status);
-        return resp.text();
-      })
-      .then(function (xml) {
-        document.getElementById("restoreBanner").style.display = "none";
-        loadDiagramIntoEditor(xml, "starter-io-link-system");
-        toast("Loaded starter template.", "success");
-      })
-      .catch(function (err) {
-        toast("Could not load template: " + err.message, "error", 8000);
-      });
   });
 
   // ---------------------------------------------------------------------
