@@ -30,9 +30,30 @@ Not sure what to type? Open **How to type it** inside the window and click **Bas
 - **Several of one part:** `4x PN2094`.
 - **A hub with its own sensors:** `AL2301(4x IF6123)`. A hub is itself one IO-Link device that plugs into a master port. Only standard (non IO-Link) sensors can plug into a hub. If you put an IO-Link sensor on a hub, the tool moves it to a master and tells you.
 - **A sensor that needs an IO-Link adapter:** put the sensor in brackets after the adapter, for example `DP2200(PN2094)`. The adapter plugs into a master port (black IO-Link cable) and the sensor plugs into the other end of the adapter (blue cable). Both go into the quote. `4x DP2200(PN2094)` gives four adapters, each with its own sensor. Add cable part numbers the usual way: `DP2200(PN2094 @ EVC001) @ EVC354`.
-- **Which sensors go on which master, and on which port:** put them in brackets after the master, in the **IO-Link Master(s)** box. The position is the port number: `AL1422(PN2094, SM6020, -, O6D100, DI, DO)` puts PN2094 on X1, SM6020 on X2, leaves X3 free, O6D100 on X4, a plain digital input (`DI`) on X5 and a digital output (`DO`) on X6. Jump to a port with `X5: PN2094`. Four-port masters have X1 to X4, eight-port masters X1 to X8. For two masters with different sensors, list them separately: `AL1422(PN2094, SM6020), AL1422(O6D100, TW7000)`. Hubs, adapters and quantities work inside the brackets (`AL1422(DP2200(PN2094), AL2301(4x IF6123), 2x SM6020)`). If you list a plain master with its cables in the master box (`AL1422 @ E12283 | EVC354`) and the masters with port lists in the Sensors box, the port lists are moved onto the plain master(s) in order, so you do not get extra masters. Anything you put in the **Sensors** box instead is placed automatically on the masters' free ports. `DI` and `DO` are drawn as grey boxes and have no part number, so they are not in the quote.
+- **Which sensors go on which master, and on which port:** see *Several masters and ports* below.
 - **Add to an existing diagram:** tick *Append as a new skid / zone*. Your current diagram stays and the new zone is added beside it.
 - **Share your setup:** **Copy Share Link** gives a link that rebuilds the same diagram for a colleague.
+
+### Several masters and ports
+
+By default the sensors are spread over the masters automatically. To choose, put the sensors in brackets after each master. **The position in the brackets is the port number** (X1, X2, X3 ...). A four-port master has X1 to X4, an eight-port master X1 to X8.
+
+| You type | What you get |
+|---|---|
+| `AL1422(PN2094, SM6020, -, O6D100, DI, DO)` | PN2094 on X1, SM6020 on X2, X3 left free (`-`), O6D100 on X4, a plain digital input on X5, a plain digital output on X6 |
+| `AL1422(PN2094, X5: SM6020)` | `X5:` jumps to port 5 |
+| `AL1422(PN2094, SM6020), AL1422(O6D100, TW7000)` | Two masters, each with its own sensors |
+| `AL1422(PN2094) @ E12283 \| EVC354, AL1422(TW7000) @ E12283 \| EVC354` | The same, with the Ethernet and 24 V cable part numbers of each master |
+| `AL1422(DP2200(PN2094), AL2301(4x IF6123), 2x SM6020)` | Adapters, hubs and quantities all work inside the brackets |
+
+Good to know:
+
+- **Type everything in the *IO-Link Master(s)* box.** That is the simplest way. You can type the cables before or after the brackets: `AL1422 @ E12283 | EVC354 (PN2094)` and `AL1422(PN2094) @ E12283 | EVC354` mean the same thing.
+- If you type a plain master (for example `AL1422 @ E12283 | EVC354`) in the master box and the masters with port lists in the *Sensors* box, the port lists are moved onto the plain master(s) in order. You do not get extra masters.
+- Anything left in the *Sensors* box is placed automatically on a free port.
+- `DI` and `DO` are drawn as grey boxes. They have no part number, so they are not in the quote.
+- A port number that does not exist, or is used twice, gives a warning and that device goes on a free port instead.
+- `2x AL1422(...)` puts the brackets on the first master only. List masters separately when they differ.
 
 ---
 

@@ -1446,6 +1446,9 @@
         if (!piece || /^(-+|none|free|empty)$/i.test(piece)) { pos++; return; }
       }
       if (/^none$/i.test(piece)) return;
+      // "AL1422 @ E12283 | EVC354 (PN2094, SM6020)": cables typed before the brackets mean the same as after them
+      var swap = piece.match(/^([^()@]*?)@([^()]*?)\s*\((.*)\)\s*$/);
+      if (swap) piece = swap[1].trim() + "(" + swap[3] + ") @ " + swap[2].trim();
       var cables = null;
       var at = topLevelIndex(piece, "@");
       if (at >= 0) { cables = parseCableSpec(piece.slice(at + 1)); piece = piece.slice(0, at).trim(); }
