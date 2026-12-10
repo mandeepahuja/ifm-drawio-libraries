@@ -160,6 +160,7 @@
           <span class="qbDim">Try an example:</span>
           <button type="button" id="qbEx1">Basic system</button>
           <button type="button" id="qbEx2">With cable part numbers</button>
+          <button type="button" id="qbEx3">Two masters, all features</button>
         </div>
       </details>
       <div class="section">
@@ -1949,9 +1950,23 @@
       var el = document.getElementById(id);
       el.value = vals[id] || "";
     });
+    ["qbCustomer", "qbDiscount"].forEach(function (id) {
+      if (vals[id] !== undefined) document.getElementById(id).value = vals[id];
+    });
     hideSuggest();
     schedulePreview();
   }
+  // Example 3 uses nearly every feature: two masters with ports (X1..), cable part numbers, an analog sensor behind a DP2200
+  // adapter, a hub, plain DI / DO, a wirable connector with bulk cable, a quantity and an IoT gateway.
+  document.getElementById("qbEx3").addEventListener("click", function () {
+    fillExample({
+      qbPlc: "CONTROLLOGIX", qbPsu: "DN4012",
+      qbMaster: "AL1422(PN2094 @ EVC354, DP2200(PA3509), -, O6D100 @ EVC810 + E11686 12 m, DI, DO, AL2301(4x IF6123)) @ E12283 | EVC354, " +
+        "AL1340(TW7000, VVB306, X4: R1D102) @ E12283 | EVC354",
+      qbSensors: "AE2400 @ E12283, 2x SM6020",
+      qbCustomer: "Acme Foods", qbDiscount: "10"
+    });
+  });
   document.getElementById("qbEx1").addEventListener("click", function () {
     fillExample({ qbPlc: "CONTROLLOGIX", qbPsu: "DN4012", qbMaster: "AL1422", qbSensors: "PN2094, SM6020, O6D100, TW7000, 2x VVB306" });
   });

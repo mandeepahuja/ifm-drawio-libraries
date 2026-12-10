@@ -13,7 +13,7 @@ Quick Build turns a list of ifm part numbers into a finished, wired architecture
 3. Read the **Preview** at the bottom of the window (see section 4).
 4. Click **Build Diagram**.
 
-Not sure what to type? Open **How to type it** inside the window and click **Basic system** or **With cable part numbers** to see a working example.
+Not sure what to type? Open **How to type it** inside the window and click **Basic system**, **With cable part numbers** or **Two masters, all features** to see a working example.
 
 ### The boxes
 
