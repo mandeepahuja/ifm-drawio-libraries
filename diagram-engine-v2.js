@@ -1314,6 +1314,20 @@
     return out;
   }
 
+  // v2: when nothing sits above the first row of devices (no controller, switch or top sensors) slide the finished drawing up, so the page
+  // has no empty band under the title block (title, customer line and legend end at about y = 110)
+  function normalizeTop(res) {
+    var topMost = Infinity;
+    res.nodes.forEach(function (n) { topMost = Math.min(topMost, n.y - 26); });
+    res.cables.forEach(function (c) { (c.wps || []).forEach(function (p) { topMost = Math.min(topMost, p.y); }); });
+    var shift = topMost > 120 ? Math.round(topMost - 120) : 0;
+    if (!shift) return;
+    res.nodes.forEach(function (n) { n.y -= shift; });
+    res.cables = res.cables.map(function (c) { return Object.assign({}, c, { wps: (c.wps || []).map(function (p) { return { x: p.x, y: p.y - shift }; }) }); });
+    res.bounds = { w: res.bounds.w, h: Math.max(560, res.bounds.h - shift) };
+    res.score = score(res);
+  }
+
   // plans every candidate layout, grid-routes the most promising ones and keeps the lowest cost
   // (opts.quick: single default layout, hand routing only - for the live preview, which only needs capacity and warnings)
   function plan(nodes, opts) {
@@ -1358,6 +1372,7 @@
       if (c.score.fit < base.score.fit + 0.03) return;
       if (c.score.fit > pick.score.fit + 0.005 || (Math.abs(c.score.fit - pick.score.fit) <= 0.005 && c.score.cost < pick.score.cost)) pick = c;
     });
+    normalizeTop(pick);
     assignLabels(pick);
     return pick;
   }
