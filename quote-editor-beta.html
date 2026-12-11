@@ -1657,7 +1657,7 @@
   function hasCables(items) { return items.some(function (it) { return !!it.cables; }); }
 
   // masters and switches have two incoming cables (Ethernet, then 24 V); everything else has one
-  function linkNames(role) { return (role === "master" || role === "switch") ? ["Ethernet cable", "24 V cable"] : ["Cable"]; }
+  function linkNames(role) { return (role === "master" || role === "switch" || role === "cr") ? ["Ethernet cable", "24 V cable"] : ["Cable"]; }
 
   function cableLabelHtml(link) {
     return link.map(function (p) { return p.pn + (p.leg ? " (leg " + p.leg + ")" : "") + (p.meters ? " (" + fmtNum(p.meters) + " m)" : ""); }).join("<br>");
@@ -1944,13 +1944,13 @@
         });
         var itemById = {};
         items.forEach(function (it) { itemById[it.id] = it; });
-        // masters and switches: first cable of the item labels the Ethernet link, second the 24 V link
+        // masters, switches and controllers: first cable of the item labels the Ethernet link, second the 24 V link
         function cableLabelFor(c) {
           var s = itemById[c.src];
           if (s && s.role === "gateway" && s.cables && s.cables[0]) return cableLabelHtml(s.cables[0]);
           var t = itemById[c.tgt];
           if (!t || !t.cables) return "";
-          var link = t.cables[(t.role === "master" || t.role === "switch") && c.kind === "pwr" ? 1 : 0];
+          var link = t.cables[(t.role === "master" || t.role === "switch" || t.role === "cr") && c.kind === "pwr" ? 1 : 0];
           return link ? cableLabelHtml(link) : "";
         }
         var cableLabels = plan.cables.map(cableLabelFor);
