@@ -156,5 +156,50 @@ Object.keys(sc.S).forEach((name) => {
   row("hub: sensor ports", got, Object.keys(want).every((k) => cap(k) === want[k]));
 }
 
+// Splitters: a signal splitter is a device on a port with its two sensors on sockets A and B; a Y cable is not a device
+{
+  const shapes = require("./shapes.json");
+  let q = 0;
+  const mk = (label, role, extra, shape) => Object.assign({ id: "s" + q++, label, role, w: shapes[shape || label].w, h: shapes[shape || label].h, points: shapes[shape || label].points }, extra || {});
+  const base = () => [mk("CONTROLLOGIX", "plc"), mk("DN4012", "psu"), mk("AL1422", "master")];
+  const clean = (r) => r.score.crossings === 0 && r.score.through === 0 && r.score.overlaps === 0;
+  // one splitter with two sensors: three plain sensor cables (port to plug, A, B), nothing IO-Link, no warnings
+  let nodes = base(); const spl = mk("EBC113", "sensor"); nodes.push(spl, mk("IF6123", "sensor", { viaId: spl.id }), mk("IF6123", "sensor", { viaId: spl.id }));
+  let r = E.plan(nodes, { sequential: true });
+  row("splitter: two sensors", `sio=${r.stats.sio} io=${r.stats.io} warnings=${r.warnings.length} cr=${r.score.crossings}`, r.stats.sio === 3 && r.stats.io === 0 && !r.warnings.length && clean(r));
+  // a third sensor does not fit: it gets a port of its own, with a warning
+  nodes = base(); const s3 = mk("EBC113", "sensor"); nodes.push(s3, mk("IF6123", "sensor", { viaId: s3.id }), mk("IF6123", "sensor", { viaId: s3.id }), mk("IF6123", "sensor", { viaId: s3.id }));
+  r = E.plan(nodes, { sequential: true });
+  row("splitter: third sensor", `warnings=${r.warnings.length} io=${r.stats.io}`, r.warnings.length === 1 && /only 2 sockets/.test(r.warnings[0]) && r.stats.io === 1 && clean(r));
+  // an IO-Link sensor on a splitter warns
+  nodes = base(); const s4 = mk("EBC113", "sensor"); nodes.push(s4, mk("PN2094", "sensor", { viaId: s4.id }), mk("IF6123", "sensor", { viaId: s4.id }));
+  r = E.plan(nodes, { sequential: true });
+  row("splitter: IO-Link sensor", `warnings=${r.warnings.length}`, r.warnings.some((w) => /IO-Link device/.test(w)));
+  // a splitter on a hub port (AL2301, two signals per port) is fine; on an AL5121 pin (one signal) it warns
+  const onHub = (hubLabel) => {
+    const n2 = base(); const h = mk(hubLabel, "hub"); const sp = mk("EBC113", "sensor", { hubId: h.id });
+    n2.push(h, sp, mk("IF6123", "sensor", { viaId: sp.id }), mk("IF6123", "sensor", { viaId: sp.id }));
+    return E.plan(n2, { sequential: true });
+  };
+  r = onHub("AL2301"); row("splitter: on AL2301", `warnings=${r.warnings.length} cr=${r.score.crossings}`, !r.warnings.length && clean(r));
+  r = onHub("AL5121"); row("splitter: on AL5121", `warnings=${r.warnings.length}`, r.warnings.some((w) => /one signal per pin/.test(w)));
+  // power splitters: the supply feeds the splitter, the splitter feeds the devices the supply would have powered directly
+  const pw = (spl) => {
+    const n2 = [mk("CONTROLLOGIX", "plc"), mk("DN4012", "psu"), mk("AL3050", "switch"), mk("AL1422", "master"), mk("CR1203", "cr", {}, "AE2400"), mk(spl, "pwrsplit")];
+    return E.plan(n2, { sequential: true });
+  };
+  r = pw("E12787");
+  let split = r.nodes.find((x) => x.label === "E12787");
+  row("power Y splitter", `pwr cables=${r.stats.pwr} from splitter=${r.cables.filter((c) => c.src === split.id).length} warnings=${r.warnings.length} cr=${r.score.crossings}`,
+    r.cables.filter((c) => c.tgt === split.id).length === 1 && r.cables.filter((c) => c.src === split.id).length === 2 && !r.warnings.length && clean(r));
+  r = pw("E12789"); split = r.nodes.find((x) => x.label === "E12789");
+  row("power H splitter", `from splitter=${r.cables.filter((c) => c.src === split.id).length} warnings=${r.warnings.length}`, r.cables.filter((c) => c.src === split.id).length === 3 && !r.warnings.length && clean(r));
+  // a power splitter without a supply warns instead of throwing
+  r = E.plan([mk("CONTROLLOGIX", "plc"), mk("AL1422", "master"), mk("E12787", "pwrsplit")], { sequential: true });
+  row("power splitter, no supply", `warnings=${r.warnings.length}`, r.warnings.some((w) => /needs a 24 V power supply/.test(w)));
+  // lookups
+  row("splitter tables", "classify / info", E.classifyLabel("E12789") === "pwrsplit" && E.classifyLabel("EBC113") === null && E.splitterInfo("EBC113").kind === "s" && E.splitterInfo("E11566").kind === "x" && E.isYCable("EVC682") && !E.isYCable("EBC113"));
+}
+
 console.log(failed ? `\n${failed} FAILED` : "\nall passed");
 process.exit(failed ? 1 : 0);

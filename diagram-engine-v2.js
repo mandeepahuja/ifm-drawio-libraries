@@ -47,7 +47,21 @@
     return /^(PN|PQ|SM|SA|SB|SD|SF|SI|SU|SV|SL|SP|TW|TN|TA|TV|TM|TD|TT|TP|LR|LMT|LMC|LDL|LDH|LK|LT|VVB|VVQ|VSA|VSE|VSP|O6D|O5D|O3D|O2D|O1D|OGD|R1D|JN|DI|DP)\w*/.test(s) || /IO-LINK/.test(s);
   }
 
-  function classifyOne(s) {    if (/\bMANAGED SWITCH\b|\bETHERNET SWITCH\b|^AL3[01]\w\w$/.test(s)) return "switch";
+  // Splitters and Y cables of the ifm US connection-technology catalog (categories 280_030_020_010 and 280_010_020_030, 2026-12).
+  // kind: "s" signal splitter (A-coded: one plug to the port, sockets A and B for two sensors; plug pin 4 goes to A and pin 2 to B),
+  // "p" L-coded power splitter (one plug from the supply, two or three sockets to the devices), "x" PNI T splitter (one 8-pin sensor to two ports).
+  var SPLIT = {"E10802":["s",2,"plug 4p A, socket 3p A"],"E11566":["x",2,""],"E11569":["s",2,""],"E11696":["x",2,""],"E12269":["s",2,"plug 4p A, socket 3p A"],"E12787":["p",2,"plug 5p L, socket 5p L"],"E12788":["p",2,"plug 5p L, socket 5p L"],"E12789":["p",3,"plug 5p L, socket 5p L"],"EBC112":["s",2,"plug 4p A, socket 3p A"],"EBC113":["s",2,"plug 4p A, socket 3p A"],"EBC114":["s",2,"plug 5p A, socket 5p A"],"EBC115":["s",2,"plug 5p A, socket 4p A"],"EBC116":["s",2,"plug 5p A, socket 5p A"],"EBC117":["s",2,"plug 5p A, socket 4p A"],"EBC118":["s",2,"plug 4p A, socket 4p A"],"EBC162":["s",2,"plug 4p A, socket 5p A"],"EBF006":["s",2,"plug 4p A, socket 3p A"],"EBF007":["s",2,"plug 5p A, socket 5p A"],"EBF008":["s",2,"plug 5p A, socket 5p A"],"EBF009":["s",2,"plug 5p A, socket 5p A"],"EBF010":["s",2,"plug 5p A, socket 4p A"],"EBF011":["s",2,"plug 5p A, socket 5p A"],"EBF012":["s",2,"plug 4p A, socket 3p A"],"EBT006":["s",2,"plug 4p A, socket 3p A"],"EBT010":["s",2,"plug 5p A, socket 4p A"],"EBT012":["s",2,"plug 4p A, socket 3p A"]};
+  var YCABLE = {"E11228":1,"E12068":1,"E12405":1,"E12546":1,"E12547":1,"E12548":1,"E12552":1,"E12553":1,"E12554":1,"E12561":1,"E12562":1,"E12563":1,"E12640":1,"E12682":1,"E12683":1,"E12684":1,"E12685":1,"E12686":1,"E12687":1,"E12723":1,"E3R100":1,"E3R101":1,"E3R102":1,"E3R109":1,"E70203":1,"EC3148":1,"EVC431":1,"EVC432":1,"EVC433":1,"EVC434":1,"EVC435":1,"EVC436":1,"EVC437":1,"EVC438":1,"EVC439":1,"EVC496":1,"EVC503":1,"EVC504":1,"EVC508":1,"EVC510":1,"EVC517":1,"EVC519":1,"EVC522":1,"EVC614":1,"EVC618":1,"EVC619":1,"EVC621":1,"EVC623":1,"EVC642":1,"EVC682":1,"EVC693":1,"EVC694":1,"EVC695":1,"EVC696":1,"EVC801":1,"EVC808":1,"EVC843":1,"EVC847":1,"EVC848":1,"EVC854":1,"EVC862":1,"EVCA04":1,"EVCA47":1,"EVCA52":1,"EVCC58":1,"EVCC59":1,"EVCC60":1,"EVCC61":1,"EVCC62":1,"EVCC63":1,"EVCC64":1,"EVCC65":1,"EVCC66":1,"EVCC67":1,"EVCC68":1,"EVCC69":1,"EVCC70":1,"EVCC73":1,"EVCC92":1,"EVF329":1,"EVF330":1,"EVF331":1,"EVF332":1,"EVF333":1,"EVF334":1,"EVF651":1,"EVF693":1,"EVF694":1,"EVF695":1,"EVF696":1,"EVF770":1,"EVF771":1,"EVF772":1,"EVF773":1,"EVF774":1,"EVF775":1,"EVF776":1,"EVM062":1,"EVM063":1,"EVM064":1,"EVM093":1,"EVM122":1,"EVM123":1,"EVT329":1,"EVT330":1,"EVT331":1,"EVT332":1,"EVT333":1,"EVT334":1,"EVT335":1,"EVT336":1,"EVT337":1,"EVT338":1,"EVT339":1,"EVT340":1,"EVT341":1,"EVT346":1,"EVT347":1,"EVT348":1,"EVT440":1,"EVW108":1,"EVW110":1,"EVW164":1,"EY5053":1,"EY5054":1};
+
+  function splitterInfo(label) {
+    var r = SPLIT[String(label || "").toUpperCase().replace(/\s+/g, "")];
+    return r ? { kind: r[0], outs: r[1], info: r[2] } : null;
+  }
+  function sigSplitter(label) { var r = splitterInfo(label); return r && r.kind === "s" ? r : null; }
+  function isYCable(label) { return !!YCABLE[String(label || "").toUpperCase().replace(/\s+/g, "")]; }
+
+  function classifyOne(s) {
+    if (SPLIT[s] && SPLIT[s][0] === "p") return "pwrsplit";    if (/\bMANAGED SWITCH\b|\bETHERNET SWITCH\b|^AL3[01]\w\w$/.test(s)) return "switch";
     if (/^CR1\d{3}$|^E2M\w{3}$/.test(s)) return "cr";
     if (/CONTROLLOGIX|ROCKWELL|SIEMENS|S7-1[25]00|LOGO!|SINUMERIK|EDGE PC|\bPLC\b/.test(s) ||
         /^CR(7\d\d|4\d\d|0\d{3}|25\d\d)S?$/.test(s) || /^AE(31|34)\w\w$|^QHA2\w\w$/.test(s)) return "plc";
@@ -153,11 +167,22 @@
     } else if (n.role === "plc") {
       out.eth = len ? { x: pts[0][0], y: pts[0][1], dir: pts[0][0] >= 0.5 ? "east" : "west", m12: true }
                     : { x: 1, y: 0.5, dir: "east", m12: false };
+    } else if (n.role === "pwrsplit") {
+      // L-coded power splitter: pts[0] is the plug from the supply, the others are the sockets to the devices; each port leaves through the nearest edge
+      var edgePort = function (q) {
+        var dl = q[0], dr = 1 - q[0], dt = q[1], db = 1 - q[1], m = Math.min(dl, dr, dt, db);
+        return { x: q[0], y: q[1], dir: m === dt ? "north" : m === db ? "south" : m === dl ? "west" : "east", m12: true };
+      };
+      out.inP = len ? edgePort(pts[0]) : { x: 0.9, y: 0.4, dir: "east", m12: true };
+      out.outs = [];
+      for (i = 1; i < len; i++) out.outs.push(edgePort(pts[i]));
     } else {
       out.entry = len ? vertPort(pts[0]) : { x: 0.5, y: 0.02, dir: "north", m12: true };
-      // inline adapters (DP2200 and friends): the other end of the housing takes the sensor that sits behind it
+      // inline adapters (DP2200 and friends): the other end of the housing takes the sensor that sits behind it.
+      // A signal splitter has all its sockets (A, B) behind it, wherever they sit on the picture
       out.behind = [];
-      for (i = 1; i < len; i++) if (pts[i][1] > 0.5) out.behind.push(vertPort(pts[i]));
+      var isSplit = !!sigSplitter(label);
+      for (i = 1; i < len; i++) if (isSplit || pts[i][1] > 0.5) out.behind.push(vertPort(pts[i]));
     }
     return out;
   }
@@ -188,7 +213,7 @@
     var warnings = [];
     var cables = [];
     var stats = { eth: 0, pwr: 0, io: 0, sio: 0, unplaced: 0 };
-    var R = { plc: [], cr: [], psu: [], switch: [], master: [], hub: [], sensor: [], gateway: [] };
+    var R = { plc: [], cr: [], psu: [], switch: [], master: [], hub: [], sensor: [], gateway: [], pwrsplit: [] };
     var byId = {};
 
     nodes.forEach(function (n, i) {
@@ -196,6 +221,7 @@
       n._ox = n.x || 0; n._oy = n.y || 0;
       n.isCr = n.role === "cr" || n.role === "gateway" || isEdgeBox(n);
       n.ports = portsFor(n);
+      n.splitInfo = n.role === "sensor" && !n.pairOf ? sigSplitter(n.label) : null;
       byId[n.id] = n;
       (R[n.role] || R.sensor).push(n);
     });
@@ -203,6 +229,11 @@
     var plcs = R.plc.slice();
     var displays = R.cr.slice();
     var gateways = R.gateway.slice();
+    var pwrsplits = R.pwrsplit.slice();
+    nodes.forEach(function (n) {
+      var si = splitterInfo(n.label);
+      if (si && si.kind === "x") warnings.push(n.label + " fans one 8-pin pressure sensor out to two ports. It is not drawn as a splitter; it is only counted in the quote.");
+    });
     if (!plcs.length && displays.length) {
       var first = displays.shift();
       first.role = "plc"; first.isCr = true;
@@ -270,8 +301,14 @@
       // a sensor behind an adapter (e.g. an analog sensor behind a DP2200) hangs off the adapter, not off a master
       var ad = s.viaId && byId[s.viaId];
       if (ad && ad !== s && ad.role === "sensor" && ad.ports.behind && ad.ports.behind.length) {
-        ad.behind.push(s); s.behindOf = ad;
-        return;
+        if (ad.splitInfo && ad.behind.length >= ad.ports.behind.length) {
+          warnings.push(ad.label + " has only " + ad.ports.behind.length + " sockets (A and B). " + s.label + " is wired to a port of its own instead.");
+          ad = null;
+        } else {
+          if (ad.splitInfo && isIoLinkDevice(s.label)) warnings.push(s.label + " is an IO-Link device: a splitter (" + ad.label + ") carries two plain switching signals, not IO-Link. Give it a master port of its own.");
+          ad.behind.push(s); s.behindOf = ad;
+          return;
+        }
       }
       // anything else typed in brackets after a sensor is an accessory (bracket, cover, display ...): it hangs below the
       // sensor, takes no port, and is only joined by a cable when it was given one
@@ -362,6 +399,13 @@
       if (tooMany.length) warnings.push("A master port has only two signal pins (MP1 and MP2): " + tooMany.join(", ") + " has more than two signals.");
     });
 
+    masters.concat(placedHubs).forEach(function (P) {
+      var spp = P.role === "hub" ? signalsPerPort(P.label) : 2;
+      P.kids.forEach(function (k) {
+        if (k.splitInfo && spp < 2) warnings.push(P.label + " carries one signal per " + (P.ports.io.length >= 16 ? "pin" : "port") + ", so the splitter " + k.label + " cannot give it two sensors.");
+      });
+    });
+
     // 3. layout -----------------------------------------------------
     var y = L.plcY;
     plcs.forEach(function (n) { n.x = L.leftX; n.y = y; y += n.h + 70; });
@@ -408,7 +452,10 @@
     function groupW(k) {
       var w = Math.max(k.w, labelW(k));
       (k.riders || []).forEach(function (r) { w += Math.max(r.w, labelW(r)) + 14; });
-      return w;
+      // the sensors hanging on a splitter or adapter sit side by side under it
+      var bw = 0;
+      (k.behind || []).forEach(function (b) { bw += Math.max(b.w, labelW(b)) + 14; });
+      return Math.max(w, bw - 14);
     }
     // width of one sensor column under a hub
     function kidW(h) {
@@ -663,13 +710,15 @@
     // sensors behind an adapter sit directly below it
     nodes.forEach(function (a) {
       if (!a.behind || !a.behind.length) return;
+      // each sensor gets room for its own part number, so neighbouring labels do not run together
       var total = 0;
-      a.behind.forEach(function (k) { total += k.w; });
-      total += 30 * (a.behind.length - 1);
+      a.behind.forEach(function (k) { total += Math.max(k.w, labelW(k)) + 14; });
+      total -= 14;
       var bx = a.x + a.w / 2 - total / 2;
       a.behind.forEach(function (k) {
-        k.x = Math.round(bx); k.y = Math.round(a.y + a.h + 70);
-        bx += k.w + 30;
+        var cw = Math.max(k.w, labelW(k));
+        k.x = Math.round(bx + (cw - k.w) / 2); k.y = Math.round(a.y + a.h + 70);
+        bx += cw + 14;
       });
     });
 
@@ -743,6 +792,33 @@
       if (srcShift > 0) srcNodes.forEach(function (n) { n.x += srcShift; });
       else srcShift = 0;
     }
+
+    // power splitters sit where the cable from the supply and the cables to the devices it will feed are shortest
+    pwrsplits.forEach(function (sp, si) {
+      var psu = psus.length ? psus[si % psus.length] : null;
+      if (!psu) { sp.x = 40; sp.y = 40; return; }
+      // the devices the supply powers directly, in the order the cables are made: first master, switches, then controllers / displays / gateways
+      var feeds = [];
+      if (masters[0] && masters[0].ports.pwrIn) feeds.push({ n: masters[0], p: masters[0].ports.pwrIn });
+      switches.forEach(function (s) { if (s.ports.pwrIn) feeds.push({ n: s, p: s.ports.pwrIn }); });
+      plcs.concat(displays, gateways).forEach(function (d) { if (d.isCr && d.ports.pwr) feeds.push({ n: d, p: d.ports.pwr }); });
+      feeds = feeds.slice(0, sp.ports.outs.length);
+      var po = psu.ports.outs[0], from = { x: psu.x + psu.w * po.x, y: psu.y + psu.h * po.y };
+      var tos = feeds.map(function (f) { return { x: f.n.x + f.n.w * f.p.x, y: f.n.y + f.n.h * f.p.y }; });
+      var best = null, bestCost = Infinity;
+      for (var gy = 20; gy < 700; gy += 20) {
+        for (var gx = 20; gx < 1600; gx += 20) {
+          var blocked = nodes.some(function (o) {
+            return o !== sp && o.x != null && !(o.role === "pwrsplit") && gx - 30 < o.x + o.w && o.x - 30 < gx + sp.w && gy - 40 < o.y + o.h && o.y - 40 < gy + sp.h;
+          });
+          if (blocked) continue;
+          var cx = gx + sp.w / 2, cy = gy + sp.h / 2, cost = Math.abs(cx - from.x) + Math.abs(cy - from.y);
+          tos.forEach(function (q) { cost += Math.abs(cx - q.x) + Math.abs(cy - q.y); });
+          if (cost < bestCost) { bestCost = cost; best = [gx, gy]; }
+        }
+      }
+      sp.x = best ? best[0] : 40; sp.y = best ? best[1] : 40;
+    });
 
     nodes.forEach(function (n) {
       if (n.x == null) n.x = 0;
@@ -944,6 +1020,21 @@
       cable("pwr", psu, d, COLORS.pwr, op, d.ports.pwr,
         [{ x: oa.x, y: by }, { x: ab(d, d.ports.pwr).x, y: by }]);
     });
+    // power splitters (L-coded Y / H): the supply feeds the splitter and the splitter feeds the first devices the supply would have powered directly
+    pwrsplits.forEach(function (sp, si) {
+      var psu = psus.length ? psus[si % psus.length] : null;
+      if (!psu) { warnings.push(sp.label + " needs a 24 V power supply to be fed from."); return; }
+      var take = [];
+      cables.forEach(function (c) { if (c.kind === "pwr" && c.src === psu.id && take.length < sp.ports.outs.length) take.push(c); });
+      if (!take.length) { warnings.push(sp.label + " has nothing to feed: no device is powered straight from " + psu.label + "."); return; }
+      var first = take[0];
+      cables = cables.filter(function (c) { return take.indexOf(c) < 0; });
+      stats.pwr -= take.length;
+      cable("pwr", psu, sp, COLORS.pwr, { x: first.ex, y: first.ey, dir: first.srcDir, m12: first.plugStart }, sp.ports.inP, []);
+      take.forEach(function (c, i) {
+        cable("pwr", sp, byId[c.tgt], COLORS.pwr, sp.ports.outs[i], { x: c.enx, y: c.eny, dir: c.tgtDir, m12: c.plugEnd }, []);
+      });
+    });
     if (!psus.length && masters.length) warnings.push("No 24 V DC power supply: master power ports are left open.");
     if (!plcs.length && !sw && masters.some(function (m) { return m.ports.ethIn; })) warnings.push("No PLC or switch: master Ethernet ports are left open.");
 
@@ -955,7 +1046,7 @@
       var rightPorts = part.east.slice(part.top.length);
       part.top.forEach(function (k, i) {
         var kp = k.ports.entry, ka = ab(k, kp), pa = ab(P, topPorts[i]);
-        cable(ik, P, k, ic, topPorts[i], kp, [{ x: ka.x, y: pa.y }]);
+        cable(k.splitInfo ? "sio" : ik, P, k, k.splitInfo ? COLORS.sio : ic, topPorts[i], kp, [{ x: ka.x, y: pa.y }]);
       });
       var nR = part.right.length;
       part.right.forEach(function (k, i) {
@@ -969,7 +1060,7 @@
           var sg = k.x + k.w + 16, uy = k.y + k.h + 36 + rank * 8;
           wps = [{ x: sg, y: pa.y }, { x: sg, y: uy }, { x: ka.x, y: uy }];
         }
-        cable(ik, P, k, ic, port, kp, wps);
+        cable(k.splitInfo ? "sio" : ik, P, k, k.splitInfo ? COLORS.sio : ic, port, kp, wps);
       });
       var nL = part.left.length;
       part.left.forEach(function (k, i) {
@@ -984,7 +1075,7 @@
           var sg = k.x - 16, uy = k.y + k.h + 36 + depth * 8;
           wps = [{ x: lane, y: pa.y }, { x: lane, y: ry }, { x: sg, y: ry }, { x: sg, y: uy }, { x: ka.x, y: uy }];
         }
-        cable(ik, P, k, ic, port, kp, wps);
+        cable(k.splitInfo ? "sio" : ik, P, k, k.splitInfo ? COLORS.sio : ic, port, kp, wps);
       });
       // a second sensor on the same port: its cable leaves the same socket
       part.top.concat(part.right, part.left).forEach(function (k) {
@@ -1162,7 +1253,14 @@
     segs.forEach(function (s) {
       var c = res.cables[s.ci];
       res.nodes.forEach(function (n) {
-        if (n.id === c.src || n.id === c.tgt) return;
+        if (n.id === c.src || n.id === c.tgt) {
+          // v2: the cable of a sensor must reach its connector from outside, not run through the middle of the sensor itself
+          if (n.role !== "sensor" || n.id !== c.tgt || !(c.eny < 0.15 || c.eny > 0.85)) return;
+          var ix0 = n.x + 0.2 * n.w, ix1 = n.x + 0.8 * n.w, iy0 = n.y + 0.15 * n.h, iy1 = n.y + 0.85 * n.h;
+          if (horiz(s) ? (s.a.y > iy0 && s.a.y < iy1 && Math.min(s.a.x, s.b.x) < ix1 && Math.max(s.a.x, s.b.x) > ix0)
+            : (s.a.x > ix0 && s.a.x < ix1 && Math.min(s.a.y, s.b.y) < iy1 && Math.max(s.a.y, s.b.y) > iy0)) through++;
+          return;
+        }
         var x0 = n.x + 2, y0 = n.y + 2, x1 = n.x + n.w - 2, y1 = n.y + n.h - 2;
         if (horiz(s) ? (s.a.y > y0 && s.a.y < y1 && Math.min(s.a.x, s.b.x) < x1 && Math.max(s.a.x, s.b.x) > x0)
           : (s.a.x > x0 && s.a.x < x1 && Math.min(s.a.y, s.b.y) < y1 && Math.max(s.a.y, s.b.y) > y0)) through++;
@@ -1476,5 +1574,5 @@
     return pick;
   }
 
-  return { signalsPerPort: signalsPerPort, plan: plan, planOnce: planOnce, gridRoute: gridRoute, score: score, routes: routes, variantsFor: variantsFor, labelHits: labelHits, routeSegs: routeSegs, labelBox: labelBox, isIoLinkDevice: isIoLinkDevice, classifyLabel: classifyLabel, portsFor: portsFor, ioCapacity: ioCapacity, COLORS: COLORS };
+  return { splitterInfo: splitterInfo, isYCable: isYCable, signalsPerPort: signalsPerPort, plan: plan, planOnce: planOnce, gridRoute: gridRoute, score: score, routes: routes, variantsFor: variantsFor, labelHits: labelHits, routeSegs: routeSegs, labelBox: labelBox, isIoLinkDevice: isIoLinkDevice, classifyLabel: classifyLabel, portsFor: portsFor, ioCapacity: ioCapacity, COLORS: COLORS };
 });

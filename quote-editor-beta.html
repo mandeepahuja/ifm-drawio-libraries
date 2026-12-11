@@ -6,7 +6,7 @@
 <title>BETA - ifm Architecture &amp; Quote Generator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
-<script src="diagram-engine-v2.js?v=11"></script>
+<script src="diagram-engine-v2.js?v=15"></script>
 <style>
   :root {
     --ifm-orange: #F28C28;
@@ -152,6 +152,9 @@
           <tr><td>Choose what goes on a master's ports, in order X1, X2 ... (<code>-</code> = leave free, <code>DI</code> / <code>DO</code> = plain digital input / output)</td><td><code>AL1422(PN2094, SM6020, -, O6D100, DI, DO)</code></td></tr>
           <tr><td>Two plain signals on one port (<code>+</code> = same port). A Class A port (AL11 / AL13, AL14 / AL15 X5-X8) takes one DO; DO+DO needs Class B (AL14 / AL15 X1-X4)</td><td><code>AL1422(DI+DI, DI+DO, DO+DO)</code></td></tr>
           <tr><td>Two sensors on one hub port (the AL2301 and similar modules have two input pins per port). The AL5121 has 16 pins, one signal each</td><td><code>AL2301(8x IFS213+IFS213)</code>, <code>AL5121(16x IFS213)</code></td></tr>
+          <tr><td>Splitter (A-coded Y / T): the two sensors hang on its sockets A and B, and the splitter is drawn. A cable after <code>@</code> goes on the port-to-splitter link</td><td><code>AL2301(IF6123+IF6123 @ EBC113)</code>, <code>AL1422(EBC113(IF6123 @ EVC001, IF6123 @ EVC002) @ EVC003)</code></td></tr>
+          <tr><td>Y cable: two cables from one port, counted once in the quote (the second leg is labelled <code>(leg B)</code>)</td><td><code>AL2301(IF6123+IF6123 @ EVC682)</code></td></tr>
+          <tr><td>Power splitter (L-coded Y or H, E12787 / E12788 / E12789): type it in the power supply box; it feeds the first devices the supply powers directly</td><td><code>DN4012, E12788</code></td></tr>
           <tr><td>Two masters with different sensors</td><td><code>AL1422(PN2094, SM6020), AL1422(O6D100, X5: TW7000)</code></td></tr>
         </table>
         <ul class="qbHelpList">
@@ -787,6 +790,9 @@
             var q = parseInt(mQtyOnly[1] || mQtyOnly[2], 10);
             if (q > 0) { pageQtys.push({ qty: q, x: center.x, y: center.y }); continue; }
           }
+
+          // the second leg of a Y cable carries the same part number: one cable, counted once
+          if (/\(\s*leg\s*(?:b|2)\s*\)/i.test(text)) continue;
 
           var rawCandidate = text;
           var qty = 1;
@@ -1534,9 +1540,22 @@
         pair = parts.slice(1).map(function (x) { return x.trim().toUpperCase(); });
         tok = parts[0].trim();
       }
+      // "IF6123+IF6123 @ EBC113": the part after @ is a splitter, so the two sensors hang on its sockets A and B (a second link after | is the cable to its plug).
+      // "IF6123+IF6123 @ EVC682": a Y cable, drawn as two cables from the port: its second leg is labelled (leg B) so the quote counts the part once.
+      var pairCables = null, cpn = pair && cables && cables[0] && cables[0][0] ? cables[0][0].pn : null;
+      if (cpn && Engine.splitterInfo(cpn) && Engine.splitterInfo(cpn).kind === "s") {
+        var sideKids = [tok].concat(pair).map(function (x) { return { token: x.toUpperCase(), qty: 1, kids: null, cables: null, pair: null, port: null }; });
+        entries.push({ token: cpn, qty: qty, kids: sideKids, cables: cables.length > 1 ? [cables[1]] : null, pair: null, port: opts.ports ? pos : null });
+        if (opts.ports) pos += qty;
+        return;
+      }
+      if (cpn && Engine.isYCable(cpn)) {
+        cables = [[{ pn: cpn, meters: 0, leg: "A" }]];
+        pairCables = [[{ pn: cpn, meters: 0, leg: "B" }]];
+      }
       if (tok) {
         // Quick Build part labels are always upper case ("ae2400" -> "AE2400", "ControlLogix" -> "CONTROLLOGIX")
-        entries.push({ token: tok.toUpperCase(), qty: qty, kids: kids, cables: cables, pair: pair, port: opts.ports ? pos : null });
+        entries.push({ token: tok.toUpperCase(), qty: qty, kids: kids, cables: cables, pair: pair, pairCables: pairCables, port: opts.ports ? pos : null });
         if (opts.ports) pos += qty;
       }
     });
@@ -1560,7 +1579,7 @@
         for (var i = 0; i < e.qty; i++) {
           var it = add(e.token, fieldRole, hubId, e.cables, viaId, masterId, masterId && e.port ? e.port + i : null);
           // the sensors that share this port: same hub / master, but no port of their own
-          if (e.pair) e.pair.forEach(function (tk) { add(tk, fieldRole, hubId, e.cables, viaId, masterId, null).pairOf = it.id; });
+          if (e.pair) e.pair.forEach(function (tk) { add(tk, fieldRole, hubId, e.pairCables || e.cables, viaId, masterId, null).pairOf = it.id; });
           if (!e.kids) continue;
           if (it.role === "master") { if (i === 0) addEntries(e.kids, "sensor", null, null, it.id); }
           else if (it.role === "hub") { if (i === 0) addEntries(e.kids, "sensor", it.id, null, null); }
@@ -1639,7 +1658,7 @@
   function linkNames(role) { return (role === "master" || role === "switch") ? ["Ethernet cable", "24 V cable"] : ["Cable"]; }
 
   function cableLabelHtml(link) {
-    return link.map(function (p) { return p.pn + (p.meters ? " (" + fmtNum(p.meters) + " m)" : ""); }).join("<br>");
+    return link.map(function (p) { return p.pn + (p.leg ? " (leg " + p.leg + ")" : "") + (p.meters ? " (" + fmtNum(p.meters) + " m)" : ""); }).join("<br>");
   }
 
   function cableWarnings(items) {
@@ -1689,7 +1708,7 @@
         (it.cables || []).slice(0, linkNames(it.role).length).forEach(function (link, li) {
           link.forEach(function (p) {
             cableHtml += '<div class="qbCable"><b>' + htmlEsc(linkNames(it.role)[li]) + ":</b> " + htmlEsc(p.pn) + (p.meters ? " (" + fmtNum(p.meters) + " m)" : "") +
-              (p.rec ? " - " + htmlEsc(p.rec.d) + (p.rec.price ? " - $" + p.rec.price.toFixed(2) : "") : ' - <span class="qbBadge bad">Not found</span>') + "</div>";
+              (p.leg === "B" ? " - second leg of the same Y cable, counted once" : (p.rec ? " - " + htmlEsc(p.rec.d) + (p.rec.price ? " - $" + p.rec.price.toFixed(2) : "") : ' - <span class="qbBadge bad">Not found</span>')) + "</div>";
           });
         });
         html += '<tr><td>' + g.qty + '</td><td>' + htmlEsc(it.token) + (it.hubId ? ' <span class="qbDim">(on hub, standard sensor)</span>' : (it.viaId ? ' <span class="qbDim">(on ' + htmlEsc((items.filter(function (x) { return x.id === it.viaId; })[0] || {}).token || '') + ')</span>' : (it.portNo ? ' <span class="qbDim">(port X' + it.portNo + ')</span>' : ""))) + '</td><td>' + it.role + '</td><td><span class="qbBadge ' + badge[0] + '">' + badge[1] + "</span> " + detail + cableHtml + "</td></tr>";
