@@ -17,7 +17,7 @@
   var COLORS = { eth: "#5FB98E", pwr: "#FF0000", io: "#2E2E2E", sio: "#1F6FD1" };
   var L = {
     leftX: 56, plcY: 120, switchY: 100, masterY: 290, topRowBottom: 255,
-    rowGap: 56, kidGap: 44, sensorGap: 150, hubKidGap: 140, startNoSwitch: 110, minSlot: 76
+    rowGap: 56, kidGap: 44, sideClear: 60, sensorGap: 150, hubKidGap: 140, startNoSwitch: 110, minSlot: 76
   };
 
   // ------------------------------------------------------------------
@@ -347,7 +347,16 @@
       plcs.forEach(function (n) { n.y = yy; yy += n.h + 70; });
     }
 
-    var swX = L.leftX + 240, swRight = 0;
+    // v2 "row": power supply and controller side by side, bottoms level, so their bottom ports connect with short cables under them
+    // instead of one source wrapping around the other
+    var rowEnd = 0;
+    if (V.srcOrder === "row" && plcs.length && psus.length) {
+      var rx = L.leftX, rowBase = L.plcY + 150;
+      psus.forEach(function (n) { n.x = rx; n.y = rowBase - n.h; rx += n.w + 70; });
+      plcs.forEach(function (n) { n.x = rx; n.y = rowBase - n.h; rx += n.w + 70; });
+      rowEnd = rx;
+    }
+    var swX = Math.max(L.leftX + 240, rowEnd), swRight = 0;
     switches.forEach(function (n, i) {
       n.x = swX; n.y = L.switchY + i * (n.h + 40);
       swRight = Math.max(swRight, n.x + n.w);
@@ -363,7 +372,11 @@
       h._part.left.concat(h._part.right).forEach(function (k) { m = Math.max(m, k.w, labelW(k)); });
       return Math.max(84, m + 22);
     }
+    // v2 side layout: a hub whose sensors hang well below its neighbours does not reserve their width, so the sensor cluster tucks under the neighbours
+    var shareHub = false, plainMaxH = 0;
+    function hubShares(d) { return shareHub && d.role === "hub" && d._part && d.h + L.kidGap - 10 >= plainMaxH + 30; }
     function slotW(d) {
+      if (hubShares(d)) return Math.max(L.minSlot, d.w + 72);
       if (d.role === "hub" && d._part) {
         return Math.max(L.minSlot, d._part.left.length * kidW(d) + 36 + d.w + 36 + d._part.right.length * kidW(d));
       }
@@ -431,13 +444,62 @@
 
     // hub kids are split into a left and a right cluster that flank the hub
     hubs.forEach(function (h) { if (h.parent) h._part = partition(h, false); });
+    // v2 "side" layout: plain sensors beside the master (not below it) hang just under their own port instead of in one row below the master
+    var sideY = null;
     function placeIn(d, slotStart, sw, rowY) {
-      if (d.role === "hub" && d._part) {
+      if (d.role === "hub" && d._part && !hubShares(d)) {
         d.x = Math.round(slotStart + d._part.left.length * kidW(d) + 36);
       } else {
         d.x = Math.round(slotStart + sw / 2 - d.w / 2);
       }
-      d.y = rowY;
+      d.y = sideY && sideY[d.id] != null ? sideY[d.id] : rowY;
+    }
+
+    // v2: a run of plain sensors (hubs, adapters and accessories keep their own slot) can be staggered into two tiers: every second
+    // sensor sits one tier lower, so neighbouring labels share a column and the row needs about half the width
+    var minRun = V.stagger === 2 ? 2 : 3;
+    function isWide(d) { return d.role === "hub" || !!(d.behind && d.behind.length) || !!(d.acc && d.acc.length); }
+    function segments(list) {
+      var segs = [], i = 0;
+      while (i < list.length) {
+        var j = i;
+        if (V.stagger && !isWide(list[i])) { while (j < list.length && !isWide(list[j])) j++; }
+        if (j - i >= minRun) { segs.push({ items: list.slice(i, j), stag: true }); i = j; }
+        else { segs.push({ items: [list[i]], stag: false }); i++; }
+      }
+      return segs;
+    }
+    function stagLayout(items) {
+      var e = items.map(function (d) { return Math.max(d.w, labelW(d)) / 2; }), c = [];
+      items.forEach(function (d, i) {
+        if (i === 0) { c.push(e[0]); return; }
+        var v = c[i - 1] + Math.max(42, Math.max(e[i - 1], e[i]) + 12);
+        if (i > 1) v = Math.max(v, c[i - 2] + e[i - 2] + e[i] + 10);
+        c.push(v);
+      });
+      var upperH = 0;
+      items.forEach(function (d, i) { if (i % 2 === 0) upperH = Math.max(upperH, d.h); });
+      return { c: c, width: c[c.length - 1] + e[e.length - 1] + 6, tier: upperH + 44 + 12 * Math.floor(items.length / 2) };
+    }
+    function listWidth(list) {
+      var w = 0;
+      segments(list).forEach(function (s) { w += s.stag ? stagLayout(s.items).width : slotW(s.items[0]); });
+      return w;
+    }
+    function placeList(list, start, rowY) {
+      var x = start;
+      segments(list).forEach(function (s) {
+        if (s.stag) {
+          var sl = stagLayout(s.items);
+          s.items.forEach(function (d, i) { d.x = Math.round(x + sl.c[i] - d.w / 2); d.y = rowY + (i % 2 ? sl.tier : 0); });
+          x += sl.width;
+        } else {
+          var sw = slotW(s.items[0]);
+          placeIn(s.items[0], x, sw, rowY);
+          x += sw;
+        }
+      });
+      return x;
     }
 
     var stackRows = !!V.stack && masters.length > 1;
@@ -461,8 +523,16 @@
         m._newRow = true; m._rowGapY = Math.round(rowBottom + 25);
         rowBottom = 0;
       }
-      var leftW = 0;
-      part.left.forEach(function (d) { leftW += slotW(d); });
+      shareHub = !!V.side && !V.stagger;
+      plainMaxH = 0;
+      part.left.concat(part.right).forEach(function (d) {
+        if (d.role === "hub") return;
+        var hgt = d.h;
+        if (d.behind && d.behind.length) { var bh = 0; d.behind.forEach(function (k) { bh = Math.max(bh, k.h); }); hgt += 70 + bh; }
+        if (d.acc && d.acc.length) { var ah = 0; d.acc.forEach(function (k) { ah = Math.max(ah, k.h); }); hgt = Math.max(hgt, d.h + 46 + ah); }
+        plainMaxH = Math.max(plainMaxH, hgt);
+      });
+      var leftW = listWidth(part.left);
       // a hub next to the master may hang its inner sensor cluster under the master: that space is empty, because the sensors
       // sit lower than the hub body
       var lastL = part.left[part.left.length - 1], firstR = part.right[0];
@@ -471,16 +541,26 @@
       m.x = cursor + leftW + 70 - overL;
       m.y = L.masterY + rowOff;
       var rowY = m.y + m.h + L.rowGap;
+      sideY = null;
+      if (V.side && !V.stagger) {
+        sideY = {};
+        var rp = part.east.slice(part.top.length), nR0 = part.right.length;
+        var raise = function (k, port) {
+          if (!port || isWide(k) || entrySouth(k)) return;
+          var y = Math.round(m.y + m.h * port.y + L.sideClear);
+          if (y < rowY) sideY[k.id] = y;
+        };
+        part.left.forEach(function (k, i) { raise(k, part.west[i]); });
+        part.right.forEach(function (k, i) { raise(k, rp[nR0 - 1 - i]); });
+      }
 
       part.top.forEach(function (k, i) {
         k.x = m.x + m.w + 100 + i * L.sensorGap + Math.round((80 - k.w) / 2);
         k.y = L.topRowBottom + rowOff - k.h;
         if (!rowOff) topMin = Math.min(topMin, k.y);
       });
-      var lx = m.x - 40 + overL - leftW;
-      part.left.forEach(function (d) { var sw = slotW(d); placeIn(d, lx, sw, rowY); lx += sw; });
-      var rx = m.x + m.w + 30 - overR;
-      part.right.forEach(function (d) { var sw = slotW(d); placeIn(d, rx, sw, rowY); rx += sw; });
+      placeList(part.left, m.x - 40 + overL - leftW, rowY);
+      var rx = placeList(part.right, m.x + m.w + 30 - overR, rowY);
       var end = Math.max(m.x + m.w + 60, rx,
         part.top.length ? m.x + m.w + 100 + part.top.length * L.sensorGap : 0);
       m._part = part;
@@ -575,7 +655,7 @@
     if (masters.length && V.sources !== "column") {
       var m0 = masters.filter(function (m) { return m.ports.ethIn; })[0] || masters[0];
       var srcNodes = plcs.concat(psus, switches);
-      var lead = !switches.length && plcs[0] && !plcs[0].isCr && plcs[0].ports.eth && plcs[0].ports.eth.dir === "east" ? plcs[0] : null;
+      var lead = V.srcOrder !== "row" && !switches.length && plcs[0] && !plcs[0].isCr && plcs[0].ports.eth && plcs[0].ports.eth.dir === "east" ? plcs[0] : null;
       if (lead && m0.ports.ethIn) {
         // controller level with the master's Ethernet port (straight cable), power supply right beside it
         var ethY0 = m0.y + m0.h * m0.ports.ethIn.y;
@@ -591,7 +671,7 @@
       var srcRight = 0;
       srcNodes.forEach(function (n) { srcRight = Math.max(srcRight, n.x + n.w); });
       var nLeft = m0._part ? m0._part.left.length : 0;
-      var wantGap = Math.max(150, 110 + 14 * nLeft);
+      var wantGap = Math.max(90, 60 + 10 * nLeft);
       srcShift = Math.round(m0.x - wantGap - srcRight);
       if (srcShift > 0) srcNodes.forEach(function (n) { n.x += srcShift; });
       else srcShift = 0;
@@ -600,6 +680,14 @@
     nodes.forEach(function (n) {
       if (n.x == null) n.x = 0;
       if (n.y == null) n.y = 0;
+    });
+    // v2: the sources were moved right to sit above the first master's left sensors, which leaves the top-left corner empty.
+    // Slide the whole drawing left so its leftmost device is at the margin.
+    var minX = Infinity;
+    nodes.forEach(function (n) { minX = Math.min(minX, n.x); });
+    var gShift = minX > L.leftX ? Math.round(minX - L.leftX) : 0;
+    nodes.forEach(function (n) {
+      n.x -= gShift;
       maxX = Math.max(maxX, n.x + n.w); maxY = Math.max(maxY, n.y + n.h);
     });
 
@@ -617,7 +705,7 @@
     }
 
     var greenY = topMin - 42, redY = topMin - 24;
-    var busX = L.leftX + 140 + srcShift;
+    var busX = L.leftX + 140 + srcShift - gShift;
 
     // 4a. Ethernet
     function ethTargetPort(n) { return n.ports.ethIn || n.ports.eth; }
@@ -917,6 +1005,55 @@
     return out;
   }
 
+  // v2: a device label (14 pt bold, about 9.5 px per character) goes above, below, right or left of the picture. The side that is clear of
+  // cables and neighbours wins; the order of preference only decides ties: default side, opposite side, right, left.
+  function labelDefaultSide(n) {
+    if (n.role === "master" || n.role === "plc" || n.role === "cr") return "top";
+    if (n.role === "hub" || n.role === "psu" || n.role === "switch") return "bottom";
+    return n.ports && n.ports.entry && n.ports.entry.y > 0.5 ? "top" : "bottom";
+  }
+  var LABEL_SIDES = ["top", "bottom", "right", "left"];
+  function labelOrder(n) {
+    var d = labelDefaultSide(n);
+    return [d, d === "top" ? "bottom" : "top", "right", "left"];
+  }
+  function labelBox(n, side) {
+    var tw = String(n.label || "").length * 9.5 + 10, w = Math.max(n.w, tw), x = n.x + n.w / 2 - w / 2;
+    if (side === "top") return { x0: x, x1: x + w, y0: n.y - 26, y1: n.y - 2 };
+    if (side === "bottom") return { x0: x, x1: x + w, y0: n.y + n.h + 2, y1: n.y + n.h + 26 };
+    if (side === "right") return { x0: n.x + n.w + 2, x1: n.x + n.w + 6 + tw, y0: n.y + n.h / 2 - 12, y1: n.y + n.h / 2 + 12 };
+    return { x0: n.x - 6 - tw, x1: n.x - 2, y0: n.y + n.h / 2 - 12, y1: n.y + n.h / 2 + 12 };
+  }
+  function labelHits(n, side, segs, nodes) {
+    var b = labelBox(n, side), hits = 0;
+    segs.forEach(function (s) {
+      var h = Math.abs(s.a.y - s.b.y) < 0.5;
+      if (h ? (s.a.y > b.y0 && s.a.y < b.y1 && Math.min(s.a.x, s.b.x) < b.x1 && Math.max(s.a.x, s.b.x) > b.x0)
+        : (s.a.x > b.x0 && s.a.x < b.x1 && Math.min(s.a.y, s.b.y) < b.y1 && Math.max(s.a.y, s.b.y) > b.y0)) hits++;
+    });
+    nodes.forEach(function (o) {
+      if (o !== n && o.x < b.x1 && b.x0 < o.x + o.w && o.y < b.y1 && b.y0 < o.y + o.h) hits++;
+    });
+    return hits;
+  }
+  function routeSegs(res) {
+    var segs = [];
+    routes(res).map(simplify).forEach(function (pl, ci) { for (var i = 0; i < pl.length - 1; i++) segs.push({ a: pl[i], b: pl[i + 1], ci: ci }); });
+    return segs;
+  }
+  function bestLabel(n, segs, nodes) {
+    var best = null, bh = 1e9;
+    labelOrder(n).forEach(function (s) {
+      var h = labelHits(n, s, segs, nodes);
+      if (h < bh) { bh = h; best = s; }
+    });
+    return { side: best, hits: bh };
+  }
+  function assignLabels(res) {
+    var segs = routeSegs(res);
+    res.nodes.forEach(function (n) { n.labelSide = bestLabel(n, segs, res.nodes).side; });
+  }
+
   function score(res) {
     var rts = routes(res).map(simplify), segs = [], length = 0, i, j;
     rts.forEach(function (pl, ci) {
@@ -954,12 +1091,14 @@
         if (p.x + 2 < q.x + q.w && q.x + 2 < p.x + p.w && p.y + 2 < q.y + q.h && q.y + 2 < p.y + p.h) overlaps++;
       }
     }
+    var labels = 0;
+    res.nodes.forEach(function (n) { labels += bestLabel(n, segs, res.nodes).hits; });
     var area = res.bounds.w * res.bounds.h;
     // the diagram is shown on a 16:9 slide: the smaller it has to be shrunk to fit, the harder it is to read
     var fit = Math.min(1, 1280 / res.bounds.w, 720 / res.bounds.h);
     return {
-      length: Math.round(length), crossings: crossings, junctions: soft + mixed, through: through, overlaps: overlaps, area: Math.round(area), fit: Math.round(fit * 100) / 100,
-      cost: 6000 * (crossings + through + overlaps) + 600 * soft + 150 * mixed + length + 0.0004 * area + 6000 * (1 - fit)
+      length: Math.round(length), crossings: crossings, junctions: soft + mixed, through: through, overlaps: overlaps, labels: labels, area: Math.round(area), fit: Math.round(fit * 100) / 100,
+      cost: 6000 * (crossings + through + overlaps) + 1800 * labels + 600 * soft + 150 * mixed + length + 0.0004 * area + 6000 * (1 - fit)
     };
   }
 
@@ -971,18 +1110,30 @@
     var hubSides = hasHub ? ["right", "left"] : ["right"];
     var splits = sensors.length >= 3 ? ["balanced", "right", "left"] : ["balanced"];
     var tops = anyBottom ? [true, false] : [true];
-    var orders = (nodes.some(function (n) { return n.role === "switch"; }) && nodes.some(function (n) { return n.role === "plc" || n.role === "cr"; }) && nodes.some(function (n) { return n.role === "psu"; })) ? ["default", "psu-first"] : ["default"];
+    var hasCtl = nodes.some(function (n) { return n.role === "plc" || n.role === "cr"; }), hasPsu = nodes.some(function (n) { return n.role === "psu"; });
+    var orders = (nodes.some(function (n) { return n.role === "switch"; }) && hasCtl && hasPsu) ? ["default", "psu-first"] : ["default"];
+    if (hasCtl && hasPsu) orders.push("row");
     var list = [];
     var stacks = nodes.filter(function (n) { return n.role === "master"; }).length > 1 ? [false, true] : [false];
+    var staggers = sensors.length >= 5 ? [false, 3, 2] : [false];
+    var hasMaster = nodes.some(function (n) { return n.role === "master"; });
+    var sides = hasMaster && sensors.length >= 3 ? [false, true] : [false];
     stacks.forEach(function (stack) {
+    staggers.forEach(function (stagger) {
     ["aligned", "column"].forEach(function (src) {
       orders.forEach(function (order) {
+        // the staggered layouts are only tried with the default source placement, to keep the number of candidates down
+        if (stagger && src !== "aligned") return;
+        sides.forEach(function (side) {
+        if (side && (stagger || src !== "aligned")) return;
         tops.forEach(function (top) {
           splits.forEach(function (split) {
-            hubSides.forEach(function (hubSide) { list.push({ sources: src, srcOrder: order, topRow: top, split: split, hubSide: hubSide, stack: stack }); });
+            hubSides.forEach(function (hubSide) { list.push({ sources: src, srcOrder: order, topRow: top, split: split, hubSide: hubSide, stack: stack, stagger: stagger, side: side }); });
           });
         });
+        });
       });
+    });
     });
     });
     return list;
@@ -992,7 +1143,7 @@
   // Grid router: orthogonal A* with penalties for turns, crossings and overlaps with cables
   // that are already routed. Devices are obstacles; ports are entered along their own direction.
   // ------------------------------------------------------------------
-  var GRID = 10, TURN = 40, CROSS = 2500, SOFT_CROSS = 20, OVERLAP = 1500, STUB = 14;
+  var GRID = 10, TURN = 40, CROSS = 2500, SOFT_CROSS = 20, OVERLAP = 1500, STUB = 14, NEAR = 22, CLEAR = 8;
   var DX = [1, 0, -1, 0], DY = [0, 1, 0, -1]; // east, south, west, north
   function dirIndex(name) { return name === "east" ? 0 : name === "south" ? 1 : name === "west" ? 2 : 3; }
 
@@ -1008,6 +1159,17 @@
     var useH = new Int32Array(N), useV = new Int32Array(N);
     var dist = new Float32Array(N * 4), prev = new Int32Array(N * 4), free = new Int8Array(N);
     var out = res.cables.map(function () { return null; });
+    // v2: cells within NEAR px of any device body cost a little extra, so a cable keeps a gap to the devices where there is room
+    var near = new Uint8Array(N);
+    for (var gy0 = 0; gy0 < H; gy0++) {
+      for (var gx0 = 0; gx0 < W; gx0++) {
+        var px0 = ox + gx0 * GRID, py0 = oy + gy0 * GRID;
+        for (var ni = 0; ni < nodes.length; ni++) {
+          var nn = nodes[ni];
+          if (px0 > nn.x - NEAR && px0 < nn.x + nn.w + NEAR && py0 > nn.y - NEAR && py0 < nn.y + nn.h + NEAR) { near[gy0 * W + gx0] = 1; break; }
+        }
+      }
+    }
     // routing order matters: whatever is routed first claims the best lanes. Mode 0 trunks first,
     // 1 sensor cables first, 2 Ethernet, then sensor cables, then power last
     var rank = mode === 1 ? { io: 0, sio: 0, eth: 1, pwr: 2 } : mode === 2 ? { eth: 0, io: 1, sio: 1, pwr: 2 } : { eth: 0, pwr: 1, io: 2, sio: 2 };
@@ -1088,7 +1250,7 @@
           if (nd === ((d + 2) & 3)) continue;
           var nx = cx + DX[nd], ny = cy + DY[nd];
           if (!isFree(nx, ny)) continue;
-          var ncell = ny * W + nx, step = GRID + (nd !== d ? TURN : 0);
+          var ncell = ny * W + nx, step = GRID + (nd !== d ? TURN : 0) + (near[ncell] ? CLEAR : 0);
           // a 24 V cable crossing the Ethernet bus (or the reverse) is an accepted crossover, far cheaper than crossing a sensor cable
           function crossOf(owner) { return owner <= 2 && net <= 2 ? SOFT_CROSS : CROSS; }
           if (nd === 0 || nd === 2) {
@@ -1151,6 +1313,20 @@
     return out;
   }
 
+  // v2: when nothing sits above the first row of devices (no controller, switch or top sensors) slide the finished drawing up, so the page
+  // has no empty band under the title block (title, customer line and legend end at about y = 110)
+  function normalizeTop(res) {
+    var topMost = Infinity;
+    res.nodes.forEach(function (n) { topMost = Math.min(topMost, n.y - 26); });
+    res.cables.forEach(function (c) { (c.wps || []).forEach(function (p) { topMost = Math.min(topMost, p.y); }); });
+    var shift = topMost > 120 ? Math.round(topMost - 120) : 0;
+    if (!shift) return;
+    res.nodes.forEach(function (n) { n.y -= shift; });
+    res.cables = res.cables.map(function (c) { return Object.assign({}, c, { wps: (c.wps || []).map(function (p) { return { x: p.x, y: p.y - shift }; }) }); });
+    res.bounds = { w: res.bounds.w, h: Math.max(560, res.bounds.h - shift) };
+    res.score = score(res);
+  }
+
   // plans every candidate layout, grid-routes the most promising ones and keeps the lowest cost
   // (opts.quick: single default layout, hand routing only - for the live preview, which only needs capacity and warnings)
   function plan(nodes, opts) {
@@ -1166,39 +1342,39 @@
     if (!cands.length) return planOnce(nodes.map(function (n) { return Object.assign({}, n); }), opts);
     cands.sort(function (a, b) { return a.score.cost - b.score.cost; });
     var best = cands[0];
-    // best result per layout family (masters in one row / wrapped into rows), to prefer the more compact one when it is as clean
-    var bestBy = {};
-    function consider(r) {
-      var k = "" + !!r.variant.stack;
-      if (!bestBy[k] || r.score.cost < bestBy[k].score.cost) bestBy[k] = r;
-    }
-    cands.forEach(consider);
+    // every routed result, so a compact layout (masters wrapped into rows, sensors staggered in two tiers) can win when it is as clean
+    var all = cands.slice();
+    function family(r) { return (r.variant.stack ? "s" : "-") + (r.variant.stagger ? "g" + r.variant.stagger : "-") + (r.variant.side ? "d" : "-"); }
     if (!(opts && opts.noGrid)) {
-      // the cheap ranking cannot see what the grid router will manage, so route the top few and one of each source order
+      // the cheap ranking cannot see what the grid router will manage, so route the top few, one of each source order and the best of each layout family
       var pool = cands.slice(0, nodes.length > 18 ? 3 : 6), seen = {};
-      pool.forEach(function (r) { seen[r.variant.srcOrder] = true; seen["s" + !!r.variant.stack] = true; });
+      pool.forEach(function (r) { seen[r.variant.srcOrder] = true; seen[family(r)] = true; });
       cands.forEach(function (r) {
         if (!seen[r.variant.srcOrder]) { seen[r.variant.srcOrder] = true; pool.push(r); }
-        if (!seen["s" + !!r.variant.stack]) { seen["s" + !!r.variant.stack] = true; pool.push(r); }
+        if (!seen[family(r)]) { seen[family(r)] = true; pool.push(r); }
       });
       pool.forEach(function (r) {
         [0, 1, 2].forEach(function (mode) {
           try {
             var routed = gridRoute(r, mode);
             var alt = Object.assign({}, r, { cables: r.cables.map(function (c, i) { return routed[i] ? Object.assign({}, c, { wps: routed[i] }) : c; }) });
-            var sc2 = score(alt);
-            alt.score = sc2; alt.routing = "grid";
-            consider(alt);
-            if (sc2.cost < best.score.cost) best = alt;
+            alt.score = score(alt); alt.routing = "grid";
+            all.push(alt);
+            if (alt.score.cost < best.score.cost) best = alt;
           } catch (e) { /* keep the hand routing */ }
         });
       });
     }
-    var wrapped = bestBy["true"];
-    if (wrapped && wrapped !== best && wrapped.score.crossings <= best.score.crossings && wrapped.score.through <= best.score.through &&
-        wrapped.score.overlaps <= best.score.overlaps && wrapped.score.fit >= best.score.fit + 0.05) best = wrapped;
-    return best;
+    var base = best, pick = best;
+    all.forEach(function (c) {
+      if (c.score.crossings > base.score.crossings || c.score.through > base.score.through || c.score.overlaps > base.score.overlaps || c.score.labels > base.score.labels) return;
+      if (c.score.fit < base.score.fit + 0.03) return;
+      if (c.score.fit > pick.score.fit + 0.005 || (Math.abs(c.score.fit - pick.score.fit) <= 0.005 && c.score.cost < pick.score.cost)) pick = c;
+    });
+    normalizeTop(pick);
+    assignLabels(pick);
+    return pick;
   }
 
-  return { plan: plan, planOnce: planOnce, gridRoute: gridRoute, score: score, routes: routes, variantsFor: variantsFor, isIoLinkDevice: isIoLinkDevice, classifyLabel: classifyLabel, portsFor: portsFor, ioCapacity: ioCapacity, COLORS: COLORS };
+  return { plan: plan, planOnce: planOnce, gridRoute: gridRoute, score: score, routes: routes, variantsFor: variantsFor, labelHits: labelHits, routeSegs: routeSegs, labelBox: labelBox, isIoLinkDevice: isIoLinkDevice, classifyLabel: classifyLabel, portsFor: portsFor, ioCapacity: ioCapacity, COLORS: COLORS };
 });

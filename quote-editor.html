@@ -5,7 +5,7 @@
 <title>ifm Architecture &amp; Quote Generator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
-<script src="diagram-engine.js?v=31"></script>
+<script src="diagram-engine.js?v=32"></script>
 <style>
   :root {
     --ifm-orange: #F28C28;
@@ -1734,11 +1734,14 @@
     return s;
   }
 
-  function makeDevStyle(baseStyle, topLabel, tags) {
-    var s = baseStyle.replace(/verticalLabelPosition=[^;]*;?/g, "").replace(/verticalAlign=[^;]*;?/g, "");
-    s += (topLabel
-      ? "verticalLabelPosition=top;verticalAlign=bottom;labelPosition=center;align=center;fontSize=14;fontStyle=1;fontColor=#1A1A1A;spacingBottom=4;"
-      : "verticalLabelPosition=bottom;verticalAlign=top;labelPosition=center;align=center;fontSize=14;fontStyle=1;fontColor=#1A1A1A;spacingTop=4;");
+  // label side: "top", "bottom", "right" or "left" of the picture
+  function makeDevStyle(baseStyle, side, tags) {
+    var s = baseStyle.replace(/(verticalLabelPosition|verticalAlign|labelPosition|align|spacingTop|spacingBottom|spacingLeft|spacingRight)=[^;]*;?/g, "");
+    var f = "fontSize=14;fontStyle=1;fontColor=#1A1A1A;";
+    s += side === "top" ? "verticalLabelPosition=top;verticalAlign=bottom;labelPosition=center;align=center;" + f + "spacingBottom=4;"
+      : side === "right" ? "verticalLabelPosition=middle;verticalAlign=middle;labelPosition=right;align=left;" + f + "spacingLeft=4;"
+      : side === "left" ? "verticalLabelPosition=middle;verticalAlign=middle;labelPosition=left;align=right;" + f + "spacingRight=4;"
+      : "verticalLabelPosition=bottom;verticalAlign=top;labelPosition=center;align=center;" + f + "spacingTop=4;";
     if (tags) s += tags;
     return s;
   }
@@ -1830,12 +1833,14 @@
         // devices (label sits on the side opposite the connector so cables never cross the text)
         plan.nodes.forEach(function (n) {
           var it = items.filter(function (x) { return x.id === n.id; })[0];
-          var topLabel;
-          if (n.role === "master" || n.role === "plc" || n.role === "cr") topLabel = true;
-          else if (n.role === "hub" || n.role === "psu" || n.role === "switch") topLabel = false;
-          else topLabel = n.ports && n.ports.entry ? n.ports.entry.y > 0.5 : false;
+          var labelSide = n.labelSide;
+          if (!labelSide) {
+            if (n.role === "master" || n.role === "plc" || n.role === "cr") labelSide = "top";
+            else if (n.role === "hub" || n.role === "psu" || n.role === "switch") labelSide = "bottom";
+            else labelSide = n.ports && n.ports.entry && n.ports.entry.y > 0.5 ? "top" : "bottom";
+          }
           var style = it.meta
-            ? makeDevStyle(it.meta.style, topLabel, relTags(it, idPrefix))
+            ? makeDevStyle(it.meta.style, labelSide, relTags(it, idPrefix))
             : (it.generic
               ? "rounded=1;whiteSpace=wrap;html=1;fillColor=#EEF2F6;strokeColor=#64748B;strokeWidth=2;fontSize=14;fontStyle=1;fontColor=#1A1A1A;"
               : "rounded=1;whiteSpace=wrap;html=1;fillColor=#FFF3E0;strokeColor=#F28C28;strokeWidth=2;fontSize=14;fontStyle=1;fontColor=#1A1A1A;") + relTags(it, idPrefix);
