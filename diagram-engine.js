@@ -17,7 +17,7 @@
   var COLORS = { eth: "#5FB98E", pwr: "#FF0000", io: "#2E2E2E", sio: "#1F6FD1" };
   var L = {
     leftX: 56, plcY: 120, switchY: 100, masterY: 290, topRowBottom: 255,
-    rowGap: 72, sensorGap: 150, hubKidGap: 140, startNoSwitch: 110, minSlot: 76
+    rowGap: 56, kidGap: 44, sensorGap: 150, hubKidGap: 140, startNoSwitch: 110, minSlot: 76
   };
 
   // ------------------------------------------------------------------
@@ -488,7 +488,7 @@
       // hubs: sensors sit in two clusters on either side of the hub, one row below it
       part.left.concat(part.right).forEach(function (h) {
         if (h.role !== "hub" || !h._part) return;
-        var kidY = h.y + h.h + L.rowGap, hp = h._part, kw = kidW(h);
+        var kidY = h.y + h.h + L.kidGap, hp = h._part, kw = kidW(h);
         hp.left.forEach(function (k, i) {
           var c = h.x - 36 - kw / 2 - (hp.left.length - 1 - i) * kw;
           k.x = Math.round(c - k.w / 2); k.y = kidY;
