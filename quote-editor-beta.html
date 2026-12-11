@@ -121,6 +121,18 @@
   .qbHelpList { margin: 6px 0; padding-left: 18px; }
   .qbHelpList li { margin: 2px 0; }
   .qbHelpBtns { display: flex; gap: 8px; align-items: center; margin-top: 6px; }
+  .qbOneRule { background: #2A313D; border-left: 3px solid #F28C28; padding: 6px 9px; border-radius: 3px; margin: 6px 0; color: #F1F5F9; line-height: 1.45; }
+  .qbHelpBtns { flex-wrap: wrap; }
+  .qbMore { margin-top: 8px; }
+  .qbMore summary { color: #CBD5E1; font-weight: 600; }
+  .qbLinks { margin-top: 8px; }
+  .qbLinks a { color: #F28C28; margin-right: 12px; }
+  .qbHead { display: flex; align-items: flex-start; justify-content: space-between; }
+  #qbModal button.qbX { background: transparent; border: 0; color: #94A3B8; font-size: 20px; line-height: 1; padding: 0 4px; }
+  #qbModal button.qbX:hover { color: #fff; }
+  .qbSyms { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0 8px; font-size: 12px; }
+  #qbModal .qbSyms button, #qbModal .qbSteps button { padding: 3px 9px; font-family: Consolas, "Courier New", monospace; font-size: 12px; }
+  .qbSteps td:first-child { width: 1%; white-space: nowrap; }
 </style>
 </head>
 <body>
@@ -136,10 +148,33 @@
   </div>
   <div id="qbBackdrop">
     <div id="qbModal">
-      <h3>Quick Build</h3>
+      <div class="qbHead"><h3>Quick Build</h3><button type="button" id="qbClose" class="qbX" title="Close. What you typed is kept.">&times;</button></div>
       <p class="hint">Type ifm part numbers (suggestions appear as you type), check the preview, then build. Everything is capitalised for you.</p>
-      <details class="qbHelp">
-        <summary>How to type it - examples and cables</summary>
+      <details class="qbHelp" id="qbHelp">
+        <summary>How to type it - cheat sheet, five steps and examples</summary>
+        <div class="qbOneRule"><b>The one rule:</b> outside the brackets plugs into the master. Inside the brackets hangs off the part before it. <code>@</code> is the cable that part is connected with, going toward the master.<br>
+          <code>AL2301(IF6123 @ EVC001) @ EVC354</code> = a hub connected to the master with EVC354, with an IF6123 on it, connected to the hub with EVC001.</div>
+        <table class="qbHelpTable">
+          <tr><th>Type</th><th>Say it as</th><th>Example</th></tr>
+          <tr><td><code>,</code></td><td>and</td><td><code>PN2094, SM6020</code></td></tr>
+          <tr><td><code>4x</code></td><td>four of</td><td><code>4x PN2094</code></td></tr>
+          <tr><td><code>( )</code></td><td>with ... on it</td><td><code>AL2301(4x IF6123)</code></td></tr>
+          <tr><td><code>@</code></td><td>using cable ...</td><td><code>PN2094 @ EVC354</code></td></tr>
+          <tr><td><code>|</code></td><td>and 24 V cable ...</td><td><code>AL1422 @ E12283 | EVC354</code></td></tr>
+          <tr><td><code>+</code></td><td>on the same port</td><td><code>IF6123+IF6123</code></td></tr>
+          <tr><td><code>-</code>, <code>X5:</code>, <code>DI</code>, <code>DO</code></td><td>empty port, port 5, a switch signal</td><td><code>AL1422(PN2094, -, X5: SM6020)</code></td></tr>
+        </table>
+        <div class="qbSteps"><b>Learn it in five steps.</b> Click a step to fill the boxes, then watch the Preview.
+          <table class="qbHelpTable">
+            <tr><td><button type="button" data-step="1">1</button></td><td>A master with two sensors: <code>PN2094, SM6020</code></td></tr>
+            <tr><td><button type="button" data-step="2">2</button></td><td>Add a quantity: <code>2x PN2094, SM6020</code></td></tr>
+            <tr><td><button type="button" data-step="3">3</button></td><td>Add a hub with sensors on it: <code>AL2301(4x IF6123)</code></td></tr>
+            <tr><td><button type="button" data-step="4">4</button></td><td>Label every cable with <code>@</code>; the quote counts them</td></tr>
+            <tr><td><button type="button" data-step="5">5</button></td><td>Two sensors on one hub port through a splitter: <code>IF6123+IF6123 @ EBC113</code></td></tr>
+          </table>
+        </div>
+        <details class="qbMore">
+          <summary>More patterns (adapters, accessories, ports, digital signals, splitters)</summary>
         <table class="qbHelpTable">
           <tr><th>You want</th><th>Type</th></tr>
           <tr><td>Several of the same part</td><td><code>4x PN2094</code></td></tr>
@@ -163,6 +198,7 @@
           <li>Wirable connectors need bulk cable. It is sold per reel, so the quote shows how many reels the metres add up to.</li>
           <li>Red <b>Not found</b> in the preview means the part is not in the catalog; it still appears as an orange box or a label.</li>
         </ul>
+        </details>
         <div class="qbHelpBtns">
           <span class="qbDim">Try an example:</span>
           <button type="button" id="qbEx1">Basic system</button>
@@ -171,7 +207,23 @@
           <button type="button" id="qbEx4">Splitters and Y cables</button>
           <button type="button" id="qbEx5">Splitters with every cable</button>
         </div>
+        <div class="qbLinks">
+          <a href="https://github.com/mandeepahuja/ifm-drawio-libraries/blob/main/QUICK-BUILD-CHEATSHEET.md" target="_blank" rel="noopener">One-page cheat sheet</a>
+          <a href="https://github.com/mandeepahuja/ifm-drawio-libraries/blob/main/QUICK-BUILD-GUIDE.md" target="_blank" rel="noopener">Full guide</a>
+          <a href="https://github.com/mandeepahuja/ifm-drawio-libraries/blob/main/QUICK-BUILD-ADVANCED.md" target="_blank" rel="noopener">Advanced rules</a>
+        </div>
       </details>
+      <div class="qbSyms">
+        <span class="qbDim">Insert where you are typing:</span>
+        <button type="button" data-ins="4x " title="Quantity: four of ...">4x</button>
+        <button type="button" data-ins="()" title="With ... on it: what hangs off the part before it">( )</button>
+        <button type="button" data-ins=" @ " title="Using cable ... (then type a cable part number, a length like 5m, or words)">@ cable</button>
+        <button type="button" data-ins=" | " title="Master: Ethernet cable first, then 24 V cable">|</button>
+        <button type="button" data-ins="+" title="On the same port (two sensors, or two signals)">+</button>
+        <button type="button" data-ins="-" title="Leave this port empty">- empty</button>
+        <button type="button" data-ins="DI" title="A plain digital input">DI</button>
+        <button type="button" data-ins="DO" title="A plain digital output">DO</button>
+      </div>
       <div class="section">
         <div class="row">
           <div>
@@ -205,6 +257,7 @@
         </div>
         <label for="qbSensors">Sensors / Hubs / Devices</label>
         <textarea id="qbSensors" placeholder="PN2094 @ EVC354, SM6020, VVB306, O6D100, AL2301(4x IF6123)"></textarea>
+        <div class="qbDim" style="margin-top:3px;font-size:11.5px;">A plain list is placed on free ports automatically. <code style="background:#2A313D;padding:1px 5px;border-radius:3px;color:#FFE9B8;">( )</code> = what hangs off a part, <code style="background:#2A313D;padding:1px 5px;border-radius:3px;color:#FFE9B8;">@</code> = its cable. Open <b>How to type it</b> above.</div>
       </div>
       <div class="section">
         <label>Preview</label>
@@ -1997,10 +2050,15 @@
 
   document.getElementById("btnQuickBuild").addEventListener("click", function () {
     qbBackdrop.style.display = "flex";
+    // the help opens by itself the first time, so a new user sees the cheat sheet
+    try {
+      if (!localStorage.getItem("ifm_qb_help_seen")) { document.getElementById("qbHelp").open = true; localStorage.setItem("ifm_qb_help_seen", "1"); }
+    } catch (e) { /* storage blocked: leave the help closed */ }
     renderPreview();
   });
+  // the window closes only with these buttons: a click outside it does nothing, and what you typed stays in the boxes
   document.getElementById("qbCancel").addEventListener("click", function () { qbBackdrop.style.display = "none"; });
-  qbBackdrop.addEventListener("click", function (e) { if (e.target === qbBackdrop) qbBackdrop.style.display = "none"; });
+  document.getElementById("qbClose").addEventListener("click", function () { qbBackdrop.style.display = "none"; });
   QB_FIELDS.concat(["qbGuess"]).forEach(function (id) {
     var el = document.getElementById(id);
     if (el) el.addEventListener(id === "qbGuess" ? "change" : "input", schedulePreview);
@@ -2143,6 +2201,40 @@
       qbSensors: "AL1422(PN2094 @ EVC354, DP2200(PA3509), -, O6D100 @ EVC810 + E11686 12 m, DI, DO, AL2301(4x IF6123)), " +
         "AL1340(TW7000, VVB306, X4: R1D102), AE2400 @ E12283, 2x SM6020",
       qbCustomer: "Acme Foods", qbDiscount: "10"
+    });
+  });
+  // the five-step ladder of the cheat sheet: each step fills the boxes
+  var QB_STEPS = [
+    { qbSensors: "PN2094, SM6020" },
+    { qbSensors: "2x PN2094, SM6020" },
+    { qbSensors: "2x PN2094, SM6020, AL2301(4x IF6123)" },
+    { qbMaster: "AL1422 @ E12283 | EVC354", qbSensors: "2x PN2094 @ EVC354, SM6020 @ EVC354, AL2301(4x IF6123) @ EVC354" },
+    { qbMaster: "AL1422 @ E12283 | EVC354", qbSensors: "2x PN2094 @ EVC354, SM6020 @ EVC354, AL2301(IF6123+IF6123 @ EBC113, 2x IF6123) @ EVC354" }
+  ];
+  Array.prototype.forEach.call(document.querySelectorAll("[data-step]"), function (b) {
+    b.addEventListener("click", function () {
+      var v = Object.assign({ qbPlc: "CONTROLLOGIX", qbPsu: "DN4012", qbMaster: "AL1422" }, QB_STEPS[parseInt(b.getAttribute("data-step"), 10) - 1]);
+      fillExample(v);
+    });
+  });
+  // symbol buttons: insert into the box that was last used (a comma is added between two parts)
+  var qbLastField = "qbSensors", qbTouched = {};
+  ["qbPlc", "qbPsu", "qbMaster", "qbSensors"].forEach(function (id) {
+    document.getElementById(id).addEventListener("focus", function () { qbLastField = id; qbTouched[id] = true; });
+  });
+  Array.prototype.forEach.call(document.querySelectorAll(".qbSyms button"), function (b) {
+    b.addEventListener("mousedown", function (e) { e.preventDefault(); });
+    b.addEventListener("click", function () {
+      var txt = b.getAttribute("data-ins"), el = document.getElementById(qbLastField), v = el.value;
+      var s = qbTouched[qbLastField] && el.selectionStart != null ? el.selectionStart : v.length;
+      var e2 = qbTouched[qbLastField] && el.selectionEnd != null ? el.selectionEnd : s;
+      var before = v.slice(0, s), t = txt;
+      if (["4x ", "DI", "DO", "-"].indexOf(txt) >= 0 && /[^\s,(|@+]\s*$/.test(before)) t = ", " + txt;
+      el.value = before + t + v.slice(e2);
+      var caret = before.length + (txt === "()" ? t.length - 1 : t.length);
+      el.focus();
+      el.setSelectionRange(caret, caret);
+      el.dispatchEvent(new Event("input", { bubbles: true }));
     });
   });
   // Example 4: a hub with three styles of splitter (orange M12, white food-grade, and one typed as a device with a labelled cable to it), a Y cable, and an
