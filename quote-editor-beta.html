@@ -1,0 +1,2099 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="robots" content="noindex">
+<title>BETA - ifm Architecture &amp; Quote Generator</title>
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
+<script src="diagram-engine-v2.js?v=1"></script>
+<style>
+  :root {
+    --ifm-orange: #F28C28;
+    --ifm-dark: #181E28;
+  }
+  html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; font-family: "Segoe UI", Arial, sans-serif; }
+  #topbar {
+    height: 52px;
+    background: var(--ifm-dark);
+    border-bottom: 3px solid var(--ifm-orange);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 12px;
+    box-sizing: border-box;
+    overflow-x: auto;
+    scrollbar-width: thin;
+  }
+  #topbar .title { color: #fff; font-weight: 600; font-size: 14px; margin-right: 8px; white-space: nowrap; }
+  #topbar button {
+    background: #2A313D;
+    color: #fff;
+    border: 1px solid #3C4454;
+    border-radius: 5px;
+    padding: 7px 11px;
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  #topbar button:hover { background: #343D4A; }
+  #topbar button.primary { background: var(--ifm-orange); border-color: var(--ifm-orange); color: #fff; }
+  #topbar button.primary:hover { background: #ff9c3f; }
+  #topbar button:disabled { opacity: 0.45; cursor: not-allowed; }
+  #frameWrap { position: absolute; top: 52px; left: 0; right: 0; bottom: 0; }
+  #editorFrame { width: 100%; height: 100%; border: 0; }
+  #notifications {
+    position: fixed; top: 64px; right: 16px; max-width: 360px;
+    display: flex; flex-direction: column; gap: 8px; z-index: 50;
+    pointer-events: none;
+  }
+  #toast, #restoreBanner {
+    pointer-events: auto;
+    background: #202833; color: #fff; border-left: 4px solid var(--ifm-orange);
+    padding: 12px 14px; border-radius: 6px; font-size: 13px; box-shadow: 0 4px 14px rgba(0,0,0,.3);
+    display: none;
+  }
+  #toast { white-space: pre-line; }
+  #toast.error { border-left-color: #D32F2F; }
+  #toast.success { border-left-color: #2E9E5B; }
+  #toast.warn { border-left-color: #E8A317; }
+  #restoreBanner .actions { margin-top: 8px; display: flex; gap: 8px; }
+  #restoreBanner button {
+    background: var(--ifm-orange); color: #fff; border: 0; border-radius: 4px;
+    padding: 6px 10px; font-size: 12px; font-weight: 600; cursor: pointer;
+  }
+  #restoreBanner button.secondary { background: #3C4454; }
+  #qbBackdrop {
+    position: fixed; inset: 0; background: rgba(12, 16, 24, 0.65);
+    display: none; align-items: center; justify-content: center; z-index: 100;
+  }
+  #qbModal {
+    background: #1F2633; color: #F1F5F9; border: 1px solid #384357;
+    border-top: 4px solid var(--ifm-orange); border-radius: 8px;
+    width: 720px; max-width: calc(100vw - 32px); max-height: calc(100vh - 40px); overflow-y: auto;
+    padding: 18px 20px; box-shadow: 0 12px 36px rgba(0,0,0,.45); font-size: 13px;
+  }
+  #qbModal h3 { margin: 0 0 6px; font-size: 16px; color: #fff; }
+  #qbModal p.hint { margin: 0 0 12px; color: #94A3B8; font-size: 12px; line-height: 1.4; }
+  #qbModal .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px; }
+  #qbModal label { display: block; font-size: 11.5px; font-weight: 600; color: #CBD5E1; margin-bottom: 4px; }
+  #qbModal input, #qbModal textarea {
+    width: 100%; box-sizing: border-box; background: #131822; color: #fff;
+    border: 1px solid #3C4454; border-radius: 5px; padding: 7px 9px;
+    font-family: inherit; font-size: 13px;
+  }
+  #qbModal textarea { min-height: 64px; resize: vertical; }
+  #qbModal .actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px; }
+  #qbModal button {
+    background: #2A313D; color: #fff; border: 1px solid #3C4454;
+    border-radius: 5px; padding: 7px 12px; font-size: 12.5px; font-weight: 600; cursor: pointer;
+  }
+  #qbModal button.primary { background: var(--ifm-orange); border-color: var(--ifm-orange); }
+  #qbModal button.primary:hover { background: #ff9c3f; }
+  #qbModal .section { margin-top: 12px; padding-top: 10px; border-top: 1px solid #323B4D; }
+  #qbPreview { margin-top: 6px; font-size: 12px; }
+  .qbTable { width: 100%; border-collapse: collapse; margin-bottom: 8px; }
+  .qbTable th { text-align: left; color: #94A3B8; font-weight: 600; padding: 4px 6px; border-bottom: 1px solid #323B4D; }
+  .qbTable td { padding: 5px 6px; border-bottom: 1px solid #28303F; vertical-align: top; }
+  .qbBadge { display: inline-block; padding: 1px 7px; border-radius: 9px; font-size: 11px; font-weight: 700; margin-right: 4px; }
+  .qbBadge.ok { background: #1F5E3A; color: #CFF5DD; }
+  .qbBadge.warn { background: #6B5314; color: #FFE9A8; }
+  .qbBadge.bad { background: #7A2630; color: #FFD3D8; }
+  .qbDim { color: #94A3B8; }
+  .qbCap { padding: 3px 0; color: #CBD5E1; }
+  .qbCap.bad { color: #FF9AA5; font-weight: 700; }
+  .qbWarn { background: #3A3120; border-left: 3px solid #F2B63C; padding: 6px 9px; margin-top: 6px; border-radius: 3px; color: #FFE9B8; }
+  .qbEmpty { color: #94A3B8; padding: 8px 0; }
+  .qbCable { margin-top: 2px; color: #94A3B8; font-size: 11px; }
+  .qbCable b { color: #E2E8F0; font-weight: 600; }
+  #qbSuggest { display: none; background: #1B222E; border: 1px solid #3C4454; border-radius: 5px; margin-top: 3px; max-height: 230px; overflow: auto; font-size: 12px; }
+  #qbSuggest div { padding: 5px 8px; cursor: pointer; border-bottom: 1px solid #2A313D; }
+  #qbSuggest div.on, #qbSuggest div:hover { background: #2A313D; }
+  #qbSuggest .sp { color: #F28C28; font-weight: 700; margin-right: 6px; }
+  #qbSuggest .sd { color: #94A3B8; }
+  .qbHelp { margin: 4px 0 8px; font-size: 12px; color: #CBD5E1; }
+  .qbHelp summary { cursor: pointer; color: #F28C28; font-weight: 600; }
+  .qbHelpTable { width: 100%; border-collapse: collapse; margin: 6px 0; }
+  .qbHelpTable th { text-align: left; color: #94A3B8; font-weight: 600; padding: 3px 6px; border-bottom: 1px solid #323B4D; }
+  .qbHelpTable td { padding: 4px 6px; border-bottom: 1px solid #28303F; }
+  .qbHelp code { background: #2A313D; padding: 1px 5px; border-radius: 3px; color: #FFE9B8; }
+  .qbHelpList { margin: 6px 0; padding-left: 18px; }
+  .qbHelpList li { margin: 2px 0; }
+  .qbHelpBtns { display: flex; gap: 8px; align-items: center; margin-top: 6px; }
+</style>
+</head>
+<body>
+  <div id="topbar">
+    <span class="title">ifm Architecture &amp; Quote Generator <span style="background:#E8A317;color:#1A1A1A;border-radius:4px;padding:1px 7px;font-size:12px;margin-left:8px;">BETA - layout test copy</span></span>
+    <button id="btnOpen">Open .drawio</button>
+    <button id="btnQuickBuild">Quick Build</button>
+    <button id="btnAutoWire">Auto-Wire</button>
+    <button id="btnCablesFront">Bring Cables to Front</button>
+    <button id="btnExportPng">Export Diagram (.png)</button>
+    <button id="btnRequestPart">Request Missing Part</button>
+    <button id="btnQuote" class="primary">Generate Quote (.xlsx)</button>
+  </div>
+  <div id="qbBackdrop">
+    <div id="qbModal">
+      <h3>Quick Build</h3>
+      <p class="hint">Type ifm part numbers (suggestions appear as you type), check the preview, then build. Everything is capitalised for you.</p>
+      <details class="qbHelp">
+        <summary>How to type it - examples and cables</summary>
+        <table class="qbHelpTable">
+          <tr><th>You want</th><th>Type</th></tr>
+          <tr><td>Several of the same part</td><td><code>4x PN2094</code></td></tr>
+          <tr><td>Label the cable to a sensor (also goes in the quote)</td><td><code>PN2094 @ EVC354</code></td></tr>
+          <tr><td>Wirable connector plus bulk cable (length in metres)</td><td><code>O6D100 @ EVC810 + E11686 12 m</code></td></tr>
+          <tr><td>Master: Ethernet cable, then 24 V cable</td><td><code>AL1422 @ E12283 | EVC354</code></td></tr>
+          <tr><td>Standard (non IO-Link) sensors on a hub</td><td><code>AL2301(4x IF6123)</code></td></tr>
+          <tr><td>A sensor behind an IO-Link adapter (e.g. analog sensor)</td><td><code>DP2200(PN2094)</code></td></tr>
+          <tr><td>An accessory on a sensor (bracket, cover ...): inside the brackets of the sensor, cable optional</td><td><code>PN2094(E21043) @ EVC354</code></td></tr>
+          <tr><td>Choose what goes on a master's ports, in order X1, X2 ... (<code>-</code> = leave free, <code>DI</code> / <code>DO</code> = plain digital input / output)</td><td><code>AL1422(PN2094, SM6020, -, O6D100, DI, DO)</code></td></tr>
+          <tr><td>Two plain signals on one port (<code>+</code> = same port). A Class A port (AL11 / AL13, AL14 / AL15 X5-X8) takes one DO; DO+DO needs Class B (AL14 / AL15 X1-X4)</td><td><code>AL1422(DI+DI, DI+DO, DO+DO)</code></td></tr>
+          <tr><td>Two masters with different sensors</td><td><code>AL1422(PN2094, SM6020), AL1422(O6D100, X5: TW7000)</code></td></tr>
+        </table>
+        <ul class="qbHelpList">
+          <li>After <code>@</code>, start typing a cable part number or words like <code>ethernet</code> or <code>5m</code> and pick from the list.</li>
+          <li>A hub is itself one IO-Link device on a master port. Only standard sensors can go on it; IO-Link sensors are moved to a master.</li>
+          <li>Wirable connectors need bulk cable. It is sold per reel, so the quote shows how many reels the metres add up to.</li>
+          <li>Red <b>Not found</b> in the preview means the part is not in the catalog; it still appears as an orange box or a label.</li>
+        </ul>
+        <div class="qbHelpBtns">
+          <span class="qbDim">Try an example:</span>
+          <button type="button" id="qbEx1">Basic system</button>
+          <button type="button" id="qbEx2">With cable part numbers</button>
+          <button type="button" id="qbEx3">Two masters, all features</button>
+        </div>
+      </details>
+      <div class="section">
+        <div class="row">
+          <div>
+            <label for="qbPlc">PLC / Controller / Switch</label>
+            <input id="qbPlc" type="text" placeholder="ControlLogix, S7-1500, CR1203, AL3050" />
+          </div>
+          <div>
+            <label for="qbPsu">24V DC Power Supply</label>
+            <input id="qbPsu" type="text" placeholder="DN4012, DN4218" />
+          </div>
+        </div>
+        <div class="row">
+          <div>
+            <label for="qbMaster">IO-Link Master(s)</label>
+            <input id="qbMaster" type="text" placeholder="AL1422, 2x AL1122" />
+          </div>
+          <div>
+            <label for="qbTitle">Diagram Title</label>
+            <input id="qbTitle" type="text" value="IO-Link System Architecture" />
+          </div>
+        </div>
+        <div class="row">
+          <div>
+            <label for="qbCustomer">Customer Name (optional)</label>
+            <input id="qbCustomer" type="text" placeholder="e.g. Acme Manufacturing" />
+          </div>
+          <div>
+            <label for="qbDiscount">Discount % (optional)</label>
+            <input id="qbDiscount" type="text" placeholder="e.g. 15" />
+          </div>
+        </div>
+        <label for="qbSensors">Sensors / Hubs / Devices</label>
+        <textarea id="qbSensors" placeholder="PN2094 @ EVC354, SM6020, VVB306, O6D100, AL2301(4x IF6123)"></textarea>
+      </div>
+      <div class="section">
+        <label>Preview</label>
+        <div id="qbPreview"></div>
+      </div>
+      <label style="display:flex;align-items:center;gap:7px;margin-top:10px;cursor:pointer;font-weight:500;">
+        <input id="qbAppend" type="checkbox" style="width:auto;margin:0;" />
+        Append as a new skid / zone next to the existing diagram (keep current canvas)
+      </label>
+      <label style="display:flex;align-items:center;gap:7px;margin-top:6px;cursor:pointer;font-weight:500;">
+        <input id="qbGuess" type="checkbox" style="width:auto;margin:0;" />
+        Use the closest catalog picture for part numbers that were not found (off = orange placeholder box)
+      </label>
+      <div class="actions">
+        <button id="qbCancel">Cancel</button>
+        <button id="qbCopyLink">Copy Share Link</button>
+        <button id="qbBuild" class="primary">Build Diagram</button>
+      </div>
+    </div>
+  </div>
+  <div id="frameWrap">
+    <iframe id="editorFrame"
+      src="https://embed.diagrams.net/?embed=1&proto=json&spin=1&configure=1&libraries=1&noExitBtn=1&ui=kennedy&cors=%5Ehttps%3A%2F%2Fmandeepahuja%5C.github%5C.io%2F">
+    </iframe>
+  </div>
+  <input type="file" id="fileOpen" accept=".drawio,.xml" style="display:none" />
+  <div id="notifications">
+    <div id="restoreBanner">
+      <div>We found unsaved work from last time.</div>
+      <div class="actions">
+        <button id="btnRestore">Restore</button>
+        <button id="btnDismissRestore" class="secondary">Dismiss</button>
+      </div>
+    </div>
+    <div id="toast"></div>
+  </div>
+
+<script>
+(function () {
+  "use strict";
+
+  // ---------------------------------------------------------------------
+  // Configuration pushed into the embedded editor once it asks for it.
+  // Mirrors drawio-web-config.json: all 12 ifm libraries auto-loaded,
+  // shape titles shown under icons, and the thick black M12 cable style
+  // as the default for any new connector the user draws.
+  // ---------------------------------------------------------------------
+  var BASE_URL = "https://mandeepahuja.github.io/ifm-drawio-libraries/";
+  var LIBRARY_FILES = [
+    "ifm - IO-Link masters, hubs & switches.xml",
+    "ifm - Pressure sensors.xml",
+    "ifm - Level sensors.xml",
+    "ifm - Temperature sensors.xml",
+    "ifm - Flow & analytical sensors.xml",
+    "ifm - Vibration sensors.xml",
+    "ifm - Position & motion sensors.xml",
+    "ifm - Identification & vision.xml",
+    "ifm - Mobile automation.xml",
+    "ifm - Display, signalling & converters.xml",
+    "ifm - Power supplies & distribution.xml",
+    "ifm - Cables & connectors.xml",
+    "ifm - Starter kits.xml",
+    "ifm - M12 cables.xml",
+    "Wires & legend.xml",
+    "Protocols & fieldbuses.xml",
+    "Controllers, PCs, IT & meters.xml",
+    "Machines.xml",
+    "Icons.xml"
+  ];
+
+  function buildEditorConfig() {
+    var libs = LIBRARY_FILES.map(function (name) {
+      return { title: { main: name.replace(/\.xml$/i, "") }, url: BASE_URL + encodeURIComponent(name) };
+    });
+    return {
+      sidebarTitles: true,
+      // device and part-number labels: 14 pt bold unless a shape sets its own size
+      defaultVertexStyle: { fontSize: "14", fontStyle: "1" },
+      defaultEdgeStyle: {
+        edgeStyle: "orthogonalEdgeStyle", rounded: "1", arcSize: "20",
+        strokeWidth: "4", strokeColor: "#2E2E2E",
+        startArrow: "oval", startFill: "1", startSize: "7",
+        endArrow: "oval", endFill: "1", endSize: "7"
+      },
+      // Replaces the default "blank rectangle" quick-insert (double-click
+      // canvas, or the direction arrows on hover) with plain text presets
+      // for the labeling conventions this tool actually reads (part number,
+      // qty., Customer:, Discount:). Devices themselves still come from the
+      // sidebar libraries - these are just fast ways to add the labels next
+      // to them, with no image data so no config bloat.
+      shapePicker: {
+        shapes: [
+          { style: "text;html=1;align=center;verticalAlign=middle;", width: 100, height: 30, value: "" },
+          { style: "text;html=1;align=center;verticalAlign=middle;", width: 80, height: 30, value: "qty. " },
+          { style: "text;html=1;align=center;verticalAlign=middle;", width: 160, height: 30, value: "Customer: " },
+          { style: "text;html=1;align=center;verticalAlign=middle;", width: 140, height: 30, value: "Discount: " }
+        ]
+      },
+      defaultLibraries: "ifm-all;general",
+      libraries: [{ title: { main: "ifm" }, entries: [{
+        id: "ifm-all", title: { main: "ifm All Libraries" },
+        desc: { main: "All ifm sensors, IO-Link masters, cables, power & machines" },
+        libs: libs
+      }] }]
+    };
+  }
+
+  // ---------------------------------------------------------------------
+  // Toast helper
+  // ---------------------------------------------------------------------
+  var toastEl = document.getElementById("toast");
+  var toastTimer = null;
+  function toast(msg, kind, ms) {
+    toastEl.textContent = msg;
+    toastEl.className = kind || "";
+    toastEl.style.display = "block";
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { toastEl.style.display = "none"; }, ms || 5000);
+  }
+
+  // ---------------------------------------------------------------------
+  // postMessage plumbing to the embedded editor (proto=json)
+  // ---------------------------------------------------------------------
+  var frame = document.getElementById("editorFrame");
+  var editorOrigin = "https://embed.diagrams.net";
+  var ready = false;
+  var currentDocTitle = "";
+  var hasCanvasContent = false;
+  var pendingLoad = null;
+
+  function post(msg) {
+    frame.contentWindow.postMessage(JSON.stringify(msg), editorOrigin);
+  }
+
+  function hasDiagramCells(xml) {
+    return Boolean(xml && (/\b(vertex|edge)="1"/.test(xml) || /<diagram[^>]*>[^<\s]{20,}/.test(xml)));
+  }
+
+  // PowerPoint widescreen slide (13.33 x 7.5 in at 96 dpi): the page every new diagram starts on
+  var SLIDE_W = 1280, SLIDE_H = 720;
+  var BLANK_SLIDE = '<mxGraphModel dx="1100" dy="700" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="' + SLIDE_W + '" pageHeight="' + SLIDE_H + '" math="0" shadow="0"><root><mxCell id="0"/><mxCell id="1" parent="0"/></root></mxGraphModel>';
+  // page for a generated diagram: hugs the drawing (no big empty slide around it), kept between 3:2 and 21:10
+  function fitPage(w, h) {
+    var pw = Math.max(1000, w), ph = Math.max(560, h);
+    if (pw / ph > 2.1) ph = pw / 2.1;
+    if (pw / ph < 1.5) pw = ph * 1.5;
+    return { w: Math.ceil(pw / 10) * 10, h: Math.ceil(ph / 10) * 10 };
+  }
+  // smallest 16:9 page that holds w x h, never smaller than one slide
+  function slideSize(w, h) {
+    var sw = Math.max(SLIDE_W, w, Math.ceil(h * 16 / 9));
+    sw = Math.ceil(sw / 10) * 10;
+    return { w: sw, h: Math.ceil(sw * 9 / 160) * 10 };
+  }
+
+  function loadDiagramIntoEditor(xml, title) {
+    currentDocTitle = title || "";
+    hasCanvasContent = hasDiagramCells(xml);
+    var payload = { action: "load", xml: xml || BLANK_SLIDE, autosave: 1 };
+    if (currentDocTitle) payload.title = currentDocTitle;
+    if (ready) {
+      post(payload);
+    } else {
+      pendingLoad = payload;
+    }
+  }
+
+  // ---------------------------------------------------------------------
+  // Auto-recovery: every change is stashed to this browser's localStorage,
+  // so closing the tab or an accidental refresh doesn't lose work. Nothing
+  // is uploaded anywhere - it never leaves this browser.
+  // ---------------------------------------------------------------------
+  var AUTOSAVE_KEY = "ifm_quote_autosave_beta_v1";
+
+  function stashAutosave(xml) {
+    hasCanvasContent = hasDiagramCells(xml);
+    if (!hasCanvasContent) return; // skip essentially-blank diagrams
+    try {
+      localStorage.setItem(AUTOSAVE_KEY, JSON.stringify({ xml: xml, title: currentDocTitle, savedAt: new Date().toISOString() }));
+    } catch (e) { /* storage full/unavailable - recovery simply won't be offered */ }
+  }
+
+  function checkForRecovery() {
+    var raw;
+    try { raw = localStorage.getItem(AUTOSAVE_KEY); } catch (e) { return; }
+    if (!raw) return;
+    var stash;
+    try { stash = JSON.parse(raw); } catch (e) { return; }
+    if (!stash || !stash.xml) return;
+    document.getElementById("restoreBanner").style.display = "block";
+  }
+
+  // Show any recovery prompt immediately rather than waiting for all 12
+  // remote shape libraries to finish loading inside the iframe.
+  checkForRecovery();
+
+  document.getElementById("btnRestore").addEventListener("click", function () {
+    var raw;
+    try { raw = localStorage.getItem(AUTOSAVE_KEY); } catch (e) { raw = null; }
+    document.getElementById("restoreBanner").style.display = "none";
+    if (!raw) return;
+    var stash;
+    try { stash = JSON.parse(raw); } catch (e) { stash = null; }
+    if (!stash || !stash.xml) return;
+    loadDiagramIntoEditor(stash.xml, stash.title || "");
+    toast("Restored your last diagram.", "success");
+  });
+
+  document.getElementById("btnDismissRestore").addEventListener("click", function () {
+    document.getElementById("restoreBanner").style.display = "none";
+    try { localStorage.removeItem(AUTOSAVE_KEY); } catch (e) { /* ignore */ }
+  });
+
+  window.addEventListener("message", function (evt) {
+    if (evt.origin !== editorOrigin) return;
+    var msg;
+    try { msg = JSON.parse(evt.data); } catch (e) { return; }
+
+    if (msg.event === "configure") {
+      post({ action: "configure", config: buildEditorConfig() });
+    } else if (msg.event === "init") {
+      ready = true;
+      if (pendingLoad) {
+        post(pendingLoad);
+        pendingLoad = null;
+      } else {
+        post({ action: "load", xml: BLANK_SLIDE, autosave: 1 });
+      }
+    } else if (msg.event === "autosave") {
+      stashAutosave(msg.xml);
+    } else if (msg.event === "export" && msg.format === "xml") {
+      if (pendingExportMode === "autowire") {
+        pendingExportMode = "quote";
+        autoWireDiagramXml(msg.xml);
+      } else if (pendingExportMode === "quickbuild-append") {
+        pendingExportMode = "quote";
+        var specToRun = pendingQuickBuildSpec;
+        pendingQuickBuildSpec = null;
+        if (specToRun) buildQuickDiagram(specToRun, msg.xml);
+      } else {
+        handleExportedXml(msg.xml);
+      }
+    } else if (msg.event === "export" && msg.format === "png") {
+      downloadDataUri(msg.data, "ifm-diagram-" + new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-") + ".png");
+      toast("Diagram image downloaded.", "success", 4000);
+    } else if (msg.event === "save") {
+      // User clicked the editor's own "Save" button: offer a normal
+      // .drawio file download since this standalone page has no backend.
+      var saveTitle = msg.title || currentDocTitle || "diagram";
+      downloadText(msg.xml, saveTitle + (/\.drawio$/i.test(saveTitle) ? "" : ".drawio"));
+      post({ action: "status", message: "Saved", modified: false });
+      document.getElementById("restoreBanner").style.display = "none";
+      try { localStorage.removeItem(AUTOSAVE_KEY); } catch (e) { /* ignore */ }
+    }
+  });
+
+  function downloadText(text, filename) {
+    var blob = new Blob([text], { type: "application/octet-stream" });
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
+  }
+
+  function downloadDataUri(dataUri, filename) {
+    var a = document.createElement("a");
+    a.href = dataUri;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  }
+
+  // ---------------------------------------------------------------------
+  // "Open .drawio" ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â load a local file into the embedded editor
+  // ---------------------------------------------------------------------
+  var fileOpen = document.getElementById("fileOpen");
+  document.getElementById("btnOpen").addEventListener("click", function () {
+    if (hasCanvasContent && !window.confirm("Replace the current diagram with a file from disk?")) return;
+    fileOpen.click();
+  });
+  fileOpen.addEventListener("change", function () {
+    var f = fileOpen.files[0];
+    if (!f) return;
+    var reader = new FileReader();
+    reader.onload = function () {
+      var baseName = f.name.replace(/\.(drawio|xml)$/i, "");
+      document.getElementById("restoreBanner").style.display = "none";
+      loadDiagramIntoEditor(reader.result, baseName);
+      toast("Opened " + f.name, "success");
+    };
+    reader.readAsText(f);
+    fileOpen.value = "";
+  });
+
+  // ---------------------------------------------------------------------
+  // "Export Diagram (.png)" ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â downloads a picture of the current diagram,
+  // so it can go in an email/proposal alongside the Excel BOM.
+  // ---------------------------------------------------------------------
+  document.getElementById("btnExportPng").addEventListener("click", function () {
+    if (!ready) { toast("Editor still loading, try again in a moment.", "error"); return; }
+    post({ action: "export", format: "png", background: "#ffffff", border: 8 });
+  });
+
+  // ---------------------------------------------------------------------
+  // "Bring Cables to Front" ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â selects every edge (cable), brings them to
+  // the front of the z-order, and clears selection so an immediate
+  // keypress doesn't edit/delete every cable. One-click action via
+  // invokeAction (selectEdges -> toFront -> selectNone).
+  // ---------------------------------------------------------------------
+  document.getElementById("btnCablesFront").addEventListener("click", function () {
+    if (!ready) { toast("Editor still loading, try again in a moment.", "error"); return; }
+    post({ action: "invokeAction", actionName: "selectEdges" });
+    post({ action: "invokeAction", actionName: "toFront" });
+    post({ action: "invokeAction", actionName: "selectNone" });
+    toast("Cables brought to front.", "success", 3000);
+  });
+
+  // ---------------------------------------------------------------------
+  // "Request Missing Part" - ifm.com blocks cross-origin reads of both its
+  // product pages and its internal REST APIs (confirmed directly), so a
+  // part can't be auto-fetched into a sales engineer's browser. Instead,
+  // this opens a pre-filled email so the part gets added to the shared
+  // library the usual way (with its connector points properly verified).
+  // ---------------------------------------------------------------------
+  var REQUEST_PART_EMAIL = "mandeep.ahuja@ifm.com";
+  document.getElementById("btnRequestPart").addEventListener("click", function () {
+    var partNo = window.prompt("Part number to request (e.g. AL1602):");
+    if (!partNo) return;
+    partNo = partNo.trim();
+    if (!partNo) return;
+    var subject = "ifm draw.io library - missing part: " + partNo;
+    var body =
+      "Part number: " + partNo + "\n" +
+      "Product page: https://www.ifm.com/us/en/product/" + partNo.toUpperCase() + "\n\n" +
+      "Requested from the ifm Architecture & Quote Generator.";
+    var mailto =
+      "mailto:" + REQUEST_PART_EMAIL +
+      "?subject=" + encodeURIComponent(subject) +
+      "&body=" + encodeURIComponent(body);
+    window.location.href = mailto;
+    toast("Opening an email to request " + partNo + ".", "success", 4000);
+  });
+
+  // ---------------------------------------------------------------------
+  // Parse exported diagram XML -> aggregated BOM lines
+  // ---------------------------------------------------------------------
+  // Reads editable part-number labels on the page (either pre-populated
+  // from part-specific shapes when dropped, or typed/edited by the user).
+  // ifm part numbers are always 6 alphanumeric characters (plus 6-char
+  // family placeholders like "SUCxxx" or "AL19xx"). Conventions supported:
+  //   - Bare label: "AL1602" -> qty 1.
+  //   - Combined label: "AL1602 x2", "AL1602 (qty. 2)", or "2x AL1602" -> qty 2.
+  //   - Standalone label "qty. 2" / "x2" near a part label -> 1-to-1 closest
+  //     match on the same diagram page (within MAX_BIND_DIST px).
+  //   - "Discount: 10%" near a part label -> per-part 1-to-1 closest match
+  //     on the same page; if the entire diagram has exactly one Discount
+  //     label, it applies globally to every line.
+  //   - Non-part diagram text (e.g. the Legend block's "IO-Link"/"Fieldbus"/
+  //     "+24 V DC", notes, titles, IP addresses, port tags) is ignored.
+  var QTY_ONLY_RE = /^\s*(?:qty\.?|quantity)\s*[:#-]?\s*(\d+)\s*$/i;
+  var QTY_ONLY_X_RE = /^\s*(?:[x\u00d7]\s*(\d+)|(\d+)\s*[x\u00d7])\s*$/i;
+  // Require whitespace or '(' / '[' before 'x'/'qty' so part numbers with 'X'
+  // + digits (e.g. PX3224, DX2000) are never split into bogus quantities.
+  var PART_TRAILING_QTY_RE = /^(.+?)(?:\s+[\(\[]?\s*(?:qty\.?|quantity|[x\u00d7])\s*[:#-]?\s*(\d+)\s*[\)\]]?|\s*[\(\[]\s*(?:qty\.?|quantity|[x\u00d7])\s*[:#-]?\s*(\d+)\s*[\)\]])\s*$/i;
+  var PART_LEADING_QTY_RE = /^(?:(\d+)\s*[x\u00d7]|(?:qty\.?|quantity)\s*[:#-]?\s*(\d+))\s+(.+?)\s*$/i;
+  var CUSTOMER_RE = /^\s*customer(?:\s*name)?\s*[:#-]\s*(.+)$/i;
+  var DISCOUNT_RE = /^\s*(?:discount|disc\.?)\s*[:#-]?\s*(\d+(?:\.\d+)?)\s*%?\s*$/i;
+  var NON_PART_TOKENS_RE = /^(?:IP6[56789]K?|IP20|RJ45|RS232|RS485|RS422|CAT5E?|CAT6A?|J1939|24VDC|12VDC|120VAC|240VAC)$/i;
+  var FAMILY_WILDCARD_RE = /^[A-Za-z]{2,4}[A-Za-z0-9]*(?:xx|xxx|xxxx)$/i;
+  var MAX_BIND_DIST = 160; // px, canvas units
+
+  var htmlDecoder = document.createElement("textarea");
+  function decodeEntities(s) {
+    htmlDecoder.innerHTML = s;
+    return htmlDecoder.value;
+  }
+
+  function htmlToLines(raw) {
+    var withBreaks = String(raw)
+      .replace(/<\s*br\s*\/?>/gi, "\n")
+      .replace(/<\/\s*(?:div|p|li|tr|h[1-6])\s*>/gi, "\n")
+      .replace(/<[^>]*>/g, " ");
+    return decodeEntities(withBreaks)
+      .replace(/\u00a0/g, " ")
+      .split(/\r?\n/)
+      .map(function (line) { return line.replace(/\s+/g, " ").trim(); })
+      .filter(Boolean);
+  }
+
+  function normalizePartToken(rawPart) {
+    var cleaned = String(rawPart).trim()
+      .replace(/\s+[-ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã…â€œÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â:]\s+.*$/, "")
+      .replace(/\s*\([^)]*\)\s*$/, "")
+      .trim();
+    if (cleaned.length !== 6) return null;
+    if (!/^[A-Za-z0-9]{6}$/.test(cleaned)) return null;
+    if (NON_PART_TOKENS_RE.test(cleaned)) return null;
+    if (FAMILY_WILDCARD_RE.test(cleaned)) return cleaned.toUpperCase();
+    if (!/[A-Za-z]/.test(cleaned) || !/\d/.test(cleaned)) return null;
+    return cleaned.toUpperCase();
+  }
+
+  function getDirectGeometry(cell) {
+    for (var c = cell.firstChild; c; c = c.nextSibling) {
+      if (c.nodeType === 1 && c.nodeName === "mxGeometry") return c;
+    }
+    return null;
+  }
+
+  function findGeometryPoint(geo, role) {
+    if (!geo) return null;
+    for (var c = geo.firstChild; c; c = c.nextSibling) {
+      if (c.nodeType === 1 && c.nodeName === "mxPoint" && c.getAttribute("as") === role) {
+        return { x: parseFloat(c.getAttribute("x")) || 0, y: parseFloat(c.getAttribute("y")) || 0 };
+      }
+    }
+    return null;
+  }
+
+  function resolvePageGeometry(cells) {
+    var cellById = {};
+    for (var i = 0; i < cells.length; i++) {
+      var cell = cells[i];
+      var pNode = cell.parentNode;
+      var isWrapper = pNode && /^(?:object|UserObject)$/i.test(pNode.nodeName);
+      var id = cell.getAttribute("id") || (isWrapper ? pNode.getAttribute("id") : "");
+      if (id) cellById[id] = cell;
+    }
+
+    function getOrigin(cell, seen) {
+      if (!cell) return { x: 0, y: 0 };
+      var pNode = cell.parentNode;
+      var isWrapper = pNode && /^(?:object|UserObject)$/i.test(pNode.nodeName);
+      var id = cell.getAttribute("id") || (isWrapper ? pNode.getAttribute("id") : "") || "";
+      if (id && seen[id]) return { x: 0, y: 0 };
+      if (id) seen[id] = true;
+
+      var parentId = cell.getAttribute("parent");
+      var parentCell = (parentId && parentId !== "0" && parentId !== "1") ? cellById[parentId] : null;
+      var pOrigin = parentCell ? getOrigin(parentCell, seen) : { x: 0, y: 0 };
+      var geo = getDirectGeometry(cell);
+      if (!geo || geo.getAttribute("relative") === "1" || cell.getAttribute("edge") === "1") {
+        return pOrigin;
+      }
+      return {
+        x: pOrigin.x + (parseFloat(geo.getAttribute("x")) || 0),
+        y: pOrigin.y + (parseFloat(geo.getAttribute("y")) || 0)
+      };
+    }
+
+    function getCenter(cell, depth) {
+      if (!cell || depth > 12) return { x: 0, y: 0 };
+      var geo = getDirectGeometry(cell);
+      var parentId = cell.getAttribute("parent");
+      var parentCell = (parentId && parentId !== "0" && parentId !== "1") ? cellById[parentId] : null;
+
+      if (cell.getAttribute("edge") === "1") {
+        var pOrigin = parentCell ? getOrigin(parentCell, {}) : { x: 0, y: 0 };
+        var srcCell = cell.getAttribute("source") ? cellById[cell.getAttribute("source")] : null;
+        var tgtCell = cell.getAttribute("target") ? cellById[cell.getAttribute("target")] : null;
+        var sp = srcCell ? getCenter(srcCell, depth + 1) : findGeometryPoint(geo, "sourcePoint");
+        var tp = tgtCell ? getCenter(tgtCell, depth + 1) : findGeometryPoint(geo, "targetPoint");
+        if (sp && !srcCell) sp = { x: sp.x + pOrigin.x, y: sp.y + pOrigin.y };
+        if (tp && !tgtCell) tp = { x: tp.x + pOrigin.x, y: tp.y + pOrigin.y };
+        if (sp && tp) return { x: (sp.x + tp.x) / 2, y: (sp.y + tp.y) / 2 };
+        if (sp) return sp;
+        if (tp) return tp;
+        return pOrigin;
+      }
+
+      if (geo && geo.getAttribute("relative") === "1" && parentCell) {
+        var base = getCenter(parentCell, depth + 1);
+        var off = findGeometryPoint(geo, "offset") || { x: 0, y: 0 };
+        return { x: base.x + off.x, y: base.y + off.y };
+      }
+
+      var origin = getOrigin(cell, {});
+      var w = geo ? (parseFloat(geo.getAttribute("width")) || 0) : 0;
+      var h = geo ? (parseFloat(geo.getAttribute("height")) || 0) : 0;
+      return { x: origin.x + w / 2, y: origin.y + h / 2 };
+    }
+
+    return { getCenter: function (cell) { return getCenter(cell, 0); } };
+  }
+
+  function bindClosestOneToOne(modifiers, parts, canUsePart, applyFn) {
+    var pairs = [];
+    for (var i = 0; i < modifiers.length; i++) {
+      for (var j = 0; j < parts.length; j++) {
+        if (!canUsePart(parts[j])) continue;
+        var d = Math.hypot(parts[j].x - modifiers[i].x, parts[j].y - modifiers[i].y);
+        if (d <= MAX_BIND_DIST) pairs.push({ modIdx: i, partIdx: j, dist: d });
+      }
+    }
+    pairs.sort(function (a, b) { return a.dist - b.dist; });
+    var usedMod = {};
+    var usedPart = {};
+    pairs.forEach(function (pair) {
+      if (usedMod[pair.modIdx] || usedPart[pair.partIdx]) return;
+      usedMod[pair.modIdx] = true;
+      usedPart[pair.partIdx] = true;
+      applyFn(modifiers[pair.modIdx], parts[pair.partIdx]);
+    });
+  }
+
+  function parseDiagramXml(xmlText) {
+    var doc = new DOMParser().parseFromString(xmlText, "text/xml");
+    var diagramNodes = doc.getElementsByTagName("diagram");
+    var scopes = diagramNodes.length ? Array.prototype.slice.call(diagramNodes) : [doc];
+
+    var allPartLabels = [];
+    var allDiscountCount = 0;
+    var singleDiscountValue = null;
+    var pageBuckets = [];
+    var customerName = "";
+    var unlabeledCables = [];
+
+    // names a cable by its colour, as drawn by Quick Build / Auto-Wire (anything else is "other")
+    function cableKind(style) {
+      var m = /strokeColor=(#[0-9a-fA-F]{6})/.exec(style || "");
+      var col = m ? m[1].toUpperCase() : "";
+      var C = (typeof Engine !== "undefined" && Engine.COLORS) || {};
+      if (col && col === String(C.eth).toUpperCase()) return "Ethernet";
+      if (col && col === String(C.pwr).toUpperCase()) return "24 V DC";
+      if (col && col === String(C.io).toUpperCase()) return "IO-Link";
+      if (col && col === String(C.sio).toUpperCase()) return "sensor";
+      return "other";
+    }
+
+    scopes.forEach(function (scopeNode) {
+      var cells = scopeNode.getElementsByTagName("mxCell");
+      var geom = resolvePageGeometry(cells);
+      var pageParts = [];
+      var pageQtys = [];
+      var pageDiscounts = [];
+
+      for (var i = 0; i < cells.length; i++) {
+        var cell = cells[i];
+        var pNode = cell.parentNode;
+        var isWrapper = pNode && /^(?:object|UserObject)$/i.test(pNode.nodeName);
+        var raw = cell.getAttribute("value");
+        if ((raw == null || raw === "") && isWrapper) {
+          raw = pNode.getAttribute("label");
+        }
+        var partsBefore = pageParts.length;
+        // a cable is a line attached to a device at either end; free-floating lines (legend, annotations) are not
+        var isCable = cell.getAttribute("edge") === "1" && (cell.getAttribute("source") || cell.getAttribute("target"));
+        if (!raw) {
+          if (isCable) unlabeledCables.push(cableKind(cell.getAttribute("style")));
+          continue;
+        }
+
+        var lines = htmlToLines(raw);
+        if (!lines.length) {
+          if (isCable) unlabeledCables.push(cableKind(cell.getAttribute("style")));
+          continue;
+        }
+
+        var center = geom.getCenter(cell);
+
+        for (var li = 0; li < lines.length; li++) {
+          var text = lines[li];
+
+          var mCustomer = text.match(CUSTOMER_RE);
+          if (mCustomer) {
+            if (!customerName) customerName = mCustomer[1].trim();
+            continue;
+          }
+
+          var mDiscount = text.match(DISCOUNT_RE);
+          if (mDiscount) {
+            var pct = parseFloat(mDiscount[1]);
+            pageDiscounts.push({ percent: pct, x: center.x, y: center.y });
+            allDiscountCount++;
+            singleDiscountValue = pct;
+            continue;
+          }
+
+          var mQtyOnly = text.match(QTY_ONLY_RE) || text.match(QTY_ONLY_X_RE);
+          if (mQtyOnly) {
+            var q = parseInt(mQtyOnly[1] || mQtyOnly[2], 10);
+            if (q > 0) { pageQtys.push({ qty: q, x: center.x, y: center.y }); continue; }
+          }
+
+          var rawCandidate = text;
+          var qty = 1;
+          var inlineQty = false;
+
+          var mTrailing = text.match(PART_TRAILING_QTY_RE);
+          if (mTrailing && mTrailing[1]) {
+            rawCandidate = mTrailing[1].trim();
+            qty = parseInt(mTrailing[2] || mTrailing[3], 10) || 1;
+            inlineQty = true;
+          } else {
+            var mLeading = text.match(PART_LEADING_QTY_RE);
+            if (mLeading && mLeading[3]) {
+              rawCandidate = mLeading[3].trim();
+              qty = parseInt(mLeading[1] || mLeading[2], 10) || 1;
+              inlineQty = true;
+            }
+          }
+
+          var partToken = null, meters = 0;
+          var mBulk = rawCandidate.match(/^([A-Za-z0-9]{6})\s*\(\s*(\d+(?:\.\d+)?)\s*m\s*\)$/i);
+          if (mBulk) { partToken = normalizePartToken(mBulk[1]); meters = parseFloat(mBulk[2]); }
+          else partToken = normalizePartToken(rawCandidate);
+          if (!partToken) continue;
+
+          var entry = {
+            partNumber: partToken,
+            qty: qty,
+            meters: meters,
+            x: center.x,
+            y: center.y,
+            inlineQty: inlineQty,
+            discountPercent: null
+          };
+          pageParts.push(entry);
+          allPartLabels.push(entry);
+        }
+        if (isCable && pageParts.length === partsBefore) unlabeledCables.push(cableKind(cell.getAttribute("style")));
+      }
+
+      // Bind standalone qty labels 1-to-1 to the closest part on the SAME page
+      bindClosestOneToOne(
+        pageQtys,
+        pageParts,
+        function (p) { return !p.inlineQty; },
+        function (ql, p) { p.qty = ql.qty; }
+      );
+
+      pageBuckets.push({ parts: pageParts, discounts: pageDiscounts });
+    });
+
+    // Discount rule: a single Discount label anywhere applies globally to all
+    // lines; multiple Discount labels bind 1-to-1 per part on the same page.
+    if (allDiscountCount === 1) {
+      allPartLabels.forEach(function (p) { p.discountPercent = singleDiscountValue; });
+    } else if (allDiscountCount > 1) {
+      pageBuckets.forEach(function (bucket) {
+        bindClosestOneToOne(
+          bucket.discounts,
+          bucket.parts,
+          function () { return true; },
+          function (dl, p) { p.discountPercent = dl.percent; }
+        );
+      });
+    }
+
+    // Aggregate by (partNumber + discountPercent) so identical parts with
+    // different discounts stay on distinct rows rather than overwriting one.
+    var agg = {};
+    var order = [];
+    allPartLabels.forEach(function (p) {
+      var discKey = p.discountPercent != null ? String(p.discountPercent) : "";
+      var key = p.partNumber + "|" + discKey;
+      if (!agg[key]) {
+        agg[key] = { partNumber: p.partNumber, qty: 0, meters: 0, discountPercent: p.discountPercent };
+        order.push(key);
+      }
+      agg[key].qty += p.qty;
+      agg[key].meters += p.meters || 0;
+    });
+
+    return {
+      customerName: customerName,
+      unlabeledCables: unlabeledCables,
+      lines: order.map(function (key) { return agg[key]; })
+    };
+  }
+
+  function handleExportedXml(xml) {
+    var parsed;
+    try {
+      parsed = parseDiagramXml(xml);
+    } catch (e) {
+      toast("Failed to read diagram: " + e.message, "error", 8000);
+      return;
+    }
+    if (!parsed.lines.length) {
+      toast("No part-number labels found. Type a part number (e.g. \"AL1602\") near or on each device, then try again.", "error", 9000);
+      return;
+    }
+    if (typeof XLSX === "undefined") {
+      toast("Excel export library could not be loaded. Check your internet connection and reload the page.", "error", 9000);
+      return;
+    }
+    // descriptions and list prices come from the three lazy-loaded indexes; the quote still works without them
+    Promise.all([fetchCatalogIndex().catch(function () { return null; }), fetchCablesIndex().catch(function () { return null; }), fetchPartsIndex().catch(function () { return null; })])
+      .then(function (r) {
+        enrichQuoteLines(parsed.lines, r[0], r[1], r[2]);
+        buildWorkbook(parsed.lines, parsed.customerName, cableWarning(parsed.unlabeledCables));
+      })
+      .catch(function (e) { toast("Failed to generate Excel workbook: " + e.message, "error", 8000); });
+  }
+
+  function fmtNum(n) { return String(Math.round(n * 100) / 100); }
+
+  // "3 cables have no part number (2 Ethernet, 1 IO-Link)": the quote is still generated, those cables are just not in it
+  function cableWarning(kinds) {
+    if (!kinds || !kinds.length) return "";
+    var by = {}, order = [];
+    kinds.forEach(function (k) { if (!by[k]) { by[k] = 0; order.push(k); } by[k]++; });
+    var parts = order.map(function (k) { return by[k] + " " + k; });
+    return kinds.length + (kinds.length === 1 ? " cable has" : " cables have") + " no part number (" + parts.join(", ") +
+      "), so " + (kinds.length === 1 ? "it is" : "they are") + " not in the quote. Label each cable with its part number, e.g. EVC354, and generate again.";
+  }
+
+  // description and US list price per line: cable catalog first, then the parts index, then the shape title
+  function enrichQuoteLines(lines, idx, cidx, pidx) {
+    var asOf = [cidx && cidx.asof, pidx && pidx.asof].filter(Boolean).sort().pop() || "";
+    lines.priceAsOf = "";
+    lines.forEach(function (l) {
+      var rec = cidx && cidx.map[l.partNumber];
+      if (rec) {
+        l.desc = rec.d;
+        if (rec.price) l.price = rec.price;
+        if (rec.kind === "b") {
+          if (l.meters && rec.len) {
+            var reels = Math.ceil(l.meters / rec.len);
+            l.desc += " | " + fmtNum(l.meters) + " m needed = " + reels + " reel(s)";
+            l.qty = reels;
+          } else {
+            l.desc += " | sold per reel; add the length on the cable label, e.g. " + l.partNumber + " (12 m)";
+          }
+        }
+      } else {
+        var prec = pidx && pidx.p[l.partNumber];
+        if (prec) {
+          l.desc = prec[0];
+          if (prec[1]) l.price = prec[1];
+        } else {
+          var hit = idx && idx.skus[l.partNumber];
+          if (hit) l.desc = titleOfHit(idx, hit).replace(/\s*\(\d+ models?\)\s*$/i, "");
+        }
+      }
+      if (l.price) lines.priceAsOf = asOf;
+    });
+  }
+
+
+  // Prices are not looked up live: ifm.com blocks both server-side scraping
+  // and in-browser cross-origin fetches. Cables get their US list price from
+  // cables-index.json; other parts leave List Price blank. The workbook has a
+  // Description column (catalog title or cable description incl. length),
+  // Discount % (pre-filled from "Discount: X%" labels), live Cost
+  // (=List*(1-Discount)) and Total (=Qty*Cost) formulas, a bottom Total row
+  // (=SUM(...)), and direct ifm.com product links.
+  function buildWorkbook(lines, customerName, warning) {
+    lines.sort(function (a, b) {
+      return a.partNumber.localeCompare(b.partNumber) || ((a.discountPercent || 0) - (b.discountPercent || 0));
+    });
+
+    var thinGray = { style: "thin", color: { rgb: "D9DEE6" } };
+    var borderData = { top: thinGray, bottom: thinGray, left: thinGray, right: thinGray };
+    var borderHeader = {
+      top: { style: "thin", color: { rgb: "181E28" } },
+      bottom: { style: "medium", color: { rgb: "F28C28" } },
+      left: { style: "thin", color: { rgb: "2A313D" } },
+      right: { style: "thin", color: { rgb: "2A313D" } }
+    };
+    var borderTotal = {
+      top: { style: "thin", color: { rgb: "181E28" } },
+      bottom: { style: "double", color: { rgb: "181E28" } },
+      left: thinGray,
+      right: thinGray
+    };
+    var fontBase = { name: "Calibri", sz: 11, color: { rgb: "181E28" } };
+    var fontBold = { name: "Calibri", sz: 11, bold: true, color: { rgb: "181E28" } };
+    var fontHeader = { name: "Calibri", sz: 11, bold: true, color: { rgb: "FFFFFF" } };
+    var fontLink = { name: "Calibri", sz: 11, underline: true, color: { rgb: "0563C1" } };
+    var fillHeader = { fgColor: { rgb: "181E28" } };
+    var fillStripe = { fgColor: { rgb: "F7F9FC" } };
+    var fillTotal = { fgColor: { rgb: "EEF2F6" } };
+
+    var ws = {};
+    function setCell(r, c, cellObj) {
+      ws[XLSX.utils.encode_cell({ r: r, c: c })] = cellObj;
+    }
+
+    // Row 1 (0-based r=0): Customer. The label spans columns A:B (A is only 5 wide) and the name sits in the wide Description column.
+    setCell(0, 0, { v: "Customer:", t: "s", s: { font: fontBold, alignment: { horizontal: "left", vertical: "center" } } });
+    setCell(0, 1, { v: "", t: "s", s: { font: fontBold } });
+    setCell(0, 2, {
+      v: customerName || "(add a \"Customer: <name>\" label to the diagram)",
+      t: "s",
+      s: {
+        font: customerName ? fontBold : { name: "Calibri", sz: 11, italic: true, color: { rgb: "6B7280" } },
+        alignment: { horizontal: "left", vertical: "center" }
+      }
+    });
+
+    // Row 3 (r=2): Table header
+    var headers = ["#", "Part Number", "Description", "Qty", "List Price", "Discount %", "Cost", "Total", "ifm.com Link"];
+    headers.forEach(function (h, c) {
+      setCell(2, c, {
+        v: h,
+        t: "s",
+        s: {
+          font: fontHeader,
+          fill: fillHeader,
+          border: borderHeader,
+          alignment: { horizontal: "center", vertical: "center" }
+        }
+      });
+    });
+
+    // Rows 4..(3+N) (r=3..2+N): Line items
+    var firstDataRow = 4; // 1-based Excel row
+    lines.forEach(function (l, idx) {
+      var r0 = 3 + idx;
+      var xlRow = firstDataRow + idx;
+      var rowFill = (idx % 2 === 1) ? fillStripe : undefined;
+      var baseStyle = function (horiz) {
+        var st = { font: fontBase, border: borderData, alignment: { horizontal: horiz, vertical: "center" } };
+        if (rowFill) st.fill = rowFill;
+        return st;
+      };
+
+      setCell(r0, 0, { v: idx + 1, t: "n", s: baseStyle("center") });
+      setCell(r0, 1, { v: l.partNumber, t: "s", s: baseStyle("left") });
+      var descStyle = baseStyle("left");
+      descStyle.alignment.wrapText = true;
+      setCell(r0, 2, { v: l.desc || "", t: "s", s: descStyle });
+      setCell(r0, 3, { v: l.qty, t: "n", z: "0", s: baseStyle("center") });
+
+      // List Price: pre-filled for cables from the ifm.com US list, blank otherwise (pre-formatted as currency)
+      if (l.price) setCell(r0, 4, { v: l.price, t: "n", z: "$#,##0.00", s: baseStyle("right") });
+      else setCell(r0, 4, { v: "", t: "s", z: "$#,##0.00", s: baseStyle("right") });
+
+      // Discount % (decimal fraction so 35.0% works directly in (1 - N(F{row})))
+      if (l.discountPercent != null) {
+        setCell(r0, 5, { v: l.discountPercent / 100, t: "n", z: "0.0%", s: baseStyle("right") });
+      } else {
+        setCell(r0, 5, { v: "", t: "s", z: "0.0%", s: baseStyle("right") });
+      }
+
+      // Cost = List Price * (1 - Discount %), blank until List Price is entered
+      setCell(r0, 6, {
+        t: "n",
+        f: 'IF(E' + xlRow + '="","",E' + xlRow + '*(1-N(F' + xlRow + ')))',
+        z: "$#,##0.00",
+        s: baseStyle("right")
+      });
+
+      // Total = Qty * Cost, blank until Cost is calculated
+      setCell(r0, 7, {
+        t: "n",
+        f: 'IF(G' + xlRow + '="","",D' + xlRow + '*G' + xlRow + ')',
+        z: "$#,##0.00",
+        s: baseStyle("right")
+      });
+
+      // ifm.com Link
+      var link = "https://www.ifm.com/us/en/product/" + encodeURIComponent(l.partNumber);
+      var linkStyle = { font: fontLink, border: borderData, alignment: { horizontal: "center", vertical: "center" } };
+      if (rowFill) linkStyle.fill = rowFill;
+      setCell(r0, 8, { t: "s", f: 'HYPERLINK("' + link + '","View")', s: linkStyle });
+    });
+
+    // Bottom Total row
+    var lastDataRow = firstDataRow + lines.length - 1;
+    var totR0 = 3 + lines.length;
+    var totalStyle = function (horiz) {
+      return { font: fontBold, fill: fillTotal, border: borderTotal, alignment: { horizontal: horiz, vertical: "center" } };
+    };
+    for (var tc = 0; tc < headers.length; tc++) {
+      setCell(totR0, tc, { v: "", t: "s", s: totalStyle("center") });
+    }
+    setCell(totR0, 1, { v: "Total", t: "s", s: totalStyle("left") });
+    setCell(totR0, 3, { t: "n", f: "SUM(D" + firstDataRow + ":D" + lastDataRow + ")", z: "0", s: totalStyle("center") });
+    setCell(totR0, 7, { t: "n", f: "SUM(H" + firstDataRow + ":H" + lastDataRow + ")", z: "$#,##0.00", s: totalStyle("right") });
+
+    var lastRow = totR0;
+    if (lines.priceAsOf) {
+      lastRow = totR0 + 2;
+      setCell(lastRow, 1, {
+        v: "List prices are pre-filled from the ifm US catalog as of " + lines.priceAsOf + " and can change. Verify them before sending the quote.",
+        t: "s",
+        s: { font: { name: "Calibri", sz: 10, italic: true, color: { rgb: "6B7280" } }, alignment: { horizontal: "left", vertical: "center" } }
+      });
+    }
+    ws["!merges"] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 1 } }];
+    ws["!ref"] = XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: lastRow, c: headers.length - 1 } });
+    ws["!cols"] = [
+      { wch: 5 },  // #
+      { wch: 16 }, // Part Number
+      { wch: 64 }, // Description
+      { wch: 8 },  // Qty
+      { wch: 14 }, // List Price
+      { wch: 13 }, // Discount %
+      { wch: 14 }, // Cost
+      { wch: 15 }, // Total
+      { wch: 14 }  // ifm.com Link
+    ];
+    var rowHeights = [{ hpt: 22 }, { hpt: 8 }, { hpt: 24 }];
+    for (var ri = 0; ri < lines.length; ri++) rowHeights.push({ hpt: (lines[ri].desc || "").length > 70 ? 34 : 20 });
+    rowHeights.push({ hpt: 24 });
+    if (lastRow > totR0) rowHeights.push({ hpt: 8 }, { hpt: 18 });
+    ws["!rows"] = rowHeights;
+
+    var wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "Quote");
+
+    var stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
+    var customerSlug = customerName ? "-" + customerName.replace(/[\\/:*?"<>|]+/g, "").trim().replace(/\s+/g, "-") : "";
+    XLSX.writeFile(wb, "ifm-Quote" + customerSlug + "-" + stamp + ".xlsx", { sheetStubs: true });
+    var done = "Quote generated: " + lines.length + " line item(s)" + (customerName ? " for " + customerName : "") + ".";
+    if (warning) toast(done + "\nWarning: " + warning, "warn", 14000);
+    else toast(done, "success", 6000);
+  }
+
+  var pendingExportMode = "quote";
+  var pendingQuickBuildSpec = null;
+  document.getElementById("btnQuote").addEventListener("click", function () {
+    if (!ready) { toast("Editor still loading, try again in a moment.", "error"); return; }
+    pendingExportMode = "quote";
+    post({ action: "export", format: "xml" });
+  });
+
+  document.getElementById("btnAutoWire").addEventListener("click", function () {
+    if (!ready) { toast("Editor still loading, try again in a moment.", "error"); return; }
+    pendingExportMode = "autowire";
+    post({ action: "export", format: "xml" });
+  });
+
+  // ---------------------------------------------------------------------
+  // Shared helpers for Quick Build and Auto-Wire. Layout and wiring come
+  // from diagram-engine.js (IfmEngine), so both buttons behave the same.
+  // ---------------------------------------------------------------------
+  var Engine = window.IfmEngine;
+
+  function makeM12PlugStyle(cableColor) {
+    var fill = (cableColor && cableColor.toUpperCase() !== "#2E2E2E") ? cableColor : "#F28C28";
+    return "ellipse;html=1;aspect=fixed;fillColor=" + fill + ";strokeColor=#8C8C8C;strokeWidth=2.5;m12plug=1;movable=0;resizable=0;rotatable=0;deletable=0;editable=0;cloneable=0;";
+  }
+
+  function escapeXmlAttr(s) {
+    return String(s == null ? "" : s)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/\n/g, "&#xa;");
+  }
+
+  function parseStylePoints(style) {
+    var pts = [];
+    if (!style) return pts;
+    var m = style.match(/points=\[(.*?)\];/);
+    if (!m) return pts;
+    var re = /\[([0-9.]+),([0-9.]+),/g, hit;
+    while ((hit = re.exec(m[1])) !== null) pts.push([parseFloat(hit[1]), parseFloat(hit[2])]);
+    return pts;
+  }
+
+  function stripHtmlText(raw) {
+    if (!raw) return "";
+    return raw.replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim();
+  }
+
+  // One M12 cable (plus its two connector dots) as draw.io XML.
+  var CABLE_LABEL_STYLE = "fontSize=14;fontStyle=1;fontColor=#1A1A1A;labelBackgroundColor=#FFFFFF;labelBorderColor=#CBD5E1;spacing=3;";
+
+  // dx/dy shift the engine's local coordinates (used when appending a zone).
+  function cableToXml(c, id, dx, dy) {
+    var dirStyle = (c.srcDir ? "sourcePortConstraint=" + c.srcDir + ";" : "") + (c.tgtDir ? "targetPortConstraint=" + c.tgtDir + ";" : "");
+    var style =
+      "edgeStyle=orthogonalEdgeStyle;rounded=1;arcSize=20;jettySize=10;html=1;endArrow=none;startArrow=none;strokeWidth=4;strokeColor=" + c.color + ";" +
+      "exitX=" + c.ex.toFixed(3) + ";exitY=" + c.ey.toFixed(3) + ";exitDx=0;exitDy=0;exitPerimeter=0;" +
+      "entryX=" + c.enx.toFixed(3) + ";entryY=" + c.eny.toFixed(3) + ";entryDx=0;entryDy=0;entryPerimeter=0;" + dirStyle;
+    var pts = "";
+    if (c.wps && c.wps.length) {
+      pts = '<Array as="points">' + c.wps.map(function (p) {
+        return '<mxPoint x="' + Math.round(p.x + (dx || 0)) + '" y="' + Math.round(p.y + (dy || 0)) + '"/>';
+      }).join("") + "</Array>";
+    }
+    var xml = '<mxCell id="' + id + '" value="' + escapeXmlAttr(c.label || "") + '" style="' + escapeXmlAttr(style + (c.label ? CABLE_LABEL_STYLE : "")) + '" edge="1" parent="1" source="' + c.src + '" target="' + c.tgt + '">' +
+      '<mxGeometry relative="1" as="geometry">' + pts + "</mxGeometry></mxCell>";
+    var plug = makeM12PlugStyle(c.color);
+    if (c.plugStart) xml += '<mxCell id="' + id + '_a" value="" style="' + plug + '" vertex="1" connectable="0" parent="' + id + '"><mxGeometry x="-1" relative="1" width="12" height="12" as="geometry"><mxPoint x="-6" y="-6" as="offset"/></mxGeometry></mxCell>';
+    if (c.plugEnd) xml += '<mxCell id="' + id + '_b" value="" style="' + plug + '" vertex="1" connectable="0" parent="' + id + '"><mxGeometry x="1" relative="1" width="12" height="12" as="geometry"><mxPoint x="-6" y="-6" as="offset"/></mxGeometry></mxCell>';
+    return xml;
+  }
+
+  function planSummary(plan) {
+    var s = plan.stats;
+    return "Wired " + (s.eth + s.pwr + s.io + s.sio) + " cable(s): " + s.eth + " Ethernet, " + s.pwr + " 24 V DC, " + s.io + " IO-Link" + (s.sio ? ", " + s.sio + " standard sensor" : "") + ".";
+  }
+
+  // ---------------------------------------------------------------------
+  // Auto-Wire: reads the devices already on the canvas, arranges them and
+  // wires every port with the same engine Quick Build uses.
+  // ---------------------------------------------------------------------
+  function autoWireDiagramXml(xml) {
+    var doc = new DOMParser().parseFromString(xml, "text/xml");
+    var model = doc.querySelector("mxGraphModel");
+    var root = model && model.querySelector("root");
+    if (!root) { toast("Auto-Wire could not read the diagram XML.", "error", 5000); return; }
+
+    // drop every existing cable (and its connector dots) so stale waypoints never survive a re-layout;
+    // cable part-number labels are remembered per device pair and put back on the re-routed cable
+    var all = Array.from(root.querySelectorAll("mxCell"));
+    var edgeIds = {}, cableLabels = {}, manualLinks = [];
+    // cables this tool drew itself have generated ids; any other cable was drawn by the user
+    var autoEdgeId = /^(?:aw[0-9a-z]+_\d+|(?:qb[0-9a-z]+_)?c\d+)$/;
+    all.forEach(function (c) {
+      if (c.getAttribute("edge") !== "1") return;
+      edgeIds[c.getAttribute("id") || ""] = true;
+      var lbl = c.getAttribute("value");
+      if (lbl && c.getAttribute("source") && c.getAttribute("target")) {
+        cableLabels[c.getAttribute("source") + "|" + c.getAttribute("target")] = lbl;
+        cableLabels[c.getAttribute("target") + "|" + c.getAttribute("source")] = lbl;
+      }
+      if (c.getAttribute("source") && c.getAttribute("target") && !autoEdgeId.test(c.getAttribute("id") || "")) {
+        manualLinks.push([c.getAttribute("source"), c.getAttribute("target"), c.getAttribute("style") || ""]);
+      }
+    });
+    all.forEach(function (c) {
+      if (edgeIds[c.getAttribute("id") || ""] || edgeIds[c.getAttribute("parent") || ""]) c.parentNode.removeChild(c);
+    });
+
+    var items = [], textLabels = [];
+    Array.from(root.querySelectorAll("mxCell")).forEach(function (c) {
+      if (c.getAttribute("vertex") !== "1" || c.getAttribute("parent") !== "1") return;
+      var geo = c.querySelector("mxGeometry");
+      if (!geo) return;
+      var style = c.getAttribute("style") || "";
+      if (/m12plug=1/i.test(style)) return;
+      var w = parseFloat(geo.getAttribute("width") || "0"), h = parseFloat(geo.getAttribute("height") || "0");
+      if (w <= 0 || h <= 0) return;
+      var x = parseFloat(geo.getAttribute("x") || "0"), y = parseFloat(geo.getAttribute("y") || "0");
+      var val = stripHtmlText(c.getAttribute("value") || "");
+      if (!/shape=image/i.test(style)) {
+        var r = Engine.classifyLabel(val);
+        var isBlock = !/^text;/.test(style) && /fillColor=/.test(style);
+        // a grey box labelled DI, DO or DI+DO (two signals on one port) is a plain digital input / output device
+        var digLabel = val.replace(/\s+/g, "").toUpperCase();
+        if (isBlock && /^(DI|DO)(\+(DI|DO))*$/.test(digLabel)) {
+          items.push({ cell: c, geo: geo, id: c.getAttribute("id"), val: digLabel, style: style, x: x, y: y, w: w, h: h, points: [[0.5, 0.0]], role: "sensor" });
+        } else if (isBlock && (r === "switch" || r === "plc" || r === "gateway")) {
+          items.push({ cell: c, geo: geo, id: c.getAttribute("id"), val: val, style: style, x: x, y: y, w: w, h: h, points: [], role: r });
+        } else if (val) {
+          textLabels.push({ geo: geo, val: val, x: x, y: y, cx: x + w / 2, cy: y + h / 2, used: false });
+        }
+        return;
+      }
+      items.push({ cell: c, geo: geo, id: c.getAttribute("id"), val: val, style: style, x: x, y: y, w: w, h: h, points: parseStylePoints(style) });
+    });
+
+    // unlabeled devices pick up the nearest free text label (it then moves with the device)
+    items.forEach(function (it) {
+      if (it.val) return;
+      var best = null, bd = 145;
+      textLabels.forEach(function (t) {
+        if (t.used || /^\s*(customer|discount|qty\.?)\b/i.test(t.val)) return;
+        var dx = Math.abs(t.cx - it.x - it.w / 2);
+        var dy = t.cy < it.y ? it.y - t.cy : (t.cy > it.y + it.h ? t.cy - (it.y + it.h) : 0);
+        var d = Math.hypot(dx, dy);
+        if (d < bd) { bd = d; best = t; }
+      });
+      if (best) { best.used = true; it.val = best.val; it.label = best; }
+    });
+
+    var nodes = [];
+    var manualIds = {};
+    manualLinks.forEach(function (l) { manualIds[l[0]] = true; manualIds[l[1]] = true; });
+    items.forEach(function (it) {
+      var tag = function (k) { var m = it.style.match(new RegExp("qb" + k + "=([^;]+)")); return m ? m[1] : null; };
+      // a picture without snap points (an accessory such as a bracket) counts as a sensor when it is tagged or cabled by hand
+      var role = it.role || Engine.classifyLabel(it.val) || (it.points.length >= 10 ? "master" : (it.points.length ? "sensor" : ((tag("via") || manualIds[it.id]) ? "sensor" : null)));
+      if (!role) return;
+      nodes.push({ id: it.id, label: it.val, role: role, w: it.w, h: it.h, x: it.x, y: it.y, points: it.points, hubId: tag("hub"), viaId: tag("via"),
+        accCable: tag("acc") === "1", masterId: tag("master"), portNo: tag("port") ? parseInt(tag("port"), 10) : null, _it: it });
+    });
+    // relations the user drew by hand (cables not made by this tool): hub membership, adapter / accessory on a sensor, and the master port
+    var nodeById = {};
+    nodes.forEach(function (n) { nodeById[n.id] = n; });
+    nodes.forEach(function (n) { n._hasBehind = !!(Engine.portsFor(n).behind || []).length; });
+    var linkedTo = {};
+    manualLinks.forEach(function (l) {
+      var a = nodeById[l[0]], b = nodeById[l[1]];
+      if (!a || !b) return;
+      (linkedTo[a.id] = linkedTo[a.id] || []).push(b);
+      (linkedTo[b.id] = linkedTo[b.id] || []).push(a);
+    });
+    function masterPortOf(master, style, masterIsSource) {
+      var ex = parseFloat((style.match(new RegExp((masterIsSource ? "exit" : "entry") + "X=([\\d.]+)")) || [])[1]);
+      var ey = parseFloat((style.match(new RegExp((masterIsSource ? "exit" : "entry") + "Y=([\\d.]+)")) || [])[1]);
+      if (isNaN(ex) || isNaN(ey)) return null;
+      var io = Engine.portsFor(master).io || [], best = -1, bd = 0.1;
+      io.forEach(function (p, i) { var d = Math.hypot(p.x - ex, p.y - ey); if (d < bd) { bd = d; best = i; } });
+      return best >= 0 ? best + 1 : null;
+    }
+    var usedPort = {};
+    nodes.forEach(function (n) { if (n.masterId && n.portNo) usedPort[n.masterId + ":" + n.portNo] = true; });
+    manualLinks.forEach(function (l) {
+      var a = nodeById[l[0]], b = nodeById[l[1]], style = l[2] || "";
+      if (!a || !b) return;
+      if (a.role === "hub" && b.role === "sensor" && !b.hubId) b.hubId = a.id;
+      else if (b.role === "hub" && a.role === "sensor" && !a.hubId) a.hubId = b.id;
+      // an adapter (a device with a sensor-side connector) with a sensor cabled to it: the sensor sits behind it
+      else if (a.role === "sensor" && b.role === "sensor" && a._hasBehind !== b._hasBehind) {
+        var ad = a._hasBehind ? a : b, kid = a._hasBehind ? b : a;
+        if (!kid.viaId) { kid.viaId = ad.id; kid.accCable = true; }
+      }
+      // a master port the user plugged a cable into by hand stays that port
+      var m = a.role === "master" ? a : (b.role === "master" ? b : null), dev = m === a ? b : a;
+      if (m && (dev.role === "sensor" || dev.role === "hub") && !dev.masterId) {
+        var port = masterPortOf(m, style, m === nodeById[l[0]]);
+        dev.masterId = m.id;
+        if (port && !usedPort[m.id + ":" + port]) { dev.portNo = port; usedPort[m.id + ":" + port] = true; }
+      }
+    });
+    // an accessory: two sensors cabled together by hand where only one of them is also cabled to a master or hub (that one is the parent)
+    manualLinks.forEach(function (l) {
+      var a = nodeById[l[0]], b = nodeById[l[1]];
+      if (!a || !b || a.role !== "sensor" || b.role !== "sensor" || a._hasBehind || b._hasBehind || a.viaId || b.viaId) return;
+      function parented(n) { return !!n.masterId || !!n.hubId || (linkedTo[n.id] || []).some(function (x) { return x.role === "master" || x.role === "hub"; }); }
+      if (parented(a) !== parented(b)) { var kid2 = parented(a) ? b : a, par = parented(a) ? a : b; kid2.viaId = par.id; kid2.accCable = true; }
+    });
+    if (!nodes.some(function (n) { return n.role === "master" || n.role === "switch" || n.role === "psu" || n.role === "plc" || n.role === "cr"; })) {
+      toast("Place at least one controller, IO-Link master, switch, or power supply on the canvas first.", "error", 5000);
+      return;
+    }
+
+    var plan = Engine.plan(nodes, { sequential: false });
+
+    // remember the relations on the devices themselves, so the next Auto-Wire keeps them after the hand-drawn cables are replaced
+    nodes.forEach(function (n) {
+      var st = (n._it.cell.getAttribute("style") || "").replace(/qb(?:hub|via|acc|master|port)=[^;]*;?/g, "");
+      if (st && !/;$/.test(st)) st += ";";
+      var tags = "";
+      if (n.hubId) tags += "qbhub=" + n.hubId + ";";
+      if (n.viaId) tags += "qbvia=" + n.viaId + ";" + (n.accCable ? "qbacc=1;" : "");
+      if (n.masterId) tags += "qbmaster=" + n.masterId + ";" + (n.portNo ? "qbport=" + n.portNo + ";" : "");
+      n._it.cell.setAttribute("style", st + tags);
+    });
+    plan.nodes.forEach(function (n) {
+      var it = n._it;
+      var dx = n.x - it.x, dy = n.y - it.y;
+      it.geo.setAttribute("x", String(Math.round(n.x)));
+      it.geo.setAttribute("y", String(Math.round(n.y)));
+      if (it.label) {
+        it.label.geo.setAttribute("x", String(Math.round(it.label.x + dx)));
+        it.label.geo.setAttribute("y", String(Math.round(it.label.y + dy)));
+      }
+    });
+
+    var prefix = "aw" + Date.now().toString(36) + "_";
+    var xmlCables = plan.cables.map(function (c, i) {
+      var lbl = cableLabels[c.src + "|" + c.tgt];
+      if (lbl) c.label = lbl;
+      return cableToXml(c, prefix + i, 0, 0);
+    }).join("");
+    var frag = new DOMParser().parseFromString("<wrap>" + xmlCables + "</wrap>", "text/xml");
+    Array.from(frag.documentElement.children).forEach(function (n) { root.appendChild(doc.importNode(n, true)); });
+
+    var slide = fitPage(plan.bounds.w, plan.bounds.h);
+    model.setAttribute("pageWidth", String(slide.w));
+    model.setAttribute("pageHeight", String(slide.h));
+    loadDiagramIntoEditor(new XMLSerializer().serializeToString(doc), currentDocTitle);
+
+    var msg = "Auto-arranged. " + planSummary(plan);
+    if (plan.warnings.length) toast(msg + "\n" + plan.warnings.join("\n"), "error", 9000);
+    else toast(msg, "success", 5000);
+  }
+
+  // ---------------------------------------------------------------------
+  // Quick Build: part-number resolution
+  // ---------------------------------------------------------------------
+  var catalogIndexCache = null;
+  var libraryXmlCache = {};
+
+  function fetchCatalogIndex() {
+    if (catalogIndexCache) return Promise.resolve(catalogIndexCache);
+    var url = (location.protocol === "http:" || location.protocol === "https:") ? "catalog-index.json" : (BASE_URL + "catalog-index.json");
+    return fetch(url).then(function (r) {
+      if (!r.ok) throw new Error("Could not load catalog-index.json (" + r.status + ")");
+      return r.json();
+    }).then(function (idx) { catalogIndexCache = idx; return idx; });
+  }
+
+  var cablesCache = null, partsCache = null;
+  // parts-index.json: { asof, p: { SKU: [description, US list price or 0] } } for every part in the libraries
+  function fetchPartsIndex() {
+    if (partsCache) return Promise.resolve(partsCache);
+    var url = (location.protocol === "http:" || location.protocol === "https:") ? "parts-index.json" : (BASE_URL + "parts-index.json");
+    return fetch(url).then(function (r) {
+      if (!r.ok) throw new Error("Could not load parts-index.json (" + r.status + ")");
+      return r.json();
+    }).then(function (j) { partsCache = j; return j; });
+  }
+
+  // cables-index.json: [partNumber, description, length m (reel length for bulk), US list price, kind] sorted by popularity
+  function fetchCablesIndex() {
+    if (cablesCache) return Promise.resolve(cablesCache);
+    var url = (location.protocol === "http:" || location.protocol === "https:") ? "cables-index.json" : (BASE_URL + "cables-index.json");
+    return fetch(url).then(function (r) {
+      if (!r.ok) throw new Error("Could not load cables-index.json (" + r.status + ")");
+      return r.json();
+    }).then(function (j) {
+      var map = {};
+      j.c.forEach(function (r) { map[r[0]] = { pn: r[0], d: r[1], len: r[2], price: r[3], kind: r[4] }; });
+      cablesCache = { list: j.c, map: map, kinds: j.kinds, asof: j.asof };
+      return cablesCache;
+    });
+  }
+
+  function fetchLibraryItems(libFile) {
+    if (libraryXmlCache[libFile]) return Promise.resolve(libraryXmlCache[libFile]);
+    var url = (location.protocol === "http:" || location.protocol === "https:") ? encodeURIComponent(libFile) : (BASE_URL + encodeURIComponent(libFile));
+    return fetch(url).then(function (r) {
+      if (!r.ok) throw new Error("Could not load library " + libFile);
+      return r.text();
+    }).then(function (txt) {
+      var doc = new DOMParser().parseFromString(txt, "text/xml");
+      var items = JSON.parse(doc.documentElement.textContent);
+      libraryXmlCache[libFile] = items;
+      return items;
+    });
+  }
+
+  function titleOfHit(idx, hit) {
+    var t = hit && idx.t && idx.t[hit[0] + "," + hit[1]];
+    return t ? t[0] : "";
+  }
+
+  // status: exact (typed SKU/family is in the catalog), family (matched by a wildcard family
+  // such as AL14x2), guess (only a prefix matched - never used for a picture unless allowed), none
+  function resolveToken(idx, tok) {
+    var u = String(tok || "").trim().toUpperCase();
+    if (!u) return { status: "none" };
+    if (idx.aliases && idx.aliases[u]) return { status: "exact", hit: idx.aliases[u] };
+    if (idx.skus[u]) return { status: "exact", hit: idx.skus[u] };
+    if (/^[A-Z0-9]{6}$/.test(u)) {
+      var tries = [u.slice(0, 5) + "X", u.slice(0, 4) + "XX", u.slice(0, 3) + "XXX", u.slice(0, 2) + "XXXX",
+        u.slice(0, 4) + "X" + u.slice(5), u.slice(0, 3) + "X" + u.slice(4)];
+      for (var i = 0; i < tries.length; i++) {
+        if (idx.skus[tries[i]]) return { status: "family", hit: idx.skus[tries[i]], via: tries[i] };
+      }
+    }
+    if (u.length >= 3) {
+      var keys = Object.keys(idx.skus);
+      for (var len = Math.min(5, u.length); len >= 3; len--) {
+        var pref = u.slice(0, len);
+        for (var k = 0; k < keys.length; k++) {
+          if (keys[k].slice(0, len) === pref) return { status: "guess", hit: idx.skus[keys[k]], via: keys[k] };
+        }
+      }
+    }
+    return { status: "none" };
+  }
+
+  // "AL2301(4x IF6123, IF6124), 2x O6D100" -> entries, with hub groups
+  function splitTop(raw, keepEmpty) {
+    var out = [], depth = 0, cur = "";
+    String(raw || "").split("").forEach(function (ch) {
+      if (ch === "(") depth++;
+      if (ch === ")") depth = Math.max(0, depth - 1);
+      if ((ch === "," || ch === ";" || ch === "\n") && depth === 0) { out.push(cur); cur = ""; }
+      else cur += ch;
+    });
+    out.push(cur);
+    var trimmed = out.map(function (s) { return s.trim(); });
+    return keepEmpty ? trimmed : trimmed.filter(Boolean);
+  }
+
+  // index of `ch` outside any parentheses, or -1
+  function topLevelIndex(s, ch) {
+    var depth = 0;
+    for (var i = 0; i < s.length; i++) {
+      if (s[i] === "(") depth++;
+      else if (s[i] === ")") depth = Math.max(0, depth - 1);
+      else if (s[i] === ch && depth === 0) return i;
+    }
+    return -1;
+  }
+
+  // "E18343 + E11686 12 m | EVC810" -> links (separated by |), each a list of parts (joined by +);
+  // a bulk cable may carry a length in metres
+  function parseCableSpec(str) {
+    var links = [];
+    String(str || "").split("|").forEach(function (lk) {
+      var parts = [];
+      lk.split("+").forEach(function (p) {
+        p = p.trim().toUpperCase();
+        if (!p) return;
+        var m = p.match(/^([A-Z0-9-]{3,12})(?:\s+(\d+(?:\.\d+)?)\s*M)?$/);
+        parts.push(m ? { pn: m[1], meters: m[2] ? parseFloat(m[2]) : 0 } : { pn: p, meters: 0 });
+      });
+      if (parts.length) links.push(parts);
+    });
+    return links.length ? links : null;
+  }
+
+  // opts.ports: this list is the port list of a master, so the position of each entry is its port number (X1, X2 ...);
+  //   an empty entry or "-" leaves a port free, "X3: PN2094" jumps to port 3.
+  // opts.masterField: every entry of this list is a master (so its brackets are a port list)
+  function parseEntries(raw, opts) {
+    opts = opts || {};
+    var entries = [], pos = 1;
+    splitTop(raw, !!opts.ports).forEach(function (piece) {
+      if (opts.ports) {
+        var jump = piece.match(/^X\s*(\d{1,2})\s*[:=]\s*(.*)$/i);
+        if (jump) { pos = parseInt(jump[1], 10); piece = jump[2].trim(); }
+        if (!piece || /^(-+|none|free|empty)$/i.test(piece)) { pos++; return; }
+      }
+      if (/^none$/i.test(piece)) return;
+      // "AL1422 @ E12283 | EVC354 (PN2094, SM6020)": cables typed before the brackets mean the same as after them
+      var swap = piece.match(/^([^()@]*?)@([^()]*?)\s*\((.*)\)\s*$/);
+      if (swap) piece = swap[1].trim() + "(" + swap[3] + ") @ " + swap[2].trim();
+      var cables = null;
+      var at = topLevelIndex(piece, "@");
+      if (at >= 0) { cables = parseCableSpec(piece.slice(at + 1)); piece = piece.slice(0, at).trim(); }
+      var kids = null, head = piece, g = piece.match(/^(.*?)\((.*)\)\s*$/);
+      if (g) head = g[1].trim();
+      var qty = 1, tok = head;
+      var lead = head.match(/^(\d+)\s*[xX\u00D7]\s+(.+)$/) || head.match(/^(\d+)\s*[xX\u00D7](?=[A-Za-z])(.+)$/);
+      var trail = !lead && head.match(/^(.+?)\s+[xX\u00D7]\s*(\d+)$/);
+      if (lead) { qty = Math.min(32, Math.max(1, parseInt(lead[1], 10))); tok = lead[2].trim(); }
+      else if (trail) { qty = Math.min(32, Math.max(1, parseInt(trail[2], 10))); tok = trail[1].trim(); }
+      if (g) kids = parseEntries(g[2], { ports: !!opts.masterField || Engine.classifyLabel(tok.toUpperCase()) === "master" });
+      if (tok) {
+        // Quick Build part labels are always upper case ("ae2400" -> "AE2400", "ControlLogix" -> "CONTROLLOGIX")
+        entries.push({ token: tok.toUpperCase(), qty: qty, kids: kids, cables: cables, port: opts.ports ? pos : null });
+        if (opts.ports) pos += qty;
+      }
+    });
+    return entries;
+  }
+
+  // flat list of devices from the form fields, with explicit hub groups
+  function specToItems(spec) {
+    var items = [], seq = 0;
+    function add(token, fieldRole, hubId, cables, viaId, masterId, portNo) {
+      var role = Engine.classifyLabel(token) || fieldRole;
+      var it = { id: "q" + (seq++), token: token, role: role, field: fieldRole, hubId: hubId || null, viaId: viaId || null, masterId: masterId || null, portNo: portNo || null, cables: cables || null };
+      items.push(it);
+      return it;
+    }
+    // Brackets after a master list what is on its ports, in port order (X1, X2 ...): AL1422(PN2094, -, SM6020, DI, DO).
+    // Brackets after a hub list the standard sensors on its ports. Brackets after any other device (e.g. DP2200(PN2094))
+    // mean the sensor sits behind that device: an inline adapter that converts it to IO-Link.
+    function addEntries(entries, fieldRole, hubId, viaId, masterId) {
+      entries.forEach(function (e) {
+        for (var i = 0; i < e.qty; i++) {
+          var it = add(e.token, fieldRole, hubId, e.cables, viaId, masterId, masterId && e.port ? e.port + i : null);
+          if (!e.kids) continue;
+          if (it.role === "master") { if (i === 0) addEntries(e.kids, "sensor", null, null, it.id); }
+          else if (it.role === "hub") { if (i === 0) addEntries(e.kids, "sensor", it.id, null, null); }
+          else addEntries(e.kids, "sensor", null, it.id, null);
+        }
+      });
+    }
+    addEntries(parseEntries(spec.plc), "plc");
+    addEntries(parseEntries(spec.psu), "psu");
+    addEntries(parseEntries(spec.master, { masterField: true }), "master");
+    addEntries(parseEntries(spec.sensors), "sensor");
+    // A plain master in the master box (with its cable part numbers) plus masters with port lists typed in the sensor box
+    // are the same masters: the port lists move onto the plain masters, in order, instead of creating extra ones.
+    var plain = items.filter(function (m) { return m.role === "master" && m.field === "master" && !items.some(function (k) { return k.masterId === m.id; }); });
+    items.filter(function (m) { return m.role === "master" && m.field === "sensor" && items.some(function (k) { return k.masterId === m.id; }); })
+      .forEach(function (sm, i) {
+        var target = plain[i];
+        if (!target) return;
+        items.forEach(function (k) { if (k.masterId === sm.id) k.masterId = target.id; });
+        items.splice(items.indexOf(sm), 1);
+      });
+    return items;
+  }
+
+  function resolveItems(idx, items, allowGuess) {
+    items.forEach(function (it) {
+      // DI / DO: a plain digital input or output on a master port; no part number, so it is drawn as a grey box.
+      // "DI+DO" is two signals on the same port (a port has two signal pins)
+      if (/^(DI|DO)(\+(DI|DO))*$/.test(it.token)) {
+        var sigs = it.token.split("+"), nDi = sigs.filter(function (s) { return s === "DI"; }).length, nDo = sigs.length - nDi;
+        it.status = "exact"; it.via = ""; it.hit = null; it.guessHit = null; it.generic = true;
+        it.matched = (sigs.length === 1 ? (nDi ? "Digital input" : "Digital output") : "Two digital signals on one port (" + (nDi ? nDi + " in" : "") + (nDi && nDo ? ", " : "") + (nDo ? nDo + " out" : "") + ")") + " (standard device, no part number)";
+        return;
+      }
+      var r = resolveToken(idx, it.token);
+      it.status = r.status;
+      it.via = r.via || "";
+      it.hit = (r.status === "exact" || r.status === "family" || (r.status === "guess" && allowGuess)) ? r.hit : null;
+      it.guessHit = r.status === "guess" ? r.hit : null;
+      it.matched = titleOfHit(idx, r.hit);
+    });
+  }
+
+  // ---------------------------------------------------------------------
+  // Quick Build: preview (match confidence + port capacity, no library download)
+  // ---------------------------------------------------------------------
+  var previewTimer = null;
+
+  function readSpec() {
+    return {
+      plc: document.getElementById("qbPlc").value,
+      psu: document.getElementById("qbPsu").value,
+      master: document.getElementById("qbMaster").value,
+      sensors: document.getElementById("qbSensors").value,
+      title: document.getElementById("qbTitle").value,
+      customer: document.getElementById("qbCustomer").value,
+      discount: document.getElementById("qbDiscount").value,
+      allowGuess: document.getElementById("qbGuess").checked
+    };
+  }
+
+  function htmlEsc(s) { return escapeXmlAttr(s); }
+
+  function resolveCables(items, cidx) {
+    items.forEach(function (it) {
+      if (!it.cables) return;
+      it.cables.forEach(function (link) {
+        link.forEach(function (p) { p.rec = (cidx && cidx.map[p.pn]) || null; });
+      });
+    });
+  }
+
+  function hasCables(items) { return items.some(function (it) { return !!it.cables; }); }
+
+  // masters and switches have two incoming cables (Ethernet, then 24 V); everything else has one
+  function linkNames(role) { return (role === "master" || role === "switch") ? ["Ethernet cable", "24 V cable"] : ["Cable"]; }
+
+  function cableLabelHtml(link) {
+    return link.map(function (p) { return p.pn + (p.meters ? " (" + fmtNum(p.meters) + " m)" : ""); }).join("<br>");
+  }
+
+  function cableWarnings(items) {
+    var out = {};
+    items.forEach(function (it) {
+      if (!it.cables) return;
+      if (it.cables.length > linkNames(it.role).length) out["Only " + linkNames(it.role).length + " cable link(s) can be set for " + it.token + "; the extra ones are ignored."] = 1;
+      it.cables.forEach(function (link) {
+        var kinds = link.map(function (p) { return p.rec && p.rec.kind; });
+        link.forEach(function (p) {
+          if (!p.rec) out["Cable " + p.pn + " is not in the ifm US connection-technology catalog. It is still printed on the cable label."] = 1;
+          else if (p.rec.kind === "w" && kinds.indexOf("b") < 0) out[p.pn + " is a wirable connector. Add bulk cable and a length, e.g. " + p.pn + " + E11686 12 m."] = 1;
+          else if (p.rec.kind === "b" && !p.meters) out["Bulk cable " + p.pn + " needs a length, e.g. " + p.pn + " 12 m (it is sold per reel)."] = 1;
+        });
+      });
+    });
+    return Object.keys(out);
+  }
+
+  function renderPreview() {
+    var box = document.getElementById("qbPreview");
+    var spec = readSpec();
+    var items = specToItems(spec);
+    if (!items.length) { box.innerHTML = '<div class="qbEmpty">Nothing to build yet. Enter some part numbers above.</div>'; return; }
+    Promise.all([fetchCatalogIndex(), hasCables(items) ? fetchCablesIndex().catch(function () { return null; }) : Promise.resolve(null)]).then(function (loaded) {
+      var idx = loaded[0], cidx = loaded[1];
+      resolveItems(idx, items, spec.allowGuess);
+      resolveCables(items, cidx);
+      var counts = { exact: 0, family: 0, guess: 0, none: 0 };
+      var rows = items.filter(function (it) { return !it.hubId; });
+      // collapse repeats
+      var groups = [], byKey = {};
+      items.forEach(function (it) {
+        var k = it.role + "|" + it.token.toUpperCase() + "|" + (it.hubId || "") + "|" + (it.viaId ? "via" : "") + "|" + (it.portNo || "") + "|" + JSON.stringify(it.cables || null);
+        counts[it.status]++;
+        if (byKey[k]) { byKey[k].qty++; return; }
+        byKey[k] = { it: it, qty: 1 };
+        groups.push(byKey[k]);
+      });
+      var html = '<table class="qbTable"><tr><th>Qty</th><th>Part</th><th>Role</th><th>Match</th></tr>';
+      groups.forEach(function (g) {
+        var it = g.it;
+        var badge = { exact: ["ok", "Exact"], family: ["warn", "Family"], guess: ["bad", "Not found"], none: ["bad", "Not found"] }[it.status];
+        var detail = it.status === "exact" || it.status === "family" ? htmlEsc(it.matched)
+          : (it.status === "guess" ? "Closest: " + htmlEsc(titleOfHit(idx, it.guessHit)) + (spec.allowGuess ? " (picture used)" : " (placeholder box used)") : "No catalog entry (placeholder box used)");
+        var cableHtml = "";
+        (it.cables || []).slice(0, linkNames(it.role).length).forEach(function (link, li) {
+          link.forEach(function (p) {
+            cableHtml += '<div class="qbCable"><b>' + htmlEsc(linkNames(it.role)[li]) + ":</b> " + htmlEsc(p.pn) + (p.meters ? " (" + fmtNum(p.meters) + " m)" : "") +
+              (p.rec ? " - " + htmlEsc(p.rec.d) + (p.rec.price ? " - $" + p.rec.price.toFixed(2) : "") : ' - <span class="qbBadge bad">Not found</span>') + "</div>";
+          });
+        });
+        html += '<tr><td>' + g.qty + '</td><td>' + htmlEsc(it.token) + (it.hubId ? ' <span class="qbDim">(on hub, standard sensor)</span>' : (it.viaId ? ' <span class="qbDim">(on ' + htmlEsc((items.filter(function (x) { return x.id === it.viaId; })[0] || {}).token || '') + ')</span>' : (it.portNo ? ' <span class="qbDim">(port X' + it.portNo + ')</span>' : ""))) + '</td><td>' + it.role + '</td><td><span class="qbBadge ' + badge[0] + '">' + badge[1] + "</span> " + detail + cableHtml + "</td></tr>";
+      });
+      html += "</table>";
+
+      // capacity check: dummy shapes with the real number of snap points
+      var nodes = items.map(function (it) {
+        var np = 0, t = it.hit && idx.t[it.hit[0] + "," + it.hit[1]];
+        if (t) np = t[1];
+        var pts = []; for (var i = 0; i < np; i++) pts.push([i % 2 ? 0.75 : 0.25, 0.1 + i * 0.05]);
+        if (it.role === "sensor") for (var j = 1; j < np; j++) pts[j] = [0.5, 0.98];
+        return { id: it.id, label: it.token, role: it.role, w: 60, h: 100, points: pts, hubId: it.hubId, viaId: it.viaId, accCable: !!(it.viaId && it.cables), masterId: it.masterId, portNo: it.portNo };
+      });
+      var unresolvedMaster = items.some(function (it) { return (it.role === "master" || it.role === "hub") && !it.hit; });
+      var msgs = [];
+      if (!unresolvedMaster) {
+        var plan = Engine.plan(nodes, { sequential: true, quick: true });
+        plan.capacity.forEach(function (c) {
+          msgs.push('<div class="qbCap ' + (c.used > c.total ? "bad" : "") + '">' + htmlEsc(c.label) + " (" + c.role + "): " + c.used + " of " + c.total + (c.role === "hub" ? " ports used (standard sensors only)" : " IO-Link ports used") + "</div>");
+        });
+        plan.warnings.forEach(function (w) { msgs.push('<div class="qbWarn">' + htmlEsc(w) + "</div>"); });
+      } else {
+        msgs.push('<div class="qbWarn">A master or hub was not found in the catalog, so port capacity cannot be checked.</div>');
+      }
+      if (counts.none + counts.guess) msgs.push('<div class="qbWarn">' + (counts.none + counts.guess) + " part(s) not found. They appear as orange placeholder boxes with the part number you typed.</div>");
+      cableWarnings(items).forEach(function (w) { msgs.push('<div class="qbWarn">' + htmlEsc(w) + "</div>"); });
+      box.innerHTML = html + msgs.join("");
+    }).catch(function (e) { box.innerHTML = '<div class="qbWarn">Preview unavailable: ' + htmlEsc(e.message) + "</div>"; });
+  }
+
+  function schedulePreview() {
+    clearTimeout(previewTimer);
+    previewTimer = setTimeout(renderPreview, 350);
+  }
+
+  // ---------------------------------------------------------------------
+  // Quick Build: build the diagram
+  // ---------------------------------------------------------------------
+  function extractShapeMeta(item) {
+    var xml = item.xml || "";
+    var mStyle = xml.match(/style="([^"]+)"/);
+    var style = mStyle ? mStyle[1] : "";
+    return { style: style, w: Number(item.w) || 80, h: Number(item.h) || 80, title: item.title || "", points: parseStylePoints(style) };
+  }
+
+  // relations Auto-Wire needs to rebuild the same system from the drawing: hub / adapter / master the device belongs to, and its port
+  function relTags(it, idPrefix) {
+    var s = "";
+    if (it.hubId) s += "qbhub=" + idPrefix + it.hubId + ";";
+    if (it.viaId) s += "qbvia=" + idPrefix + it.viaId + ";" + (it.accCable ? "qbacc=1;" : "");
+    if (it.masterId) s += "qbmaster=" + idPrefix + it.masterId + ";" + (it.portNo ? "qbport=" + it.portNo + ";" : "");
+    return s;
+  }
+
+  function makeDevStyle(baseStyle, topLabel, tags) {
+    var s = baseStyle.replace(/verticalLabelPosition=[^;]*;?/g, "").replace(/verticalAlign=[^;]*;?/g, "");
+    s += (topLabel
+      ? "verticalLabelPosition=top;verticalAlign=bottom;labelPosition=center;align=center;fontSize=14;fontStyle=1;fontColor=#1A1A1A;spacingBottom=4;"
+      : "verticalLabelPosition=bottom;verticalAlign=top;labelPosition=center;align=center;fontSize=14;fontStyle=1;fontColor=#1A1A1A;spacingTop=4;");
+    if (tags) s += tags;
+    return s;
+  }
+
+  function buildQuickDiagram(spec, existingXmlToAppend) {
+    var items = specToItems(spec);
+    var titleText = (spec.title || "IO-Link System Architecture").trim();
+    var customerText = (spec.customer || "").trim();
+    var discountRaw = String(spec.discount == null ? "" : spec.discount).replace(/%/g, "").trim();
+    var discountNum = discountRaw && !isNaN(parseFloat(discountRaw)) ? parseFloat(discountRaw) : null;
+    var wantAppend = !!existingXmlToAppend;
+
+    if (!items.length) { toast("Enter at least one part number or a description to build a diagram.", "error"); return Promise.resolve(); }
+    toast((wantAppend ? "Appending zone" : "Building diagram") + " from " + items.length + " device(s)...", "", 3500);
+
+    return Promise.all([fetchCatalogIndex(), hasCables(items) ? fetchCablesIndex().catch(function () { return null; }) : Promise.resolve(null)]).then(function (pre) {
+      var idx = pre[0];
+      resolveCables(items, pre[1]);
+      resolveItems(idx, items, !!spec.allowGuess);
+      var logoHit = !wantAppend && idx.aliases && idx.aliases.IFM_LOGO;
+      var need = {};
+      items.forEach(function (it) { if (it.hit) need[it.hit[0]] = true; });
+      if (logoHit) need[logoHit[0]] = true;
+      return Promise.all(Object.keys(need).map(function (li) {
+        return fetchLibraryItems(idx.libs[Number(li)]).then(function (arr) { return { li: Number(li), arr: arr }; });
+      })).then(function (loaded) {
+        var byLib = {};
+        loaded.forEach(function (l) { byLib[l.li] = l.arr; });
+
+        var nodes = items.map(function (it) {
+          var meta = it.hit && byLib[it.hit[0]] && byLib[it.hit[0]][it.hit[1]] ? extractShapeMeta(byLib[it.hit[0]][it.hit[1]]) : null;
+          it.meta = meta;
+          var isPh = !meta;
+          return {
+            id: it.id, label: it.token, role: it.role, hubId: it.hubId, viaId: it.viaId, accCable: !!(it.viaId && it.cables), masterId: it.masterId, portNo: it.portNo,
+            w: meta ? meta.w : 90, h: meta ? meta.h : 64,
+            points: meta ? meta.points : (it.role === "sensor" ? [[0.5, 0.0]] : []),
+            placeholder: isPh
+          };
+        });
+        var plan = Engine.plan(nodes, { sequential: true });
+
+        var offsetX = 0, existingDoc = null, existingRoot = null, existingModel = null;
+        var idPrefix = wantAppend ? ("qb" + Date.now().toString(36) + "_") : "";
+        var isAppend = wantAppend;
+        if (isAppend) {
+          existingDoc = new DOMParser().parseFromString(existingXmlToAppend, "text/xml");
+          existingModel = existingDoc.querySelector("mxGraphModel");
+          existingRoot = existingModel && existingModel.querySelector("root");
+          if (existingRoot) {
+            var maxRight = 0;
+            existingRoot.querySelectorAll("mxCell[vertex='1'][parent='1']").forEach(function (c) {
+              var g = c.querySelector("mxGeometry");
+              if (!g) return;
+              maxRight = Math.max(maxRight, parseFloat(g.getAttribute("x") || "0") + parseFloat(g.getAttribute("width") || "0"));
+            });
+            offsetX = maxRight > 0 ? Math.round(maxRight + 90) : 0;
+          } else { isAppend = false; }
+        }
+
+        var cells = [];
+        function vtx(id, val, style, x, y, w, h) {
+          cells.push('<mxCell id="' + idPrefix + id + '" value="' + escapeXmlAttr(val) + '" style="' + escapeXmlAttr(style) + '" vertex="1" parent="1"><mxGeometry x="' + Math.round(x + offsetX) + '" y="' + Math.round(y) + '" width="' + Math.round(w) + '" height="' + Math.round(h) + '" as="geometry"/></mxCell>');
+        }
+
+        var slide = fitPage(plan.bounds.w, plan.bounds.h);
+        var pageW = slide.w, pageH = slide.h;
+        var hid = 0;
+        function hdr(val, style, x, y, w, h) { vtx("h" + (hid++), val, style, x, y, w, h); }
+
+        if (isAppend) {
+          hdr("", "rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#94A3B8;strokeWidth=1.5;dashed=1;", 12, 74, pageW - 24, pageH - 100);
+          hdr(titleText, "text;html=1;align=left;verticalAlign=middle;fontSize=16;fontStyle=1;fontColor=#334155;", 24, 80, Math.min(520, pageW - 48), 28);
+        } else {
+          hdr("", "rounded=0;whiteSpace=wrap;html=1;fillColor=#F58220;strokeColor=none;", 32, 12, 180, 12);
+          hdr(titleText, "text;html=1;align=left;verticalAlign=middle;fontSize=22;fontStyle=1;fontColor=#333333;", 32, 28, 620, 34);
+          var metaX = 32;
+          if (customerText) { hdr("Customer: " + customerText, "text;html=1;align=left;verticalAlign=middle;fontSize=12;fontStyle=1;fontColor=#475569;", metaX, 64, 280, 22); metaX += 290; }
+          if (discountNum !== null && discountNum > 0) hdr("Discount: " + discountNum + "%", "text;html=1;align=left;verticalAlign=middle;fontSize=12;fontStyle=1;fontColor=#475569;", metaX, 64, 140, 22);
+          if (logoHit && byLib[logoHit[0]] && byLib[logoHit[0]][logoHit[1]]) hdr("", extractShapeMeta(byLib[logoHit[0]][logoHit[1]]).style, pageW - 96, 14, 68, 68);
+          var legX = pageW - 320;
+          hdr("", "rounded=1;whiteSpace=wrap;html=1;fillColor=#F8FAFC;strokeColor=#CBD5E1;strokeWidth=1;", legX, 14, 210, 92);
+          [{ y: 28, col: "#5FB98E", txt: "Ethernet (M12)" }, { y: 46, col: "#FF0000", txt: "24V DC Power" }, { y: 64, col: "#2E2E2E", txt: "IO-Link (M12)" }, { y: 82, col: "#1F6FD1", txt: "Standard sensor (M12)" }].forEach(function (lr, i) {
+            cells.push('<mxCell id="lg' + i + '" value="" style="endArrow=none;startArrow=none;html=1;strokeColor=' + lr.col + ';strokeWidth=4;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="' + (legX + 12) + '" y="' + lr.y + '" as="sourcePoint"/><mxPoint x="' + (legX + 74) + '" y="' + lr.y + '" as="targetPoint"/></mxGeometry></mxCell>');
+            hdr(lr.txt, "text;html=1;align=left;verticalAlign=middle;fontSize=11;fontStyle=0;fontColor=#334155;", legX + 82, lr.y - 10, 120, 20);
+          });
+        }
+
+        // devices (label sits on the side opposite the connector so cables never cross the text)
+        plan.nodes.forEach(function (n) {
+          var it = items.filter(function (x) { return x.id === n.id; })[0];
+          var topLabel;
+          if (n.role === "master" || n.role === "plc" || n.role === "cr") topLabel = true;
+          else if (n.role === "hub" || n.role === "psu" || n.role === "switch") topLabel = false;
+          else topLabel = n.ports && n.ports.entry ? n.ports.entry.y > 0.5 : false;
+          var style = it.meta
+            ? makeDevStyle(it.meta.style, topLabel, relTags(it, idPrefix))
+            : (it.generic
+              ? "rounded=1;whiteSpace=wrap;html=1;fillColor=#EEF2F6;strokeColor=#64748B;strokeWidth=2;fontSize=14;fontStyle=1;fontColor=#1A1A1A;"
+              : "rounded=1;whiteSpace=wrap;html=1;fillColor=#FFF3E0;strokeColor=#F28C28;strokeWidth=2;fontSize=14;fontStyle=1;fontColor=#1A1A1A;") + relTags(it, idPrefix);
+          vtx(n.id, n.label, style, n.x, n.y, n.w, n.h);
+        });
+        var itemById = {};
+        items.forEach(function (it) { itemById[it.id] = it; });
+        // masters and switches: first cable of the item labels the Ethernet link, second the 24 V link
+        function cableLabelFor(c) {
+          var s = itemById[c.src];
+          if (s && s.role === "gateway" && s.cables && s.cables[0]) return cableLabelHtml(s.cables[0]);
+          var t = itemById[c.tgt];
+          if (!t || !t.cables) return "";
+          var link = t.cables[(t.role === "master" || t.role === "switch") && c.kind === "pwr" ? 1 : 0];
+          return link ? cableLabelHtml(link) : "";
+        }
+        plan.cables.forEach(function (c, i) {
+          var cc = { src: idPrefix + c.src, tgt: idPrefix + c.tgt, color: c.color, ex: c.ex, ey: c.ey, enx: c.enx, eny: c.eny,
+            srcDir: c.srcDir, tgtDir: c.tgtDir, plugStart: c.plugStart, plugEnd: c.plugEnd, wps: c.wps, label: cableLabelFor(c) };
+          cells.push(cableToXml(cc, idPrefix + "c" + i, offsetX, 0));
+        });
+
+        var xmlDoc;
+        if (isAppend && existingDoc && existingRoot && existingModel) {
+          var frag = new DOMParser().parseFromString("<wrap>" + cells.join("") + "</wrap>", "text/xml");
+          Array.from(frag.documentElement.children).forEach(function (n) { existingRoot.appendChild(existingDoc.importNode(n, true)); });
+          var grown = slideSize(Math.max(parseFloat(existingModel.getAttribute("pageWidth") || "1120"), offsetX + pageW + 40), Math.max(parseFloat(existingModel.getAttribute("pageHeight") || "740"), pageH));
+          existingModel.setAttribute("pageWidth", String(grown.w));
+          existingModel.setAttribute("pageHeight", String(grown.h));
+          xmlDoc = new XMLSerializer().serializeToString(existingDoc);
+        } else {
+          xmlDoc = '<?xml version="1.0" encoding="UTF-8"?>\n<mxfile host="app.diagrams.net" type="device">\n  <diagram id="quick-build" name="' + escapeXmlAttr(titleText) + '">\n' +
+            '    <mxGraphModel dx="' + pageW + '" dy="' + pageH + '" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="' + pageW + '" pageHeight="' + pageH + '" math="0" shadow="0">\n' +
+            '      <root>\n        <mxCell id="0"/>\n        <mxCell id="1" parent="0"/>\n        ' + cells.join("\n        ") + '\n      </root>\n    </mxGraphModel>\n  </diagram>\n</mxfile>';
+        }
+
+        document.getElementById("restoreBanner").style.display = "none";
+        loadDiagramIntoEditor(xmlDoc, isAppend ? currentDocTitle : titleText.replace(/[^A-Za-z0-9_-]+/g, "-"));
+        var notFound = items.filter(function (it) { return !it.hit && !it.generic; }).map(function (it) { return it.token; });
+        var msg = (isAppend ? "Zone appended. " : "Diagram built. ") + planSummary(plan);
+        var extra = plan.warnings.slice().concat(cableWarnings(items));
+        if (notFound.length) extra.push("Placeholder used for: " + Array.from(new Set(notFound)).join(", "));
+        if (extra.length) toast(msg + "\n" + extra.join("\n"), "error", 9000);
+        else toast(msg, "success", 5000);
+      });
+    }).catch(function (err) {
+      toast("Quick Build failed: " + err.message, "error", 6000);
+    });
+  }
+
+  // ---------------------------------------------------------------------
+  // Quick Build modal wiring
+  // ---------------------------------------------------------------------
+  var qbBackdrop = document.getElementById("qbBackdrop");
+  var QB_FIELDS = ["qbPlc", "qbPsu", "qbMaster", "qbSensors", "qbTitle", "qbCustomer", "qbDiscount"];
+
+  document.getElementById("btnQuickBuild").addEventListener("click", function () {
+    qbBackdrop.style.display = "flex";
+    renderPreview();
+  });
+  document.getElementById("qbCancel").addEventListener("click", function () { qbBackdrop.style.display = "none"; });
+  qbBackdrop.addEventListener("click", function (e) { if (e.target === qbBackdrop) qbBackdrop.style.display = "none"; });
+  QB_FIELDS.concat(["qbGuess"]).forEach(function (id) {
+    var el = document.getElementById(id);
+    if (el) el.addEventListener(id === "qbGuess" ? "change" : "input", schedulePreview);
+  });
+  // ---------------------------------------------------------------------
+  // Type-ahead: part numbers in every field, cable part numbers after "@", "|" or "+"
+  // ---------------------------------------------------------------------
+  var QB_SUGGEST_FIELDS = ["qbPlc", "qbPsu", "qbMaster", "qbSensors"];
+  var sugBox = document.createElement("div");
+  sugBox.id = "qbSuggest";
+  var sug = { el: null, start: 0, end: 0, list: [], on: 0 };
+  var partKeys = null;
+
+  function hideSuggest() { sugBox.style.display = "none"; sug.list = []; }
+
+  // what the caret is currently typing: { mode: "part"|"cable", start, end, text }
+  function currentFragment(el) {
+    var v = el.value, pos = el.selectionStart == null ? v.length : el.selectionStart;
+    var before = v.slice(0, pos);
+    var sep = Math.max(before.lastIndexOf(","), before.lastIndexOf(";"), before.lastIndexOf("\n"), before.lastIndexOf("("));
+    var seg = before.slice(sep + 1);
+    var at = seg.lastIndexOf("@");
+    var from;
+    if (at >= 0) from = sep + 1 + Math.max(at, seg.lastIndexOf("|"), seg.lastIndexOf("+")) + 1;
+    else from = sep + 1 + seg.match(/^\s*(?:\d+\s*[xX\u00D7]\s*)?/)[0].length;
+    var raw = before.slice(from);
+    var lead = raw.match(/^\s*/)[0].length;
+    return { mode: at >= 0 ? "cable" : "part", start: from + lead, end: pos, text: raw.slice(lead) };
+  }
+
+  function cableMatches(cidx, text) {
+    var q = text.toLowerCase().replace(/(\d)\s*m\b/g, "$1 m");
+    var len = null;
+    var lm = q.match(/(?:^|\s)(\d+(?:\.\d+)?) m(?:\s|$)/);
+    if (lm) { len = parseFloat(lm[1]); q = q.replace(lm[0], " "); }
+    var words = q.split(/\s+/).filter(Boolean);
+    var pnFirst = [], rest = [];
+    for (var i = 0; i < cidx.list.length && pnFirst.length + rest.length < 400; i++) {
+      var r = cidx.list[i];
+      if (len !== null && r[2] !== len) continue;
+      var pn = r[0].toLowerCase(), hay = pn + " " + r[1].toLowerCase() + " " + (cidx.kinds[r[4]] || "").toLowerCase();
+      if (words.length === 1 && pn.indexOf(words[0]) === 0) { pnFirst.push(r); continue; }
+      var ok = true;
+      for (var w = 0; w < words.length; w++) if (hay.indexOf(words[w]) < 0) { ok = false; break; }
+      if (ok) rest.push(r);
+    }
+    return pnFirst.concat(rest).slice(0, 8).map(function (r) {
+      return { val: r[0], desc: r[1] + (r[3] ? " - $" + r[3].toFixed(2) : "") };
+    });
+  }
+
+  function partMatches(idx, text) {
+    var q = text.toUpperCase().trim();
+    if (q.length < 2) return [];
+    if (!partKeys) partKeys = Object.keys(idx.skus).concat(Object.keys(idx.aliases || {}));
+    var out = [], seen = {};
+    for (var i = 0; i < partKeys.length && out.length < 8; i++) {
+      var k = partKeys[i];
+      if (k.indexOf(q) !== 0 || seen[k] || /^IFM_LOGO$/.test(k)) continue;
+      seen[k] = 1;
+      var hit = idx.skus[k] || idx.aliases[k];
+      out.push({ val: k, desc: titleOfHit(idx, hit).replace(/\s*\(\d+ models?\)\s*$/i, "") });
+    }
+    return out;
+  }
+
+  function showSuggest(el) {
+    var frag = currentFragment(el);
+    var token = ++sugToken;
+    var finish = function (list) {
+      if (token !== sugToken) return;
+      if (!list.length || document.activeElement !== el) { hideSuggest(); return; }
+      sug.el = el; sug.start = frag.start; sug.end = frag.end; sug.list = list; sug.on = 0;
+      sugBox.innerHTML = list.map(function (m, i) {
+        return '<div data-i="' + i + '"' + (i === 0 ? ' class="on"' : "") + '><span class="sp">' + htmlEsc(m.val) + '</span><span class="sd">' + htmlEsc(m.desc) + "</span></div>";
+      }).join("");
+      el.parentNode.insertBefore(sugBox, el.nextSibling);
+      sugBox.style.display = "block";
+    };
+    if (frag.mode === "cable") fetchCablesIndex().then(function (c) { finish(cableMatches(c, frag.text)); }).catch(hideSuggest);
+    else if (frag.text.trim().length < 2) hideSuggest();
+    else fetchCatalogIndex().then(function (i) { finish(partMatches(i, frag.text)); }).catch(hideSuggest);
+  }
+  var sugToken = 0;
+
+  function acceptSuggest(i) {
+    var m = sug.list[i], el = sug.el;
+    if (!m || !el) return;
+    el.value = el.value.slice(0, sug.start) + m.val + el.value.slice(sug.end);
+    var caret = sug.start + m.val.length;
+    el.focus();
+    el.setSelectionRange(caret, caret);
+    hideSuggest();
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+
+  function moveSuggest(d) {
+    sug.on = (sug.on + d + sug.list.length) % sug.list.length;
+    Array.prototype.forEach.call(sugBox.children, function (c, i) { c.className = i === sug.on ? "on" : ""; });
+    sugBox.children[sug.on].scrollIntoView({ block: "nearest" });
+  }
+
+  QB_SUGGEST_FIELDS.forEach(function (id) {
+    var el = document.getElementById(id);
+    el.addEventListener("input", function () { showSuggest(el); });
+    el.addEventListener("click", function () { showSuggest(el); });
+    el.addEventListener("blur", function () { setTimeout(function () { if (sug.el === el && document.activeElement !== el) hideSuggest(); }, 150); });
+    el.addEventListener("keydown", function (e) {
+      if (sugBox.style.display !== "block" || !sug.list.length || sug.el !== el) return;
+      if (e.key === "ArrowDown") { e.preventDefault(); moveSuggest(1); }
+      else if (e.key === "ArrowUp") { e.preventDefault(); moveSuggest(-1); }
+      else if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); acceptSuggest(sug.on); }
+      else if (e.key === "Escape") { e.preventDefault(); hideSuggest(); }
+    });
+  });
+  sugBox.addEventListener("mousedown", function (e) {
+    e.preventDefault();
+    var row = e.target.closest("div[data-i]");
+    if (row) acceptSuggest(parseInt(row.getAttribute("data-i"), 10));
+  });
+
+  // example buttons in the help section fill the fields so a new user sees a working build
+  function fillExample(vals) {
+    ["qbPlc", "qbPsu", "qbMaster", "qbSensors"].forEach(function (id) {
+      var el = document.getElementById(id);
+      el.value = vals[id] || "";
+    });
+    ["qbCustomer", "qbDiscount"].forEach(function (id) {
+      if (vals[id] !== undefined) document.getElementById(id).value = vals[id];
+    });
+    hideSuggest();
+    schedulePreview();
+  }
+  // Example 3 uses nearly every feature: two masters with ports (X1..), cable part numbers, an analog sensor behind a DP2200
+  // adapter, a hub, plain DI / DO, a wirable connector with bulk cable, a quantity and an IoT gateway.
+  document.getElementById("qbEx3").addEventListener("click", function () {
+    fillExample({
+      qbPlc: "CONTROLLOGIX", qbPsu: "DN4012",
+      qbMaster: "AL1422 @ E12283 | EVC354, AL1340 @ E12283 | EVC354",
+      qbSensors: "AL1422(PN2094 @ EVC354, DP2200(PA3509), -, O6D100 @ EVC810 + E11686 12 m, DI, DO, AL2301(4x IF6123)), " +
+        "AL1340(TW7000, VVB306, X4: R1D102), AE2400 @ E12283, 2x SM6020",
+      qbCustomer: "Acme Foods", qbDiscount: "10"
+    });
+  });
+  document.getElementById("qbEx1").addEventListener("click", function () {
+    fillExample({ qbPlc: "CONTROLLOGIX", qbPsu: "DN4012", qbMaster: "AL1422", qbSensors: "PN2094, SM6020, O6D100, TW7000, 2x VVB306" });
+  });
+  document.getElementById("qbEx2").addEventListener("click", function () {
+    fillExample({ qbPlc: "CONTROLLOGIX", qbPsu: "DN4012", qbMaster: "AL1422 @ E12283 | EVC354",
+      qbSensors: "PN2094 @ EVC354, 2x SM6020 @ EVC354, O6D100 @ EVC810 + E11686 12 m, TW7000, VVB306(E30448) @ EVC004" });
+  });
+
+  document.getElementById("qbBuild").addEventListener("click", function () {
+    var spec = readSpec();
+    var go = function () {
+      qbBackdrop.style.display = "none";
+      if (document.getElementById("qbAppend").checked && ready) {
+        pendingExportMode = "quickbuild-append";
+        pendingQuickBuildSpec = spec;
+        post({ action: "export", format: "xml" });
+      } else {
+        buildQuickDiagram(spec);
+      }
+    };
+    go();
+  });
+  document.getElementById("qbCopyLink").addEventListener("click", function () {
+    var params = new URLSearchParams();
+    var spec = readSpec();
+    if (spec.plc.trim()) params.set("plc", spec.plc.trim());
+    if (spec.psu.trim()) params.set("psu", spec.psu.trim());
+    if (spec.master.trim()) params.set("master", spec.master.trim());
+    if (spec.sensors.trim()) params.set("sensors", spec.sensors.trim().replace(/[\r\n]+/g, ","));
+    if (spec.title.trim() && spec.title.trim() !== "IO-Link System Architecture") params.set("title", spec.title.trim());
+    if (spec.customer.trim()) params.set("customer", spec.customer.trim());
+    if (String(spec.discount).trim()) params.set("discount", String(spec.discount).trim().replace(/%/g, ""));
+    var shareUrl = BASE_URL + "quote-editor-beta.html?" + params.toString();
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(shareUrl).then(function () { toast("Share / Copilot link copied to clipboard!", "success", 4000); });
+    } else {
+      window.prompt("Copy this shareable Quick Build URL:", shareUrl);
+    }
+  });
+
+  // URL auto-builder: ?plc=&psu=&master=&sensors=&title=&customer=&discount=
+  (function checkUrlQuickBuild() {
+    var params = new URLSearchParams(window.location.search);
+    if (!(params.has("master") || params.has("sensors") || params.has("plc") || params.has("psu"))) return;
+    var set = function (id, v) { document.getElementById(id).value = v || ""; };
+    set("qbPlc", params.get("plc")); set("qbPsu", params.get("psu")); set("qbMaster", params.get("master"));
+    set("qbSensors", params.get("sensors")); set("qbTitle", params.get("title") || "IO-Link System Architecture");
+    set("qbCustomer", params.get("customer")); set("qbDiscount", params.get("discount"));
+    buildQuickDiagram(readSpec());
+  })();
+})();
+</script>
+</body>
+</html>

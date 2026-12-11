@@ -1,4 +1,4 @@
-﻿# Layout tools
+# Layout tools
 
 Judge and protect the auto-arrange / wiring engine (`diagram-engine.js`) without opening the editor.
 
@@ -21,3 +21,5 @@ python render.py out.json out.png label     # draws it and prints length, crossi
    and the lowest-scoring result wins.
 
 A good result has 0 crossings, 0 cables through a device and a short total cable length.
+
+**Beta copy for the layout rewrite.** The live tool is quote-editor.html + diagram-engine.js. Experiments go in quote-editor-beta.html + diagram-engine-v2.js (own autosave key, own share links, not linked from anywhere). Point any tool at the beta engine with ENGINE=C:\Git\ifm-drawio-libraries\diagram-engine-v2.js node real.js ex3. Promote by copying diagram-engine-v2.js over diagram-engine.js (drop the first comment line) once it beats the live engine on suite.js, uzz.js and eal.js.
