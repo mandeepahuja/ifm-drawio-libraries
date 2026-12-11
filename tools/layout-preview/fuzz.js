@@ -33,7 +33,10 @@ function gen() {
   return nodes;
 }
 
-let bad = 0, tmax = 0, gridWins = 0, sum = 0;
+// label collisions are counted the same way for every engine, with the label on its default side (the v2 engine also picks a side)
+const V2 = require(path.join(__dirname, "..", "..", "diagram-engine-v2.js"));
+const defaultSide = (x) => (x.role === "master" || x.role === "plc" || x.role === "cr" ? "top" : x.role === "hub" || x.role === "psu" || x.role === "switch" ? "bottom" : x.ports && x.ports.entry && x.ports.entry.y > 0.5 ? "top" : "bottom");
+let bad = 0, tmax = 0, gridWins = 0, sum = 0, sLen = 0, sArea = 0, sFit = 0, sLab = 0;
 const fails = [];
 for (let i = 0; i < total; i++) {
   const nodes = gen(), t0 = Date.now();
@@ -43,10 +46,13 @@ for (let i = 0; i < total; i++) {
   sum += ms; tmax = Math.max(tmax, ms);
   if (res.routing === "grid") gridWins++;
   const s = res.score;
+  sLen += s.length; sArea += s.area; sFit += s.fit;
+  { const segs = V2.routeSegs(res); res.nodes.forEach((x) => { sLab += V2.labelHits(x, x.labelSide || defaultSide(x), segs, res.nodes); }); }
   if (s.crossings > 0 || s.through > 0 || s.overlaps > 0) {
     bad++;
     fails.push(`#${i} crossings=${s.crossings} through=${s.through} overlaps=${s.overlaps} devices=${nodes.length} masters=${nodes.filter((x) => x.role === "master").length} hubs=${nodes.filter((x) => x.role === "hub").length} switch=${nodes.some((x) => x.role === "switch")}`);
   }
 }
+console.log(`mean: length=${Math.round(sLen / total)} area=${Math.round(sArea / total)} fit=${(sFit / total).toFixed(3)} label-hits=${(sLab / total).toFixed(2)}`);
 console.log(`cases=${total} clean=${total - bad} (${Math.round(100 * (total - bad) / total)}%) grid-routed=${gridWins} avg=${Math.round(sum / total)} ms max=${tmax} ms`);
 fails.slice(0, 15).forEach((f) => console.log("  " + f));

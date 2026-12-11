@@ -14,4 +14,4 @@ if (process.argv[3]) {
   }));
 }
 const s = plan.score, b = plan.bounds;
-console.log(`${process.argv[2]}: ${b.w}x${b.h} fit=${s.fit} len=${s.length} cr=${s.crossings} thr=${s.through} ov=${s.overlaps} junc=${s.junctions} ${plan.routing} stack=${!!plan.variant.stack} ${ms}ms`);
+console.log(`${process.argv[2]}: ${b.w}x${b.h} fit=${s.fit} len=${s.length} cr=${s.crossings} thr=${s.through} ov=${s.overlaps} lab=${s.labels} junc=${s.junctions} ${plan.routing} stack=${!!plan.variant.stack} ${ms}ms`);
