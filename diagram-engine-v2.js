@@ -441,6 +441,53 @@
       d.y = rowY;
     }
 
+    // v2: a run of plain sensors (hubs, adapters and accessories keep their own slot) can be staggered into two tiers: every second
+    // sensor sits one tier lower, so neighbouring labels share a column and the row needs about half the width
+    var minRun = V.stagger === 2 ? 2 : 3;
+    function isWide(d) { return d.role === "hub" || !!(d.behind && d.behind.length) || !!(d.acc && d.acc.length); }
+    function segments(list) {
+      var segs = [], i = 0;
+      while (i < list.length) {
+        var j = i;
+        if (V.stagger && !isWide(list[i])) { while (j < list.length && !isWide(list[j])) j++; }
+        if (j - i >= minRun) { segs.push({ items: list.slice(i, j), stag: true }); i = j; }
+        else { segs.push({ items: [list[i]], stag: false }); i++; }
+      }
+      return segs;
+    }
+    function stagLayout(items) {
+      var e = items.map(function (d) { return Math.max(d.w, labelW(d)) / 2; }), c = [];
+      items.forEach(function (d, i) {
+        if (i === 0) { c.push(e[0]); return; }
+        var v = c[i - 1] + Math.max(42, Math.max(e[i - 1], e[i]) + 8);
+        if (i > 1) v = Math.max(v, c[i - 2] + e[i - 2] + e[i] + 10);
+        c.push(v);
+      });
+      var upperH = 0;
+      items.forEach(function (d, i) { if (i % 2 === 0) upperH = Math.max(upperH, d.h); });
+      return { c: c, width: c[c.length - 1] + e[e.length - 1] + 6, tier: upperH + 44 + 12 * Math.floor(items.length / 2) };
+    }
+    function listWidth(list) {
+      var w = 0;
+      segments(list).forEach(function (s) { w += s.stag ? stagLayout(s.items).width : slotW(s.items[0]); });
+      return w;
+    }
+    function placeList(list, start, rowY) {
+      var x = start;
+      segments(list).forEach(function (s) {
+        if (s.stag) {
+          var sl = stagLayout(s.items);
+          s.items.forEach(function (d, i) { d.x = Math.round(x + sl.c[i] - d.w / 2); d.y = rowY + (i % 2 ? sl.tier : 0); });
+          x += sl.width;
+        } else {
+          var sw = slotW(s.items[0]);
+          placeIn(s.items[0], x, sw, rowY);
+          x += sw;
+        }
+      });
+      return x;
+    }
+
     var stackRows = !!V.stack && masters.length > 1;
     var perRow = stackRows ? Math.ceil(masters.length / 2) : masters.length;
     var startCursor = cursor, rowOff = 0, rowBottom = 0, maxEnd = 0;
@@ -462,8 +509,7 @@
         m._newRow = true; m._rowGapY = Math.round(rowBottom + 25);
         rowBottom = 0;
       }
-      var leftW = 0;
-      part.left.forEach(function (d) { leftW += slotW(d); });
+      var leftW = listWidth(part.left);
       // a hub next to the master may hang its inner sensor cluster under the master: that space is empty, because the sensors
       // sit lower than the hub body
       var lastL = part.left[part.left.length - 1], firstR = part.right[0];
@@ -478,10 +524,8 @@
         k.y = L.topRowBottom + rowOff - k.h;
         if (!rowOff) topMin = Math.min(topMin, k.y);
       });
-      var lx = m.x - 40 + overL - leftW;
-      part.left.forEach(function (d) { var sw = slotW(d); placeIn(d, lx, sw, rowY); lx += sw; });
-      var rx = m.x + m.w + 30 - overR;
-      part.right.forEach(function (d) { var sw = slotW(d); placeIn(d, rx, sw, rowY); rx += sw; });
+      placeList(part.left, m.x - 40 + overL - leftW, rowY);
+      var rx = placeList(part.right, m.x + m.w + 30 - overR, rowY);
       var end = Math.max(m.x + m.w + 60, rx,
         part.top.length ? m.x + m.w + 100 + part.top.length * L.sensorGap : 0);
       m._part = part;
@@ -975,15 +1019,20 @@
     var orders = (nodes.some(function (n) { return n.role === "switch"; }) && nodes.some(function (n) { return n.role === "plc" || n.role === "cr"; }) && nodes.some(function (n) { return n.role === "psu"; })) ? ["default", "psu-first"] : ["default"];
     var list = [];
     var stacks = nodes.filter(function (n) { return n.role === "master"; }).length > 1 ? [false, true] : [false];
+    var staggers = sensors.length >= 5 ? [false, 3, 2] : [false];
     stacks.forEach(function (stack) {
+    staggers.forEach(function (stagger) {
     ["aligned", "column"].forEach(function (src) {
       orders.forEach(function (order) {
+        // the staggered layouts are only tried with the default source placement, to keep the number of candidates down
+        if (stagger && src !== "aligned") return;
         tops.forEach(function (top) {
           splits.forEach(function (split) {
-            hubSides.forEach(function (hubSide) { list.push({ sources: src, srcOrder: order, topRow: top, split: split, hubSide: hubSide, stack: stack }); });
+            hubSides.forEach(function (hubSide) { list.push({ sources: src, srcOrder: order, topRow: top, split: split, hubSide: hubSide, stack: stack, stagger: stagger }); });
           });
         });
       });
+    });
     });
     });
     return list;
@@ -1167,38 +1216,36 @@
     if (!cands.length) return planOnce(nodes.map(function (n) { return Object.assign({}, n); }), opts);
     cands.sort(function (a, b) { return a.score.cost - b.score.cost; });
     var best = cands[0];
-    // best result per layout family (masters in one row / wrapped into rows), to prefer the more compact one when it is as clean
-    var bestBy = {};
-    function consider(r) {
-      var k = "" + !!r.variant.stack;
-      if (!bestBy[k] || r.score.cost < bestBy[k].score.cost) bestBy[k] = r;
-    }
-    cands.forEach(consider);
+    // every routed result, so a compact layout (masters wrapped into rows, sensors staggered in two tiers) can win when it is as clean
+    var all = cands.slice();
+    function family(r) { return (r.variant.stack ? "s" : "-") + (r.variant.stagger ? "g" + r.variant.stagger : "-"); }
     if (!(opts && opts.noGrid)) {
-      // the cheap ranking cannot see what the grid router will manage, so route the top few and one of each source order
+      // the cheap ranking cannot see what the grid router will manage, so route the top few, one of each source order and the best of each layout family
       var pool = cands.slice(0, nodes.length > 18 ? 3 : 6), seen = {};
-      pool.forEach(function (r) { seen[r.variant.srcOrder] = true; seen["s" + !!r.variant.stack] = true; });
+      pool.forEach(function (r) { seen[r.variant.srcOrder] = true; seen[family(r)] = true; });
       cands.forEach(function (r) {
         if (!seen[r.variant.srcOrder]) { seen[r.variant.srcOrder] = true; pool.push(r); }
-        if (!seen["s" + !!r.variant.stack]) { seen["s" + !!r.variant.stack] = true; pool.push(r); }
+        if (!seen[family(r)]) { seen[family(r)] = true; pool.push(r); }
       });
       pool.forEach(function (r) {
         [0, 1, 2].forEach(function (mode) {
           try {
             var routed = gridRoute(r, mode);
             var alt = Object.assign({}, r, { cables: r.cables.map(function (c, i) { return routed[i] ? Object.assign({}, c, { wps: routed[i] }) : c; }) });
-            var sc2 = score(alt);
-            alt.score = sc2; alt.routing = "grid";
-            consider(alt);
-            if (sc2.cost < best.score.cost) best = alt;
+            alt.score = score(alt); alt.routing = "grid";
+            all.push(alt);
+            if (alt.score.cost < best.score.cost) best = alt;
           } catch (e) { /* keep the hand routing */ }
         });
       });
     }
-    var wrapped = bestBy["true"];
-    if (wrapped && wrapped !== best && wrapped.score.crossings <= best.score.crossings && wrapped.score.through <= best.score.through &&
-        wrapped.score.overlaps <= best.score.overlaps && wrapped.score.fit >= best.score.fit + 0.05) best = wrapped;
-    return best;
+    var base = best, pick = best;
+    all.forEach(function (c) {
+      if (c.score.crossings > base.score.crossings || c.score.through > base.score.through || c.score.overlaps > base.score.overlaps) return;
+      if (c.score.fit < base.score.fit + 0.03) return;
+      if (c.score.fit > pick.score.fit + 0.005 || (Math.abs(c.score.fit - pick.score.fit) <= 0.005 && c.score.cost < pick.score.cost)) pick = c;
+    });
+    return pick;
   }
 
   return { plan: plan, planOnce: planOnce, gridRoute: gridRoute, score: score, routes: routes, variantsFor: variantsFor, isIoLinkDevice: isIoLinkDevice, classifyLabel: classifyLabel, portsFor: portsFor, ioCapacity: ioCapacity, COLORS: COLORS };

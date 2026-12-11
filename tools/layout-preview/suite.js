@@ -1,7 +1,7 @@
 // Layout regression suite: node suite.js
 // Every typical system must come out with no cable crossing another, none through a device and no overlapping devices.
 const path = require("path");
-const E = require(path.join(__dirname, "..", "..", "diagram-engine.js"));
+const E = require(process.env.ENGINE || path.join(__dirname, "..", "..", "diagram-engine.js"));
 const sc = require("./scenarios.js");
 
 let failed = 0;

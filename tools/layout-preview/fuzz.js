@@ -2,7 +2,7 @@
 // Reports how many random systems come out with a crossing, a cable through a device or overlapping devices.
 const fs = require("fs");
 const path = require("path");
-const E = require(path.join(__dirname, "..", "..", "diagram-engine.js"));
+const E = require(process.env.ENGINE || path.join(__dirname, "..", "..", "diagram-engine.js"));
 const shapes = JSON.parse(fs.readFileSync(path.join(__dirname, "shapes.json"), "utf8"));
 const total = parseInt(process.argv[2] || "200", 10);
 let seed = parseInt(process.argv[3] || "12345", 10);
