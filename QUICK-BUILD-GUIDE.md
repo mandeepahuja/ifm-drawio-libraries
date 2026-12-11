@@ -46,6 +46,10 @@ By default the sensors are spread over the masters automatically. To choose, put
 | `AL1422(PN2094, SM6020), AL1422(O6D100, TW7000)` | Two masters, each with its own sensors |
 | `AL1422(PN2094) @ E12283 \| EVC354, AL1422(TW7000) @ E12283 \| EVC354` | The same, with the Ethernet and 24 V cable part numbers of each master |
 | `AL1422(DP2200(PN2094), AL2301(4x IF6123), 2x SM6020)` | Adapters, hubs and quantities all work inside the brackets |
+| `AL5121(16x IFS213)` | An AL5121 hub with 16 inductive sensors, one per pin |
+| `AL2301(8x IFS213+IFS213)` | Two sensors on every port of an AL2301 (`+` = same port) |
+| `AL2301(IF6123+IF6123 @ EBC113)` | The two sensors hang on the sockets A and B of a splitter, which is drawn |
+| `AL2301(IF6123+IF6123 @ EVC682)` | A Y cable: two cables from one port, counted once in the quote |
 
 Good to know:
 
@@ -115,6 +119,7 @@ Drew the diagram by hand, or dragged shapes from the library? Click **Auto-Wire*
 - It keeps any cable part-number labels you already typed.
 - **It understands what you drew by hand.** A sensor you cabled to an IO-Link adapter (the DP2200 family) stays behind that adapter. A part cabled to a sensor with no port of its own (a bracket, cover ...) becomes an accessory of that sensor. A cable you plugged into a specific master port keeps that port. Diagrams made by Quick Build carry the same information, so running Auto-Wire on them gives the same wiring back.
 - **Digital inputs and outputs:** a box labeled `DI`, `DO` or `DI+DO` (two signals on one port) is wired to a master port like any sensor, with the same Class A/B rules and warnings as Quick Build.
+- **Splitters and power splitters:** a splitter with sensors cabled to its sockets keeps them on that splitter, and a power splitter (E12787, E12788, E12789) on the canvas is wired between the supply and the devices it feeds. Two sensors typed as a pair on one hub port stay a pair.
 - **Sensors are never put on a hub automatically.** They go to IO-Link master ports. A hub only gets a sensor if you put it in the hub's brackets in Quick Build, or if you drew that cable to the hub yourself before clicking Auto-Wire.
 - It needs at least one controller, IO-Link master, switch, or power supply on the canvas.
 
@@ -157,6 +162,10 @@ Cables are also counted once for each cable label on the diagram. If the diagram
 - **Cables without a part number.** The quote is still generated, but a yellow warning tells you how many cables have no part number (by type), so you can label them and generate again.
 - **IoT gateways (AE21xx, AE24xx)** are placed to the right of the IO-Link masters and wired to the **IoT port** of the nearest master (AL13xx has one, AL159x has two). If the master has no IoT port, the gateway goes to the master's right-hand top Ethernet port instead. AE31xx and AE34xx are treated as controllers.
 - **IoT-only masters (AL1352, AL1353)** have no fieldbus port. Their two top Ethernet ports are IoT ports, so several can be daisy-chained, and the chain connects to an IoT gateway. The tool shows a warning if there is no gateway.
+- **Splitters and Y cables: fit is not checked.** The tool does not check that the connectors match (M12 or M8, 3, 4 or 5 pins, A or L coding). Choose them the way you normally would. Pin assignment follows the ifm wiring of the A-coded splitter (plug pin 4 to socket A, pin 2 to socket B); check the data sheet for other variants.
+- **Y-cable labels.** The two legs are labeled `(leg A)` and `(leg B)` on the cables and may sit on top of a sensor name; drag a label if it is in the way. The quote prints the part number once per Y cable.
+- **Hub and IO module ports** are taken from the ifm product data: sockets that do not take a sensor (the IO-Link input to the master, auxiliary power sockets, AirBox air outlets) are not counted as ports, and the picture sizes follow the real housing lengths.
+- **AL5020 and AL5021** have loose wires, not sockets. Their 16 channels are drawn as pins on the module body, as the best available picture.
 - **Missing a part?** Click **Request Missing Part** to send us the part number so it is added to the shared library.
 
 ## 7. If something looks wrong

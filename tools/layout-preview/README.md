@@ -3,28 +3,57 @@
 Judge and protect the auto-arrange / wiring engine (`diagram-engine.js`) without opening the editor.
 
 ```
-python extract_shapes.py                    # once: sizes and snap points from the libraries -> shapes.json
-node suite.js                               # pass / fail regression: typical systems and odd inputs (run before every engine change)
-node fuzz.js 300                            # random systems: what share comes out clean, how long planning takes
+python extract_shapes.py                    # once, and after any library change: sizes and snap points -> shapes.json
+node suite.js                               # pass / fail regression: typical systems, hubs, splitters and odd inputs (run before every engine change)
+node fuzz.js 300                            # random systems: share that comes out clean, mean length / area / fit / label hits, planning time
+node real.js big                            # plan a captured real system (big, ex3) from real-systems.json: size, length, crossings, label hits, ms
 node dump.js screenshot out.json            # scenarios: screenshot basic two three switch2 ae cr hub2 al13
 python render.py out.json out.png label     # draws it and prints length, crossings, cables through devices
+node allvariants.js big                     # score every layout variant of a captured system
+node dumpvariant.js big out.json psu-first 3  # route one variant and write it for render.py
+node labelhits.js big                       # devices whose part number has no clear side
 ```
 
-**How the engine plans** (all of it is scored the same way):
+Set `ENGINE=<path to an engine file>` to run any of these against another copy of the engine
+(for example `diagram-engine-v2.js` while experimenting). `extract_shapes.py` needs the drawio-ifm-library skill scripts on `PYTHONPATH`;
+add a part to its `WANT` list when a test needs its picture.
 
-1. Several candidate layouts are generated (hub side, left/right split, bottom-connector sensors on the top row,
-   sources aligned to the master or in a column, power supply above or below the controller).
-2. Each is scored: crossings, cables through devices and overlapping devices cost a lot, then cable length and diagram size.
-   Two 24 V (or two Ethernet) cables of one bus meeting is a junction, not a crossing. The power supply sits top left above the controller,
-   so its 24 V cable crosses the controller's Ethernet cable once on the way to the master; that crossover is accepted (small cost).
-3. The best few are re-routed with a grid router (orthogonal A* that avoids devices and already-routed cables), in three routing orders,
-   and the lowest-scoring result wins.
+## How the engine plans
 
-A good result has 0 crossings, 0 cables through a device and a short total cable length.
+All of it is scored the same way.
 
-**Beta copy for the layout rewrite.** The live tool is quote-editor.html + diagram-engine.js. Experiments go in quote-editor-beta.html + diagram-engine-v2.js (own autosave key, own share links, not linked from anywhere). Point any tool at the beta engine with ENGINE=C:\Git\ifm-drawio-libraries\diagram-engine-v2.js node real.js ex3. Promote by copying diagram-engine-v2.js over diagram-engine.js (drop the first comment line) once it beats the live engine on suite.js, uzz.js and eal.js.
+1. **Candidate layouts** are generated: hub side, left/right split, bottom-connector sensors on a top row, sources aligned to the master or in a
+   column or side by side (`row`), power supply above or below the controller, two-tier staggered sensor rows, masters wrapped into two rows, and a
+   "side" layout where plain sensors hang beside the master under their own port. Candidates that give the same drawing are scored once.
+2. **Each is scored.** Crossings, cables through devices and overlapping devices cost a lot, then cable over a device label, then cable length,
+   drawing size and how far the drawing has to shrink to fit a 16:9 slide. Two 24 V (or two Ethernet) cables of one bus meeting is a junction, not a
+   crossing. A cable that runs through the middle of its own sensor (a bottom connector reached from above) counts as through-device.
+3. **The best few are re-routed** with a grid router (orthogonal A* that avoids devices, keeps a small gap to them and avoids cables already routed).
+   A second and third routing order are tried only when the first leaves a problem. Compact families (staggered, wrapped, side) are only routed when
+   they could win on size, and are the fallback if nothing is clean.
+4. **After the winner is chosen**, each device label takes the side (top, bottom, right, left) that is clear of cables and of other labels, and the
+   drawing is slid up when nothing sits above the first row.
 
-Beta-only additions (diagram-engine-v2.js): labels pick their own side (top, bottom, right or left) and cable-over-label collisions are scored; a "side" layout hangs plain sensors beside the master under their own port and lets a hub's sensor cluster tuck under shorter neighbours; sources sit closer to the first master. Tools: allvariants.js (score every variant), dumpvariant.js (route and write one variant for render.py), labelhits.js (devices whose label has no clean side). fuzz.js prints mean length, area, fit and label hits so two engines can be compared on the same random systems.
+A good result has 0 crossings, 0 cables through a device, 0 label collisions and a short total cable length.
 
-Also in the beta: a "row" source arrangement (power supply and controller side by side, bottoms level, so bottom-port cables stay short instead of one source wrapping around the other), and the grid router charges a little for cells next to a device body so cables keep a gap.
-After the winner is chosen, the finished drawing is slid up when nothing sits above the first row of devices (no empty band under the title).
+## Devices the engine knows
+
+- **Masters, hubs and switches** take their ports from the order of the snap points on the library picture. Point 0 of a hub is the IO-Link input to the
+  master. Sockets that do not take a sensor are skipped (auxiliary power on AL223x / AL233x / AL25xx / AL26xx, the AL200S address socket, the AL52xx
+  air outlets). `signalsPerPort()` says how many sensors a hub port carries (two for the `8XMP/DX`, `8XDX/DX`, `6x2`, `10x2`, `8x2` and AirBox modules,
+  one for the 16-pin AL50xx / AL51xx, the `4xTEMP` and the M8 modules), from the *Inputs / outputs* data on ifm.com.
+- **Pairs.** A second sensor on the same hub port (`A+B`) rides next to the first and gets its own cable from the same socket.
+- **Splitters.** A-coded Y/T splitters (`SPLIT` table, kind `s`) are sensors with all their sockets "behind" them: the port cable goes to the plug and two
+  sensor cables go on from sockets A and B. L-coded power splitters (kind `p`, role `pwrsplit`) sit between the supply and the devices it powers directly.
+  Y cables (`YCABLE`) are not devices; the page draws their two legs as two cables and prints the part once. The tables come from the ifm US catalog
+  categories 280_030_020_010 and 280_010_020_030 (2026-12).
+- **Adapters, accessories, hubs with sensors, IoT gateways and IoT-only masters** are described in `QUICK-BUILD-GUIDE.md`.
+
+## Changing the engine
+
+1. Edit `diagram-engine-v2.js` and `quote-editor-beta.html` (own autosave key, own share links, `noindex`, not linked from anywhere).
+2. Run `node suite.js`, `node fuzz.js 150` and `node real.js big` / `ex3` with `ENGINE` pointing at the beta engine, and compare with the live engine.
+   Rebuild a handful of scenarios on the beta page and export them with draw.io Desktop to look at real drawings.
+3. Promote: copy `diagram-engine-v2.js` over `diagram-engine.js` without its first (BETA) line, copy the page changes into `quote-editor.html`
+   (not the title, badge, `noindex`, autosave key or share URL), and bump the `diagram-engine.js?v=` tag in `quote-editor.html`.
+4. Library changes (`ifm - *.xml`, `catalog-index.json`) go live with the push. Copy changed library files to the SharePoint folder as well.
