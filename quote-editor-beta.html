@@ -476,7 +476,7 @@
   }
 
   // ---------------------------------------------------------------------
-  // "Open .drawio" ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â load a local file into the embedded editor
+  // "Open .drawio" ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â load a local file into the embedded editor
   // ---------------------------------------------------------------------
   var fileOpen = document.getElementById("fileOpen");
   document.getElementById("btnOpen").addEventListener("click", function () {
@@ -498,7 +498,7 @@
   });
 
   // ---------------------------------------------------------------------
-  // "Export Diagram (.png)" ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â downloads a picture of the current diagram,
+  // "Export Diagram (.png)" ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â downloads a picture of the current diagram,
   // so it can go in an email/proposal alongside the Excel BOM.
   // ---------------------------------------------------------------------
   document.getElementById("btnExportPng").addEventListener("click", function () {
@@ -507,7 +507,7 @@
   });
 
   // ---------------------------------------------------------------------
-  // "Bring Cables to Front" ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â selects every edge (cable), brings them to
+  // "Bring Cables to Front" ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â selects every edge (cable), brings them to
   // the front of the z-order, and clears selection so an immediate
   // keypress doesn't edit/delete every cable. One-click action via
   // invokeAction (selectEdges -> toFront -> selectNone).
@@ -594,7 +594,7 @@
 
   function normalizePartToken(rawPart) {
     var cleaned = String(rawPart).trim()
-      .replace(/\s+[-ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã¢â‚¬Å“ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â:]\s+.*$/, "")
+      .replace(/\s+[-ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã…â€œÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â:]\s+.*$/, "")
       .replace(/\s*\([^)]*\)\s*$/, "")
       .trim();
     if (cleaned.length !== 6) return null;
