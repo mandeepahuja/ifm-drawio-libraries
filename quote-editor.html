@@ -5,7 +5,7 @@
 <title>ifm Architecture &amp; Quote Generator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
-<script src="diagram-engine.js?v=29"></script>
+<script src="diagram-engine.js?v=30"></script>
 <style>
   :root {
     --ifm-orange: #F28C28;
@@ -1217,7 +1217,7 @@
         cableLabels[c.getAttribute("target") + "|" + c.getAttribute("source")] = lbl;
       }
       if (c.getAttribute("source") && c.getAttribute("target") && !autoEdgeId.test(c.getAttribute("id") || "")) {
-        manualLinks.push([c.getAttribute("source"), c.getAttribute("target")]);
+        manualLinks.push([c.getAttribute("source"), c.getAttribute("target"), c.getAttribute("style") || ""]);
       }
     });
     all.forEach(function (c) {
@@ -1267,20 +1267,61 @@
     });
 
     var nodes = [];
+    var manualIds = {};
+    manualLinks.forEach(function (l) { manualIds[l[0]] = true; manualIds[l[1]] = true; });
     items.forEach(function (it) {
-      var role = it.role || Engine.classifyLabel(it.val) || (it.points.length >= 10 ? "master" : (it.points.length ? "sensor" : null));
+      var tag = function (k) { var m = it.style.match(new RegExp("qb" + k + "=([^;]+)")); return m ? m[1] : null; };
+      // a picture without snap points (an accessory such as a bracket) counts as a sensor when it is tagged or cabled by hand
+      var role = it.role || Engine.classifyLabel(it.val) || (it.points.length >= 10 ? "master" : (it.points.length ? "sensor" : ((tag("via") || manualIds[it.id]) ? "sensor" : null)));
       if (!role) return;
-      var hubTag = it.style.match(/qbhub=([^;]+)/);
-      nodes.push({ id: it.id, label: it.val, role: role, w: it.w, h: it.h, x: it.x, y: it.y, points: it.points, hubId: hubTag ? hubTag[1] : null, _it: it });
+      nodes.push({ id: it.id, label: it.val, role: role, w: it.w, h: it.h, x: it.x, y: it.y, points: it.points, hubId: tag("hub"), viaId: tag("via"),
+        accCable: tag("acc") === "1", masterId: tag("master"), portNo: tag("port") ? parseInt(tag("port"), 10) : null, _it: it });
     });
-    // a sensor the user wired to a hub by hand stays on that hub (hubs never get sensors from position alone)
+    // relations the user drew by hand (cables not made by this tool): hub membership, adapter / accessory on a sensor, and the master port
     var nodeById = {};
     nodes.forEach(function (n) { nodeById[n.id] = n; });
-    manualLinks.forEach(function (pair) {
-      var a = nodeById[pair[0]], b = nodeById[pair[1]];
+    nodes.forEach(function (n) { n._hasBehind = !!(Engine.portsFor(n).behind || []).length; });
+    var linkedTo = {};
+    manualLinks.forEach(function (l) {
+      var a = nodeById[l[0]], b = nodeById[l[1]];
+      if (!a || !b) return;
+      (linkedTo[a.id] = linkedTo[a.id] || []).push(b);
+      (linkedTo[b.id] = linkedTo[b.id] || []).push(a);
+    });
+    function masterPortOf(master, style, masterIsSource) {
+      var ex = parseFloat((style.match(new RegExp((masterIsSource ? "exit" : "entry") + "X=([\\d.]+)")) || [])[1]);
+      var ey = parseFloat((style.match(new RegExp((masterIsSource ? "exit" : "entry") + "Y=([\\d.]+)")) || [])[1]);
+      if (isNaN(ex) || isNaN(ey)) return null;
+      var io = Engine.portsFor(master).io || [], best = -1, bd = 0.1;
+      io.forEach(function (p, i) { var d = Math.hypot(p.x - ex, p.y - ey); if (d < bd) { bd = d; best = i; } });
+      return best >= 0 ? best + 1 : null;
+    }
+    var usedPort = {};
+    nodes.forEach(function (n) { if (n.masterId && n.portNo) usedPort[n.masterId + ":" + n.portNo] = true; });
+    manualLinks.forEach(function (l) {
+      var a = nodeById[l[0]], b = nodeById[l[1]], style = l[2] || "";
       if (!a || !b) return;
       if (a.role === "hub" && b.role === "sensor" && !b.hubId) b.hubId = a.id;
       else if (b.role === "hub" && a.role === "sensor" && !a.hubId) a.hubId = b.id;
+      // an adapter (a device with a sensor-side connector) with a sensor cabled to it: the sensor sits behind it
+      else if (a.role === "sensor" && b.role === "sensor" && a._hasBehind !== b._hasBehind) {
+        var ad = a._hasBehind ? a : b, kid = a._hasBehind ? b : a;
+        if (!kid.viaId) { kid.viaId = ad.id; kid.accCable = true; }
+      }
+      // a master port the user plugged a cable into by hand stays that port
+      var m = a.role === "master" ? a : (b.role === "master" ? b : null), dev = m === a ? b : a;
+      if (m && (dev.role === "sensor" || dev.role === "hub") && !dev.masterId) {
+        var port = masterPortOf(m, style, m === nodeById[l[0]]);
+        dev.masterId = m.id;
+        if (port && !usedPort[m.id + ":" + port]) { dev.portNo = port; usedPort[m.id + ":" + port] = true; }
+      }
+    });
+    // an accessory: two sensors cabled together by hand where only one of them is also cabled to a master or hub (that one is the parent)
+    manualLinks.forEach(function (l) {
+      var a = nodeById[l[0]], b = nodeById[l[1]];
+      if (!a || !b || a.role !== "sensor" || b.role !== "sensor" || a._hasBehind || b._hasBehind || a.viaId || b.viaId) return;
+      function parented(n) { return !!n.masterId || !!n.hubId || (linkedTo[n.id] || []).some(function (x) { return x.role === "master" || x.role === "hub"; }); }
+      if (parented(a) !== parented(b)) { var kid2 = parented(a) ? b : a, par = parented(a) ? a : b; kid2.viaId = par.id; kid2.accCable = true; }
     });
     if (!nodes.some(function (n) { return n.role === "master" || n.role === "switch" || n.role === "psu" || n.role === "plc" || n.role === "cr"; })) {
       toast("Place at least one controller, IO-Link master, switch, or power supply on the canvas first.", "error", 5000);
@@ -1289,6 +1330,16 @@
 
     var plan = Engine.plan(nodes, { sequential: false });
 
+    // remember the relations on the devices themselves, so the next Auto-Wire keeps them after the hand-drawn cables are replaced
+    nodes.forEach(function (n) {
+      var st = (n._it.cell.getAttribute("style") || "").replace(/qb(?:hub|via|acc|master|port)=[^;]*;?/g, "");
+      if (st && !/;$/.test(st)) st += ";";
+      var tags = "";
+      if (n.hubId) tags += "qbhub=" + n.hubId + ";";
+      if (n.viaId) tags += "qbvia=" + n.viaId + ";" + (n.accCable ? "qbacc=1;" : "");
+      if (n.masterId) tags += "qbmaster=" + n.masterId + ";" + (n.portNo ? "qbport=" + n.portNo + ";" : "");
+      n._it.cell.setAttribute("style", st + tags);
+    });
     plan.nodes.forEach(function (n) {
       var it = n._it;
       var dx = n.x - it.x, dy = n.y - it.y;
@@ -1674,12 +1725,21 @@
     return { style: style, w: Number(item.w) || 80, h: Number(item.h) || 80, title: item.title || "", points: parseStylePoints(style) };
   }
 
-  function makeDevStyle(baseStyle, topLabel, hubId) {
+  // relations Auto-Wire needs to rebuild the same system from the drawing: hub / adapter / master the device belongs to, and its port
+  function relTags(it, idPrefix) {
+    var s = "";
+    if (it.hubId) s += "qbhub=" + idPrefix + it.hubId + ";";
+    if (it.viaId) s += "qbvia=" + idPrefix + it.viaId + ";" + (it.accCable ? "qbacc=1;" : "");
+    if (it.masterId) s += "qbmaster=" + idPrefix + it.masterId + ";" + (it.portNo ? "qbport=" + it.portNo + ";" : "");
+    return s;
+  }
+
+  function makeDevStyle(baseStyle, topLabel, tags) {
     var s = baseStyle.replace(/verticalLabelPosition=[^;]*;?/g, "").replace(/verticalAlign=[^;]*;?/g, "");
     s += (topLabel
       ? "verticalLabelPosition=top;verticalAlign=bottom;labelPosition=center;align=center;fontSize=14;fontStyle=1;fontColor=#1A1A1A;spacingBottom=4;"
       : "verticalLabelPosition=bottom;verticalAlign=top;labelPosition=center;align=center;fontSize=14;fontStyle=1;fontColor=#1A1A1A;spacingTop=4;");
-    if (hubId) s += "qbhub=" + hubId + ";";
+    if (tags) s += tags;
     return s;
   }
 
@@ -1775,10 +1835,10 @@
           else if (n.role === "hub" || n.role === "psu" || n.role === "switch") topLabel = false;
           else topLabel = n.ports && n.ports.entry ? n.ports.entry.y > 0.5 : false;
           var style = it.meta
-            ? makeDevStyle(it.meta.style, topLabel, it.hubId ? (idPrefix + it.hubId) : null)
+            ? makeDevStyle(it.meta.style, topLabel, relTags(it, idPrefix))
             : (it.generic
               ? "rounded=1;whiteSpace=wrap;html=1;fillColor=#EEF2F6;strokeColor=#64748B;strokeWidth=2;fontSize=14;fontStyle=1;fontColor=#1A1A1A;"
-              : "rounded=1;whiteSpace=wrap;html=1;fillColor=#FFF3E0;strokeColor=#F28C28;strokeWidth=2;fontSize=14;fontStyle=1;fontColor=#1A1A1A;") + (it.hubId ? "qbhub=" + idPrefix + it.hubId + ";" : "");
+              : "rounded=1;whiteSpace=wrap;html=1;fillColor=#FFF3E0;strokeColor=#F28C28;strokeWidth=2;fontSize=14;fontStyle=1;fontColor=#1A1A1A;") + relTags(it, idPrefix);
           vtx(n.id, n.label, style, n.x, n.y, n.w, n.h);
         });
         var itemById = {};

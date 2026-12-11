@@ -110,6 +110,7 @@ Drew the diagram by hand, or dragged shapes from the library? Click **Auto-Wire*
 
 - It arranges the devices neatly and connects every port with the right cable color.
 - It keeps any cable part-number labels you already typed.
+- **It understands what you drew by hand.** A sensor you cabled to an IO-Link adapter (the DP2200 family) stays behind that adapter. A part cabled to a sensor with no port of its own (a bracket, cover ...) becomes an accessory of that sensor. A cable you plugged into a specific master port keeps that port. Diagrams made by Quick Build carry the same information, so running Auto-Wire on them gives the same wiring back.
 - **Digital inputs and outputs:** a box labeled `DI`, `DO` or `DI+DO` (two signals on one port) is wired to a master port like any sensor, with the same Class A/B rules and warnings as Quick Build.
 - **Sensors are never put on a hub automatically.** They go to IO-Link master ports. A hub only gets a sensor if you put it in the hub's brackets in Quick Build, or if you drew that cable to the hub yourself before clicking Auto-Wire.
 - It needs at least one controller, IO-Link master, switch, or power supply on the canvas.
