@@ -348,7 +348,16 @@
       plcs.forEach(function (n) { n.y = yy; yy += n.h + 70; });
     }
 
-    var swX = L.leftX + 240, swRight = 0;
+    // v2 "row": power supply and controller side by side, bottoms level, so their bottom ports connect with short cables under them
+    // instead of one source wrapping around the other
+    var rowEnd = 0;
+    if (V.srcOrder === "row" && plcs.length && psus.length) {
+      var rx = L.leftX, rowBase = L.plcY + 150;
+      psus.forEach(function (n) { n.x = rx; n.y = rowBase - n.h; rx += n.w + 70; });
+      plcs.forEach(function (n) { n.x = rx; n.y = rowBase - n.h; rx += n.w + 70; });
+      rowEnd = rx;
+    }
+    var swX = Math.max(L.leftX + 240, rowEnd), swRight = 0;
     switches.forEach(function (n, i) {
       n.x = swX; n.y = L.switchY + i * (n.h + 40);
       swRight = Math.max(swRight, n.x + n.w);
@@ -647,7 +656,7 @@
     if (masters.length && V.sources !== "column") {
       var m0 = masters.filter(function (m) { return m.ports.ethIn; })[0] || masters[0];
       var srcNodes = plcs.concat(psus, switches);
-      var lead = !switches.length && plcs[0] && !plcs[0].isCr && plcs[0].ports.eth && plcs[0].ports.eth.dir === "east" ? plcs[0] : null;
+      var lead = V.srcOrder !== "row" && !switches.length && plcs[0] && !plcs[0].isCr && plcs[0].ports.eth && plcs[0].ports.eth.dir === "east" ? plcs[0] : null;
       if (lead && m0.ports.ethIn) {
         // controller level with the master's Ethernet port (straight cable), power supply right beside it
         var ethY0 = m0.y + m0.h * m0.ports.ethIn.y;
@@ -1102,7 +1111,9 @@
     var hubSides = hasHub ? ["right", "left"] : ["right"];
     var splits = sensors.length >= 3 ? ["balanced", "right", "left"] : ["balanced"];
     var tops = anyBottom ? [true, false] : [true];
-    var orders = (nodes.some(function (n) { return n.role === "switch"; }) && nodes.some(function (n) { return n.role === "plc" || n.role === "cr"; }) && nodes.some(function (n) { return n.role === "psu"; })) ? ["default", "psu-first"] : ["default"];
+    var hasCtl = nodes.some(function (n) { return n.role === "plc" || n.role === "cr"; }), hasPsu = nodes.some(function (n) { return n.role === "psu"; });
+    var orders = (nodes.some(function (n) { return n.role === "switch"; }) && hasCtl && hasPsu) ? ["default", "psu-first"] : ["default"];
+    if (hasCtl && hasPsu) orders.push("row");
     var list = [];
     var stacks = nodes.filter(function (n) { return n.role === "master"; }).length > 1 ? [false, true] : [false];
     var staggers = sensors.length >= 5 ? [false, 3, 2] : [false];
@@ -1133,7 +1144,7 @@
   // Grid router: orthogonal A* with penalties for turns, crossings and overlaps with cables
   // that are already routed. Devices are obstacles; ports are entered along their own direction.
   // ------------------------------------------------------------------
-  var GRID = 10, TURN = 40, CROSS = 2500, SOFT_CROSS = 20, OVERLAP = 1500, STUB = 14;
+  var GRID = 10, TURN = 40, CROSS = 2500, SOFT_CROSS = 20, OVERLAP = 1500, STUB = 14, NEAR = 22, CLEAR = 8;
   var DX = [1, 0, -1, 0], DY = [0, 1, 0, -1]; // east, south, west, north
   function dirIndex(name) { return name === "east" ? 0 : name === "south" ? 1 : name === "west" ? 2 : 3; }
 
@@ -1149,6 +1160,17 @@
     var useH = new Int32Array(N), useV = new Int32Array(N);
     var dist = new Float32Array(N * 4), prev = new Int32Array(N * 4), free = new Int8Array(N);
     var out = res.cables.map(function () { return null; });
+    // v2: cells within NEAR px of any device body cost a little extra, so a cable keeps a gap to the devices where there is room
+    var near = new Uint8Array(N);
+    for (var gy0 = 0; gy0 < H; gy0++) {
+      for (var gx0 = 0; gx0 < W; gx0++) {
+        var px0 = ox + gx0 * GRID, py0 = oy + gy0 * GRID;
+        for (var ni = 0; ni < nodes.length; ni++) {
+          var nn = nodes[ni];
+          if (px0 > nn.x - NEAR && px0 < nn.x + nn.w + NEAR && py0 > nn.y - NEAR && py0 < nn.y + nn.h + NEAR) { near[gy0 * W + gx0] = 1; break; }
+        }
+      }
+    }
     // routing order matters: whatever is routed first claims the best lanes. Mode 0 trunks first,
     // 1 sensor cables first, 2 Ethernet, then sensor cables, then power last
     var rank = mode === 1 ? { io: 0, sio: 0, eth: 1, pwr: 2 } : mode === 2 ? { eth: 0, io: 1, sio: 1, pwr: 2 } : { eth: 0, pwr: 1, io: 2, sio: 2 };
@@ -1229,7 +1251,7 @@
           if (nd === ((d + 2) & 3)) continue;
           var nx = cx + DX[nd], ny = cy + DY[nd];
           if (!isFree(nx, ny)) continue;
-          var ncell = ny * W + nx, step = GRID + (nd !== d ? TURN : 0);
+          var ncell = ny * W + nx, step = GRID + (nd !== d ? TURN : 0) + (near[ncell] ? CLEAR : 0);
           // a 24 V cable crossing the Ethernet bus (or the reverse) is an accepted crossover, far cheaper than crossing a sensor cable
           function crossOf(owner) { return owner <= 2 && net <= 2 ? SOFT_CROSS : CROSS; }
           if (nd === 0 || nd === 2) {
