@@ -26,7 +26,7 @@ architectures and turning them straight into a quote: a **Generate Quote
 your diagram and exports a BOM with a Discount % column and a direct ifm.com
 link for each line, and a **Bring Cables to Front** button fixes any M12
 cable that ended up visually hidden behind a device.
-**Quick Build** turns a list of part numbers (with optional cable part numbers) into a finished, wired diagram, and **Auto-Wire** arranges and wires a diagram you drew by hand. Both handle IO-Link masters and hubs with their ports (including two sensors on one hub port, Y/T splitters, Y cables and L-coded power splitters), digital I/O, adapters and accessories, IoT gateways and several masters. Start with the **[Quick Build and Auto-Wire guide](QUICK-BUILD-GUIDE.md)**.
+**Quick Build** turns a list of part numbers (with optional cable part numbers) into a finished, wired diagram, and **Auto-Wire** arranges and wires a diagram you drew by hand. Both handle IO-Link masters and hubs with their ports (including two sensors on one hub port, Y/T splitters, Y cables and L-coded power splitters), digital I/O, adapters and accessories, IoT gateways and several masters. Start with the one-page **[Quick Build cheat sheet](QUICK-BUILD-CHEATSHEET.md)**, then the **[guide](QUICK-BUILD-GUIDE.md)**. Adapters, splitters, port classes and gateways are in the **[advanced rules](QUICK-BUILD-ADVANCED.md)**.
 See [Generating a Quote from a Diagram](#generating-a-quote-from-a-diagram) below.
 
 ## Updates

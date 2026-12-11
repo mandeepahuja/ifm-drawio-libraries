@@ -1,0 +1,58 @@
+# Quick Build cheat sheet
+
+Type part numbers, get a wired diagram. Seven symbols are all you need.
+
+## Where to type
+
+| Box | What goes in it |
+|---|---|
+| PLC / Controller / Switch | `CONTROLLOGIX`, `CR1203`, `AL3050` |
+| 24V DC Power Supply | `DN4012` |
+| IO-Link Master(s) | `AL1422` |
+| Sensors / Hubs / Devices | everything else: `PN2094, SM6020` |
+
+## The seven symbols
+
+| Type | Say it as | Example | You get |
+|---|---|---|---|
+| `,` | "and" | `PN2094, SM6020` | two sensors |
+| `4x` | "four of" | `4x PN2094` | four sensors |
+| `( )` | "with ... on it" | `AL2301(4x IF6123)` | a hub with four sensors on it |
+| `@` | "using cable ..." | `PN2094 @ EVC354` | the cable is labelled `EVC354` and goes in the quote |
+| `\|` | "and 24 V cable ..." | `AL1422 @ E12283 \| EVC354` | Ethernet cable `E12283`, 24 V cable `EVC354` |
+| `+` | "on the same port" | `IF6123+IF6123` | two sensors share one hub port |
+| `-`, `X5:`, `DI`, `DO` | "empty", "port 5", "a switch signal" | `AL1422(PN2094, -, X5: SM6020)` | skip a port, jump to port 5 |
+
+## The one rule
+
+**Outside the brackets plugs into the master. Inside the brackets hangs off the part before it. `@` is the cable that part is connected with, going toward the master.**
+
+`AL2301(IF6123 @ EVC001) @ EVC354` reads: "an AL2301 hub, connected to the master with `EVC354`, with an `IF6123` on it, connected to the hub with `EVC001`."
+
+## Learn it in five steps
+
+Keep **PLC** `CONTROLLOGIX`, **Power supply** `DN4012`, and press **Build Diagram** after each step.
+
+| Step | Master box | Sensors box | What changes |
+|---|---|---|---|
+| 1 | `AL1422` | `PN2094, SM6020` | A master with two sensors |
+| 2 | `AL1422` | `2x PN2094, SM6020` | Three sensors: two `PN2094` and one `SM6020` |
+| 3 | `AL1422` | `2x PN2094, SM6020, AL2301(4x IF6123)` | A hub with four sensors on it |
+| 4 | `AL1422 @ E12283 \| EVC354` | `2x PN2094 @ EVC354, SM6020 @ EVC354, AL2301(4x IF6123) @ EVC354` | Every cable labelled; the quote counts them |
+| 5 | `AL1422 @ E12283 \| EVC354` | `2x PN2094 @ EVC354, SM6020 @ EVC354, AL2301(IF6123+IF6123 @ EBC113, 2x IF6123) @ EVC354` | Two sensors on one hub port through a splitter |
+
+Step 5 looks like this:
+
+![Quick Build result of step 5](docs/quick-build-example.png)
+
+The quote for step 5 has `EVC354` x5, `E12283` x1 and `EBC113` x1.
+
+## When stuck
+
+- **Read the yellow and red messages in the Preview.** They say what the tool changed or could not do.
+- **A red "Not found"** means a spelling mistake or a part that is not in the catalog. Retype fewer characters and pick from the suggestions.
+- **Cables:** after `@`, type a length (`5m`), words (`m12 5p`), or part of a part number (`EVC35`) to search the catalog.
+- **Not sure how to write it?** Open *How to type it* in the Quick Build window and click an example. Then change the part numbers.
+- **Draw it by hand instead:** put the shapes on the canvas and click **Auto-Wire**.
+
+More: the [full guide](QUICK-BUILD-GUIDE.md), and [advanced rules](QUICK-BUILD-ADVANCED.md) (port classes, splitters, power splitters, adapters, IoT gateways).
