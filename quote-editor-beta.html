@@ -169,6 +169,7 @@
           <button type="button" id="qbEx2">With cable part numbers</button>
           <button type="button" id="qbEx3">Two masters, all features</button>
           <button type="button" id="qbEx4">Splitters and Y cables</button>
+          <button type="button" id="qbEx5">Splitters with every cable</button>
         </div>
       </details>
       <div class="section">
@@ -1189,7 +1190,7 @@
       }).join("") + "</Array>";
     }
     var xml = '<mxCell id="' + id + '" value="' + escapeXmlAttr(c.label || "") + '" style="' + escapeXmlAttr(style + (c.label ? CABLE_LABEL_STYLE : "")) + '" edge="1" parent="1" source="' + c.src + '" target="' + c.tgt + '">' +
-      '<mxGeometry relative="1" as="geometry">' + pts + "</mxGeometry></mxCell>";
+      '<mxGeometry' + (c.labelX ? ' x="' + c.labelX.toFixed(3) + '"' : "") + ' relative="1" as="geometry">' + pts + "</mxGeometry></mxCell>";
     var plug = makeM12PlugStyle(c.color);
     if (c.plugStart) xml += '<mxCell id="' + id + '_a" value="" style="' + plug + '" vertex="1" connectable="0" parent="' + id + '"><mxGeometry x="-1" relative="1" width="12" height="12" as="geometry"><mxPoint x="-6" y="-6" as="offset"/></mxGeometry></mxCell>';
     if (c.plugEnd) xml += '<mxCell id="' + id + '_b" value="" style="' + plug + '" vertex="1" connectable="0" parent="' + id + '"><mxGeometry x="1" relative="1" width="12" height="12" as="geometry"><mxPoint x="-6" y="-6" as="offset"/></mxGeometry></mxCell>';
@@ -1662,6 +1663,69 @@
     return link.map(function (p) { return p.pn + (p.leg ? " (leg " + p.leg + ")" : "") + (p.meters ? " (" + fmtNum(p.meters) + " m)" : ""); }).join("<br>");
   }
 
+  // draw.io puts a cable label at the middle of the cable. On a cable that loops round a sensor, or runs next to another one, that spot is
+  // often under another label. Where the middle collides with a device, label or other cable, slide the label along the cable (draw.io geometry x, -1 = start, 1 = end).
+  // Returns one value per cable (0 = leave it in the middle).
+  function placeCableLabels(plan, labels) {
+    var pls = Engine.routes(plan).map(function (pl) {
+      var segs = [], total = 0;
+      for (var k = 1; k < pl.length; k++) {
+        var len = Math.abs(pl[k].x - pl[k - 1].x) + Math.abs(pl[k].y - pl[k - 1].y);
+        if (len > 0.5) { segs.push({ a: pl[k - 1], b: pl[k], len: len, at: total }); total += len; }
+      }
+      return { segs: segs, total: total };
+    });
+    function pointAt(r, d) {
+      for (var k = 0; k < r.segs.length; k++) {
+        var s = r.segs[k];
+        if (d <= s.at + s.len || k === r.segs.length - 1) {
+          var f = Math.max(0, Math.min(1, (d - s.at) / s.len));
+          return { x: s.a.x + (s.b.x - s.a.x) * f, y: s.a.y + (s.b.y - s.a.y) * f };
+        }
+      }
+      return { x: 0, y: 0 };
+    }
+    function boxFor(text, p) {
+      var lines = text.split("<br>"), w = 14, h = lines.length * 19 + 8;
+      lines.forEach(function (l) { w = Math.max(w, stripHtmlText(l).length * 9 + 14); });
+      return { x0: p.x - w / 2, x1: p.x + w / 2, y0: p.y - h / 2, y1: p.y + h / 2 };
+    }
+    var fixed = [];
+    plan.nodes.forEach(function (n) {
+      fixed.push({ x0: n.x + 2, x1: n.x + n.w - 2, y0: n.y + 2, y1: n.y + n.h - 2 });
+      if (n.labelSide) fixed.push(Engine.labelBox(n, n.labelSide));
+    });
+    var pos = plan.cables.map(function () { return 0; });
+    var boxes = labels.map(function (t, i) { return t && pls[i].total ? boxFor(t, pointAt(pls[i], pls[i].total / 2)) : null; });
+    function overlap(a, b) { return a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1; }
+    // labels and devices weigh far more than a cable running under the label
+    function cost(b, i) {
+      var c = 0;
+      fixed.forEach(function (f) { if (overlap(b, f)) c += 10; });
+      boxes.forEach(function (o, j) { if (j !== i && o && overlap(b, o)) c += 10; });
+      pls.forEach(function (r, j) {
+        if (j === i) return;
+        r.segs.forEach(function (s) {
+          var sb = { x0: Math.min(s.a.x, s.b.x) - 1, x1: Math.max(s.a.x, s.b.x) + 1, y0: Math.min(s.a.y, s.b.y) - 1, y1: Math.max(s.a.y, s.b.y) + 1 };
+          if (overlap(b, sb)) c += 1;
+        });
+      });
+      return c;
+    }
+    boxes.forEach(function (b, i) {
+      if (!b || cost(b, i) < 1) return;
+      var r = pls[i], best = null;
+      r.segs.forEach(function (s) {
+        [0.2, 0.35, 0.5, 0.65, 0.8].forEach(function (f) {
+          var d = s.at + s.len * f, nb = boxFor(labels[i], pointAt(r, d)), c = cost(nb, i) + Math.abs(d / r.total - 0.5);
+          if (!best || c < best.c) best = { c: c, d: d, box: nb };
+        });
+      });
+      if (best && best.c < cost(b, i)) { boxes[i] = best.box; pos[i] = best.d / r.total * 2 - 1; }
+    });
+    return pos;
+  }
+
   function cableWarnings(items) {
     var out = {};
     items.forEach(function (it) {
@@ -1889,9 +1953,11 @@
           var link = t.cables[(t.role === "master" || t.role === "switch") && c.kind === "pwr" ? 1 : 0];
           return link ? cableLabelHtml(link) : "";
         }
+        var cableLabels = plan.cables.map(cableLabelFor);
+        var labelPos = placeCableLabels(plan, cableLabels);
         plan.cables.forEach(function (c, i) {
           var cc = { src: idPrefix + c.src, tgt: idPrefix + c.tgt, color: c.color, ex: c.ex, ey: c.ey, enx: c.enx, eny: c.eny,
-            srcDir: c.srcDir, tgtDir: c.tgtDir, plugStart: c.plugStart, plugEnd: c.plugEnd, wps: c.wps, label: cableLabelFor(c) };
+            srcDir: c.srcDir, tgtDir: c.tgtDir, plugStart: c.plugStart, plugEnd: c.plugEnd, wps: c.wps, label: cableLabels[i], labelX: labelPos[i] };
           cells.push(cableToXml(cc, idPrefix + "c" + i, offsetX, 0));
         });
 
@@ -2086,6 +2152,14 @@
       qbPlc: "CONTROLLOGIX, AL3050", qbPsu: "DN4012, E12788", qbMaster: "AL1422",
       qbSensors: "AL1422(AL2301(2x IF6123+IF6123 @ EBC113, IF6123+IF6123 @ EBF007, IF6123+IF6123 @ EVC682, " +
         "EBT006(IF6123, IF6123) @ EVC003), PN2094)",
+      qbCustomer: "Acme Foods"
+    });
+  });
+  // Example 5: a full hub of splitters with every cable named: port to splitter, splitter to each sensor (the quote counts each cable once)
+  document.getElementById("qbEx5").addEventListener("click", function () {
+    fillExample({
+      qbPlc: "CONTROLLOGIX", qbPsu: "DN4012", qbMaster: "AL1422",
+      qbSensors: "AL1422(AL2301(8x EBC113(IF6123 @ EVC001, IF6123 @ EBC001) @ EVC001))",
       qbCustomer: "Acme Foods"
     });
   });

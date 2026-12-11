@@ -13,7 +13,7 @@ Quick Build turns a list of ifm part numbers into a finished, wired architecture
 3. Read the **Preview** at the bottom of the window (see section 4).
 4. Click **Build Diagram**.
 
-Not sure what to type? Open **How to type it** inside the window and click **Basic system**, **With cable part numbers**, **Two masters, all features** or **Splitters and Y cables** to see a working example. The last one shows three splitter styles (`EBC113`, white food-grade `EBF007`, `EBT006` typed as a device with its own cable), a Y cable (`EVC682`), and an L-coded power splitter (`E12788`) feeding a switch and a master.
+Not sure what to type? Open **How to type it** inside the window and click **Basic system**, **With cable part numbers**, **Two masters, all features**, **Splitters and Y cables** or **Splitters with every cable** to see a working example. **Splitters and Y cables** shows three splitter styles (`EBC113`, white food-grade `EBF007`, `EBT006` typed as a device with its own cable), a Y cable (`EVC682`), and an L-coded power splitter (`E12788`) feeding a switch and a master. **Splitters with every cable** fills an `AL2301` with eight `EBC113` splitters and names all three cables of each one (`AL2301(8x EBC113(IF6123 @ EVC001, IF6123 @ EBC001) @ EVC001)`): the port cable, and one cable to each sensor. The quote counts every cable once. Cable labels slide along the cable when the middle would sit on another label or device.
 
 ### The boxes
 
