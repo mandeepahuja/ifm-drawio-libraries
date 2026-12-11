@@ -13,7 +13,7 @@ Quick Build turns a list of ifm part numbers into a finished, wired architecture
 3. Read the **Preview** at the bottom of the window (see section 4).
 4. Click **Build Diagram**.
 
-Not sure what to type? Open **How to type it** inside the window and click **Basic system**, **With cable part numbers** or **Two masters, all features** to see a working example.
+Not sure what to type? Open **How to type it** inside the window and click **Basic system**, **With cable part numbers**, **Two masters, all features** or **Splitters and Y cables** to see a working example. The last one shows three splitter styles (`EBC113`, white food-grade `EBF007`, `EBT006` typed as a device with its own cable), a Y cable (`EVC682`), and an L-coded power splitter (`E12788`) feeding a switch and a master.
 
 ### The boxes
 

@@ -168,6 +168,7 @@
           <button type="button" id="qbEx1">Basic system</button>
           <button type="button" id="qbEx2">With cable part numbers</button>
           <button type="button" id="qbEx3">Two masters, all features</button>
+          <button type="button" id="qbEx4">Splitters and Y cables</button>
         </div>
       </details>
       <div class="section">
@@ -2076,6 +2077,16 @@
       qbSensors: "AL1422(PN2094 @ EVC354, DP2200(PA3509), -, O6D100 @ EVC810 + E11686 12 m, DI, DO, AL2301(4x IF6123)), " +
         "AL1340(TW7000, VVB306, X4: R1D102), AE2400 @ E12283, 2x SM6020",
       qbCustomer: "Acme Foods", qbDiscount: "10"
+    });
+  });
+  // Example 4: a hub with three styles of splitter (orange M12, white food-grade, and one typed as a device with a labelled cable to it), a Y cable, and an
+  // L-coded power Y splitter between the supply and the switch / master
+  document.getElementById("qbEx4").addEventListener("click", function () {
+    fillExample({
+      qbPlc: "CONTROLLOGIX, AL3050", qbPsu: "DN4012, E12788", qbMaster: "AL1422",
+      qbSensors: "AL1422(AL2301(2x IF6123+IF6123 @ EBC113, IF6123+IF6123 @ EBF007, IF6123+IF6123 @ EVC682, " +
+        "EBT006(IF6123, IF6123) @ EVC003), PN2094)",
+      qbCustomer: "Acme Foods"
     });
   });
   document.getElementById("qbEx1").addEventListener("click", function () {
