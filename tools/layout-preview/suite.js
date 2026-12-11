@@ -147,5 +147,14 @@ Object.keys(sc.S).forEach((name) => {
     r.nodes.filter((x) => x.parent && x.parent.role === "hub").length === 4 && r.warnings.length === 1 && /1 signal per (pin|port)/.test(r.warnings[0]));
 }
 
+// Hubs: only real sensor sockets count as ports (not the IO-Link input, the auxiliary power socket or the AirBox pneumatic outlets)
+{
+  const shapes = require("./shapes.json");
+  const cap = (label, role) => E.ioCapacity({ label, role: "hub", points: shapes[label].points });
+  const want = { AL2301: 8, AL2330: 6, AL2331: 10, AL2341: 10, AL2350: 4, AL2401: 8, AL2411: 8, AL2507: 8, AL5228: 4, AL5121: 16, AL5020: 16, AL2384: 4 };
+  const got = Object.keys(want).map((k) => `${k}=${cap(k)}`).join(" ");
+  row("hub: sensor ports", got, Object.keys(want).every((k) => cap(k) === want[k]));
+}
+
 console.log(failed ? `\n${failed} FAILED` : "\nall passed");
 process.exit(failed ? 1 : 0);

@@ -103,7 +103,12 @@
       // the hub IN cable arrives from above, like any top-connector device
       out.entry = len ? { x: pts[0][0], y: pts[0][1], dir: "north", m12: true } : { x: 0.255, y: 0.19, dir: "north", m12: true };
       out.io = [];
-      for (i = 1; i < len; i++) out.io.push(sidePort(pts[i]));
+      // not every socket on the picture takes a sensor. Point 0 is the IO-Link input to the master; the output modules (AL223x / AL233x) and
+      // the AL25xx / AL26xx modules also have an auxiliary power socket as point 1, the AL200S a power and an address socket (points 1, 2),
+      // and the AirBox (AL52xx) has two pneumatic outlets after its four sensor ports
+      var skipTo = /^AL2[23]3\d$|^AL2[56]\d\d$/.test(label) ? 2 : (/^AL200S$/.test(label) ? 3 : 1);
+      var lastPort = /^AL52\d\d$/.test(label) ? Math.min(len - 1, 4) : len - 1;
+      for (i = skipTo; i <= lastPort; i++) out.io.push(sidePort(pts[i]));
     } else if (n.role === "switch") {
       if (!len) {
         // generic switch block (e.g. the orange "Managed Switch" rectangle)
@@ -1237,17 +1242,21 @@
     var useH = new Int32Array(N), useV = new Int32Array(N);
     var dist = new Float32Array(N * 4), prev = new Int32Array(N * 4), free = new Int8Array(N);
     var out = res.cables.map(function () { return null; });
-    // v2: cells within NEAR px of any device body cost a little extra, so a cable keeps a gap to the devices where there is room
-    var near = new Uint8Array(N);
-    for (var gy0 = 0; gy0 < H; gy0++) {
-      for (var gx0 = 0; gx0 < W; gx0++) {
-        var px0 = ox + gx0 * GRID, py0 = oy + gy0 * GRID;
-        for (var ni = 0; ni < nodes.length; ni++) {
-          var nn = nodes[ni];
-          if (px0 > nn.x - NEAR && px0 < nn.x + nn.w + NEAR && py0 > nn.y - NEAR && py0 < nn.y + nn.h + NEAR) { near[gy0 * W + gx0] = 1; break; }
-        }
-      }
+    // grid index range of the cells strictly inside a device grown by m px
+    function rng(n, m) {
+      return [Math.max(0, Math.floor((n.x - m - ox) / GRID) + 1), Math.min(W - 1, Math.ceil((n.x + n.w + m - ox) / GRID) - 1),
+        Math.max(0, Math.floor((n.y - m - oy) / GRID) + 1), Math.min(H - 1, Math.ceil((n.y + n.h + m - oy) / GRID) - 1)];
     }
+    function inR(r, gx, gy) { return gx >= r[0] && gx <= r[1] && gy >= r[2] && gy <= r[3]; }
+    // cnt: how many devices cover a cell (grown by 8 px). near: cells within NEAR px of a device cost a little extra,
+    // so a cable keeps a gap to the devices where there is room
+    var cnt = new Int8Array(N), near = new Uint8Array(N), infl = {}, exact = {};
+    nodes.forEach(function (n) {
+      infl[n.id] = rng(n, 8); exact[n.id] = rng(n, 0);
+      var r = infl[n.id], q = rng(n, NEAR), x, y;
+      for (y = r[2]; y <= r[3]; y++) for (x = r[0]; x <= r[1]; x++) cnt[y * W + x]++;
+      for (y = q[2]; y <= q[3]; y++) for (x = q[0]; x <= q[1]; x++) near[y * W + x] = 1;
+    });
     // routing order matters: whatever is routed first claims the best lanes. Mode 0 trunks first,
     // 1 sensor cables first, 2 Ethernet, then sensor cables, then power last
     var rank = mode === 1 ? { io: 0, sio: 0, eth: 1, pwr: 2 } : mode === 2 ? { eth: 0, io: 1, sio: 1, pwr: 2 } : { eth: 0, pwr: 1, io: 2, sio: 2 };
@@ -1299,18 +1308,16 @@
 
     items.forEach(function (it) {
       var c = it.c, net = netOf(c, it.ci);
-      free.fill(0);
+      // the cable's own two devices are not obstacles (their bodies, not the 8 px margin, are)
+      var rs1 = infl[it.s.id], rs0 = exact[it.s.id], rt1 = infl[it.t.id], rt0 = exact[it.t.id];
       function isFree(gx, gy) {
         if (gx < 0 || gy < 0 || gx >= W || gy >= H) return false;
-        var id = gy * W + gx, f = free[id];
-        if (f) return f === 1;
-        var x = ox + gx * GRID, y = oy + gy * GRID, ok = true;
-        for (var i = 0; i < nodes.length; i++) {
-          var n = nodes[i], m = (n === it.s || n === it.t) ? 0 : 8;
-          if (x > n.x - m && x < n.x + n.w + m && y > n.y - m && y < n.y + n.h + m) { ok = false; break; }
-        }
-        free[id] = ok ? 1 : 2;
-        return ok;
+        var k = cnt[gy * W + gx];
+        if (inR(rs1, gx, gy)) k--;
+        if (inR(rt1, gx, gy)) k--;
+        if (inR(rs0, gx, gy)) k++;
+        if (inR(rt0, gx, gy)) k++;
+        return k <= 0;
       }
       var sd = dirIndex(c.srcDir), td = dirIndex(c.tgtDir), arrive = (td + 2) % 4;
       var sg = stubCell(it.s, it.a, sd), tg = stubCell(it.t, it.b, td);
@@ -1409,11 +1416,16 @@
   // (opts.quick: single default layout, hand routing only - for the live preview, which only needs capacity and warnings)
   function plan(nodes, opts) {
     if (opts && opts.quick) return planOnce(nodes.map(function (n) { return Object.assign({}, n); }), opts);
-    var cands = [];
+    var cands = [], seen = {};
     variantsFor(nodes).forEach(function (v) {
       var clone = nodes.map(function (n) { return Object.assign({}, n); });
       var res;
       try { res = planOnce(clone, Object.assign({}, opts, { v: v })); } catch (e) { return; }
+      // most variants give the same drawing (an option that does not apply to this system): score each drawing once
+      var sig = res.nodes.map(function (n) { return n.id + ":" + n.x + "," + n.y; }).join("|") + "#" +
+        res.cables.map(function (c) { return (c.wps || []).map(function (w) { return Math.round(w.x) + "," + Math.round(w.y); }).join(";"); }).join("|");
+      if (seen[sig]) return;
+      seen[sig] = true;
       res.score = score(res); res.variant = v; res.routing = "hand";
       cands.push(res);
     });
@@ -1425,23 +1437,33 @@
     function family(r) { return (r.variant.stack ? "s" : "-") + (r.variant.stagger ? "g" + r.variant.stagger : "-") + (r.variant.side ? "d" : "-"); }
     if (!(opts && opts.noGrid)) {
       // the cheap ranking cannot see what the grid router will manage, so route the top few, one of each source order and the best of each layout family
-      var pool = cands.slice(0, nodes.length > 18 ? 3 : 6), seen = {};
+      var pool = cands.slice(0, nodes.length > 18 ? 3 : 6), seen = {}, skipped = [];
       pool.forEach(function (r) { seen[r.variant.srcOrder] = true; seen[family(r)] = true; });
       cands.forEach(function (r) {
         if (!seen[r.variant.srcOrder]) { seen[r.variant.srcOrder] = true; pool.push(r); }
-        if (!seen[family(r)]) { seen[family(r)] = true; pool.push(r); }
+        // a compact family only matters when it is clearly smaller than the best layout (the final pick demands 0.03 more fit)
+        if (!seen[family(r)]) {
+          seen[family(r)] = true;
+          if (r.score.fit >= cands[0].score.fit + 0.02) pool.push(r); else skipped.push(r);
+        }
       });
-      pool.forEach(function (r) {
+      var routePool = function (list) { list.forEach(function (r) {
+        var clean = false;
         [0, 1, 2].forEach(function (mode) {
+          if (clean) return;
           try {
             var routed = gridRoute(r, mode);
             var alt = Object.assign({}, r, { cables: r.cables.map(function (c, i) { return routed[i] ? Object.assign({}, c, { wps: routed[i] }) : c; }) });
             alt.score = score(alt); alt.routing = "grid";
             all.push(alt);
             if (alt.score.cost < best.score.cost) best = alt;
+            if (!alt.score.crossings && !alt.score.through && !alt.score.overlaps) clean = true;
           } catch (e) { /* keep the hand routing */ }
         });
-      });
+      }); };
+      routePool(pool);
+      // the families skipped above rarely matter; when nothing came out clean they are the fallback
+      if (best.score.crossings || best.score.through || best.score.overlaps) routePool(skipped);
     }
     var base = best, pick = best;
     all.forEach(function (c) {
