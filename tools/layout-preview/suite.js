@@ -117,5 +117,35 @@ Object.keys(sc.S).forEach((name) => {
     !r.warnings.length && a1.y >= p.y + p.h && accCables.length === 1 && accCables[0].tgt === "acc2" && !r.nodes.find((x) => x.id === "acc1").parent && r.score.overlaps === 0);
 }
 
+// Hubs and IO modules: how many sensors a port carries comes from the ifm input / output data (see signalsPerPort in the engine)
+{
+  const shapes = require("./shapes.json");
+  let q = 0;
+  const mk = (label, role, extra) => Object.assign({ id: "h" + q++, label, role, w: shapes[label].w, h: shapes[label].h, points: shapes[label].points }, extra || {});
+  const build = (hubLabel, makeKids) => {
+    const nodes = [mk("CONTROLLOGIX", "plc"), mk("DN4012", "psu"), mk("AL1422", "master")];
+    const hub = mk(hubLabel, "hub"); nodes.push(hub);
+    return nodes.concat(makeKids(hub));
+  };
+  // an AL5121 has 16 pins, each one DI or DO: 16 sensors fit and nothing is left over
+  let r = E.plan(build("AL5121", (h) => Array.from({ length: 16 }, () => mk("IF6123", "sensor", { hubId: h.id }))), { sequential: true });
+  row("hub: AL5121 16 pins", `on hub=${r.nodes.filter((x) => x.parent && x.parent.role === "hub").length} warnings=${r.warnings.length} cr=${r.score.crossings}`,
+    r.nodes.filter((x) => x.parent && x.parent.role === "hub").length === 16 && !r.warnings.length && r.score.crossings === 0 && r.score.through === 0 && r.score.overlaps === 0);
+  // an AL2301 has 8 ports with two pins each: eight pairs share the ports, 16 sensors, 16 cables
+  r = E.plan(build("AL2301", (h) => {
+    const prim = Array.from({ length: 8 }, () => mk("IF6123", "sensor", { hubId: h.id }));
+    return prim.concat(prim.map((p) => mk("IF6123", "sensor", { hubId: h.id, pairOf: p.id })));
+  }), { sequential: true });
+  row("hub: AL2301 8 pairs", `sio cables=${r.stats.sio} warnings=${r.warnings.length} cr=${r.score.crossings}`,
+    r.stats.sio === 16 && !r.warnings.length && r.score.crossings === 0 && r.score.through === 0 && r.score.overlaps === 0);
+  // a pin of an AL5121 carries one signal: the second sensor of a pair takes a pin of its own, with a warning
+  r = E.plan(build("AL5121", (h) => {
+    const prim = Array.from({ length: 2 }, () => mk("IF6123", "sensor", { hubId: h.id }));
+    return prim.concat(prim.map((p) => mk("IF6123", "sensor", { hubId: h.id, pairOf: p.id })));
+  }), { sequential: true });
+  row("hub: AL5121 pair warns", `on hub=${r.nodes.filter((x) => x.parent && x.parent.role === "hub").length} warnings=${r.warnings.length}`,
+    r.nodes.filter((x) => x.parent && x.parent.role === "hub").length === 4 && r.warnings.length === 1 && /1 signal per (pin|port)/.test(r.warnings[0]));
+}
+
 console.log(failed ? `\n${failed} FAILED` : "\nall passed");
 process.exit(failed ? 1 : 0);

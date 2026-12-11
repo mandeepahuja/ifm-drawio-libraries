@@ -6,7 +6,7 @@ sys.path.insert(0, os.environ.get("DRAWIO_LIB_DIR", r"C:\Git\ai-coding\.github\s
 import drawio_lib as d
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
-WANT = {"CONTROLLOGIX": "Rockwell ControlLogix", "DN4012": "DN401x", "AL1422": "AL14x2", "AL2384": "AL2384", "O6D100": "O6D100",
+WANT = {"AL5121": "AL51x1", "CONTROLLOGIX": "Rockwell ControlLogix", "DN4012": "DN401x", "AL1422": "AL14x2", "AL2384": "AL2384", "O6D100": "O6D100",
         "PN2094": "PE/PN (PNxxxx)", "SM6020": "SMxxxx", "TW7000": "TW7xxx", "TSM201": "TSMxxx", "VVB306": "VVB3xx", "AL1590": "AL1590",
         "AL1340": "AL13x0", "AE2400": "AE2400", "AL3050": "AL30x0", "IF6123": "IFxxxx", "AL2301": "AL230x", "R1D102": "R1D102",
         "AL1402": "AL14x0", "DN4218": "DN4218", "AL1352": "AL13x2", "DP2200": "DP2xxx"}

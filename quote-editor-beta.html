@@ -6,7 +6,7 @@
 <title>BETA - ifm Architecture &amp; Quote Generator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
-<script src="diagram-engine-v2.js?v=6"></script>
+<script src="diagram-engine-v2.js?v=9"></script>
 <style>
   :root {
     --ifm-orange: #F28C28;
@@ -1276,7 +1276,7 @@
       var role = it.role || Engine.classifyLabel(it.val) || (it.points.length >= 10 ? "master" : (it.points.length ? "sensor" : ((tag("via") || manualIds[it.id]) ? "sensor" : null)));
       if (!role) return;
       nodes.push({ id: it.id, label: it.val, role: role, w: it.w, h: it.h, x: it.x, y: it.y, points: it.points, hubId: tag("hub"), viaId: tag("via"),
-        accCable: tag("acc") === "1", masterId: tag("master"), portNo: tag("port") ? parseInt(tag("port"), 10) : null, _it: it });
+        accCable: tag("acc") === "1", masterId: tag("master"), portNo: tag("port") ? parseInt(tag("port"), 10) : null, pairOf: tag("pair"), _it: it });
     });
     // relations the user drew by hand (cables not made by this tool): hub membership, adapter / accessory on a sensor, and the master port
     var nodeById = {};
@@ -1333,12 +1333,13 @@
 
     // remember the relations on the devices themselves, so the next Auto-Wire keeps them after the hand-drawn cables are replaced
     nodes.forEach(function (n) {
-      var st = (n._it.cell.getAttribute("style") || "").replace(/qb(?:hub|via|acc|master|port)=[^;]*;?/g, "");
+      var st = (n._it.cell.getAttribute("style") || "").replace(/qb(?:hub|via|acc|master|port|pair)=[^;]*;?/g, "");
       if (st && !/;$/.test(st)) st += ";";
       var tags = "";
       if (n.hubId) tags += "qbhub=" + n.hubId + ";";
       if (n.viaId) tags += "qbvia=" + n.viaId + ";" + (n.accCable ? "qbacc=1;" : "");
       if (n.masterId) tags += "qbmaster=" + n.masterId + ";" + (n.portNo ? "qbport=" + n.portNo + ";" : "");
+      if (n.pairOf) tags += "qbpair=" + n.pairOf + ";";
       n._it.cell.setAttribute("style", st + tags);
     });
     plan.nodes.forEach(function (n) {
@@ -1526,9 +1527,15 @@
       if (lead) { qty = Math.min(32, Math.max(1, parseInt(lead[1], 10))); tok = lead[2].trim(); }
       else if (trail) { qty = Math.min(32, Math.max(1, parseInt(trail[2], 10))); tok = trail[1].trim(); }
       if (g) kids = parseEntries(g[2], { ports: !!opts.masterField || Engine.classifyLabel(tok.toUpperCase()) === "master" });
+      // two sensors on one port (a hub port has two input pins): "IFS213+IFS213". Plain DI / DO combinations stay one generic box.
+      var pair = null, parts = tok.split("+");
+      if (parts.length > 1 && !/^(DI|DO)(\+(DI|DO))*$/i.test(tok.replace(/\s+/g, "")) && parts.every(function (x) { return /^[A-Za-z0-9!-]{2,}$/.test(x.trim()); })) {
+        pair = parts.slice(1).map(function (x) { return x.trim().toUpperCase(); });
+        tok = parts[0].trim();
+      }
       if (tok) {
         // Quick Build part labels are always upper case ("ae2400" -> "AE2400", "ControlLogix" -> "CONTROLLOGIX")
-        entries.push({ token: tok.toUpperCase(), qty: qty, kids: kids, cables: cables, port: opts.ports ? pos : null });
+        entries.push({ token: tok.toUpperCase(), qty: qty, kids: kids, cables: cables, pair: pair, port: opts.ports ? pos : null });
         if (opts.ports) pos += qty;
       }
     });
@@ -1551,6 +1558,8 @@
       entries.forEach(function (e) {
         for (var i = 0; i < e.qty; i++) {
           var it = add(e.token, fieldRole, hubId, e.cables, viaId, masterId, masterId && e.port ? e.port + i : null);
+          // the sensors that share this port: same hub / master, but no port of their own
+          if (e.pair) e.pair.forEach(function (tk) { add(tk, fieldRole, hubId, e.cables, viaId, masterId, null).pairOf = it.id; });
           if (!e.kids) continue;
           if (it.role === "master") { if (i === 0) addEntries(e.kids, "sensor", null, null, it.id); }
           else if (it.role === "hub") { if (i === 0) addEntries(e.kids, "sensor", it.id, null, null); }
@@ -1692,7 +1701,7 @@
         if (t) np = t[1];
         var pts = []; for (var i = 0; i < np; i++) pts.push([i % 2 ? 0.75 : 0.25, 0.1 + i * 0.05]);
         if (it.role === "sensor") for (var j = 1; j < np; j++) pts[j] = [0.5, 0.98];
-        return { id: it.id, label: it.token, role: it.role, w: 60, h: 100, points: pts, hubId: it.hubId, viaId: it.viaId, accCable: !!(it.viaId && it.cables), masterId: it.masterId, portNo: it.portNo };
+        return { id: it.id, label: it.token, role: it.role, w: 60, h: 100, points: pts, hubId: it.hubId, viaId: it.viaId, accCable: !!(it.viaId && it.cables), masterId: it.masterId, portNo: it.portNo, pairOf: it.pairOf || null };
       });
       var unresolvedMaster = items.some(function (it) { return (it.role === "master" || it.role === "hub") && !it.hit; });
       var msgs = [];
@@ -1732,6 +1741,7 @@
     if (it.hubId) s += "qbhub=" + idPrefix + it.hubId + ";";
     if (it.viaId) s += "qbvia=" + idPrefix + it.viaId + ";" + (it.accCable ? "qbacc=1;" : "");
     if (it.masterId) s += "qbmaster=" + idPrefix + it.masterId + ";" + (it.portNo ? "qbport=" + it.portNo + ";" : "");
+    if (it.pairOf) s += "qbpair=" + idPrefix + it.pairOf + ";";
     return s;
   }
 
@@ -1777,7 +1787,7 @@
           it.meta = meta;
           var isPh = !meta;
           return {
-            id: it.id, label: it.token, role: it.role, hubId: it.hubId, viaId: it.viaId, accCable: !!(it.viaId && it.cables), masterId: it.masterId, portNo: it.portNo,
+            id: it.id, label: it.token, role: it.role, hubId: it.hubId, viaId: it.viaId, accCable: !!(it.viaId && it.cables), masterId: it.masterId, portNo: it.portNo, pairOf: it.pairOf || null,
             w: meta ? meta.w : 90, h: meta ? meta.h : 64,
             points: meta ? meta.points : (it.role === "sensor" ? [[0.5, 0.0]] : []),
             placeholder: isPh

@@ -157,6 +157,17 @@
     return out;
   }
 
+  // Signals one port (or pin) of an IO module can carry, from the "Inputs / outputs" data and the type designation on the ifm product pages
+  // (checked 2026-12-11): 8XMP/DX, 8XDX/DX, 6x2 / 10x2 DI or DO, 8x2DI, 4XAI/AO and the AirBox 4x2DI have two pins per M12 port, so two
+  // sensors can share a port; 4xTEMP (AL2284 / AL2384), the M8 modules (AL241x), and the 16-pin modules (AL50xx, AL51xx: every pin is
+  // one DI or DO) carry one.
+  function signalsPerPort(label) {
+    var s = String(label || "").toUpperCase();
+    if (/^AL(2[23]84|241\d|50\d\d|51\d\d)$/.test(s)) return 1;
+    if (/^AL(2[0-8]\d\d|52\d\d)$/.test(s)) return 2;
+    return 1;
+  }
+
   function ioCapacity(n) {
     var p = portsFor(n);
     return p.io ? p.io.length : 0;
@@ -176,7 +187,7 @@
     var byId = {};
 
     nodes.forEach(function (n, i) {
-      n._i = i; n.kids = []; n.parent = null; n.behind = []; n.behindOf = null; n.acc = [];
+      n._i = i; n.kids = []; n.parent = null; n.behind = []; n.behindOf = null; n.acc = []; n.riders = [];
       n._ox = n.x || 0; n._oy = n.y || 0;
       n.isCr = n.role === "cr" || n.role === "gateway" || isEdgeBox(n);
       n.ports = portsFor(n);
@@ -210,7 +221,7 @@
     // 0. devices the user put on a specific master (AL1422(PN2094, -, SM6020)): they go there, on their port number if given
     var taken = {};
     nodes.forEach(function (n) {
-      if (!n.masterId || (n.role !== "sensor" && n.role !== "hub")) return;
+      if (!n.masterId || n.pairOf || (n.role !== "sensor" && n.role !== "hub")) return;
       var pm = byId[n.masterId];
       if (!pm || pm.role !== "master" || free(pm) <= 0) return;
       var ioList = pm.ports.io;
@@ -242,8 +253,15 @@
     });
 
     // 2. sensors: only explicitly tagged ones go on a hub (standard sensors); IO-Link sensors fill masters
-    var freeSensors = [];
+    var freeSensors = [], riderWarn = {};
     R.sensor.slice().sort(byPos).forEach(function (s) {
+      // a second sensor on the same port (IFS213+IFS213): it rides on its partner, next to it, and takes no port of its own
+      if (s.pairOf && byId[s.pairOf] && byId[s.pairOf] !== s) {
+        var pr = byId[s.pairOf], ph = pr.hubId && byId[pr.hubId], spp = ph && ph.role === "hub" ? signalsPerPort(ph.label) : 2;
+        if (pr.riders.length + 1 < spp) { pr.riders.push(s); s._rider = true; return; }
+        var wk = (ph ? ph.label : "") + ":" + spp;
+        (riderWarn[wk] = riderWarn[wk] || { hub: ph, spp: spp, n: 0, ex: pr.label + "+" + s.label }).n++;
+      }
       // a sensor behind an adapter (e.g. an analog sensor behind a DP2200) hangs off the adapter, not off a master
       var ad = s.viaId && byId[s.viaId];
       if (ad && ad !== s && ad.role === "sensor" && ad.ports.behind && ad.ports.behind.length) {
@@ -267,6 +285,11 @@
       else freeSensors.push(s);
     });
 
+    Object.keys(riderWarn).forEach(function (k) {
+      var w = riderWarn[k], unit = w.hub && w.hub.ports.io.length >= 16 ? "pin" : "port";
+      warnings.push((w.hub ? w.hub.label + " carries " + w.spp + " signal" + (w.spp === 1 ? "" : "s") + " per " + unit : "A port carries two signals at most") +
+        ": " + w.n + " sensor" + (w.n === 1 ? "" : "s") + " typed as a pair (" + w.ex + ") take a " + unit + " of their own.");
+    });
     var placedHubs = hubs.filter(function (h) { return h.parent; });
     var unplaced = [];
     if (masters.length) {
@@ -367,11 +390,41 @@
     function entrySouth(k) { return k.ports.entry && k.ports.entry.y > 0.5; }
     // a 14 pt bold part number is about 9.5 px per character; a slot never needs to be narrower than its label
     function labelW(d) { return String(d.label || "").length * 9.5 + 16; }
-    // width of one sensor slot under a hub
+    // width one sensor slot needs, and the extra width of the second sensors that share its port
+    function baseSlot(d) {
+      var bw = 0;
+      (d.behind || []).forEach(function (k) { bw += Math.max(k.w, labelW(k)) + 20; });
+      var aw = 0;
+      (d.acc || []).forEach(function (k) { aw += Math.max(k.w, labelW(k)) + 20; });
+      return Math.max(L.minSlot, d.w + 30, labelW(d), bw + 20, aw + 20);
+    }
+    function riderW(d) { var w = 0; (d.riders || []).forEach(function (r) { w += baseSlot(r); }); return w; }
+    // a sensor with the sensors that share its port, as one group under a hub
+    function groupW(k) {
+      var w = Math.max(k.w, labelW(k));
+      (k.riders || []).forEach(function (r) { w += Math.max(r.w, labelW(r)) + 14; });
+      return w;
+    }
+    // width of one sensor column under a hub
     function kidW(h) {
       var m = 0;
-      h._part.left.concat(h._part.right).forEach(function (k) { m = Math.max(m, k.w, labelW(k)); });
+      h._part.left.concat(h._part.right).forEach(function (k) { m = Math.max(m, groupW(k)); });
       return Math.max(84, m + 22);
+    }
+    // the sensors on one side of a hub: one row of equal columns, or two staggered tiers when there are many (an AL5121 has 16 pins)
+    function hubCluster(list, h) {
+      var n = list.length, kw = kidW(h);
+      if (n <= 4) return { width: n * kw, c: list.map(function (_, i) { return (i + 0.5) * kw; }), tier: list.map(function () { return 0; }), tierH: 0 };
+      var e = list.map(function (k) { return groupW(k) / 2 + 6; }), c = [];
+      list.forEach(function (k, i) {
+        if (i === 0) { c.push(e[0]); return; }
+        var v = c[i - 1] + Math.max(48, Math.max(e[i - 1], e[i]) + 10);
+        if (i > 1) v = Math.max(v, c[i - 2] + e[i - 2] + e[i] + 8);
+        c.push(v);
+      });
+      var mh = 0;
+      list.forEach(function (k) { mh = Math.max(mh, k.h); });
+      return { width: c[n - 1] + e[n - 1] + 6, c: c, tier: list.map(function (_, i) { return i % 2; }), tierH: mh + 44 + 12 * Math.floor(n / 2) };
     }
     // v2 side layout: a hub whose sensors hang well below its neighbours does not reserve their width, so the sensor cluster tucks under the neighbours
     var shareHub = false, plainMaxH = 0;
@@ -379,13 +432,9 @@
     function slotW(d) {
       if (hubShares(d)) return Math.max(L.minSlot, d.w + 72);
       if (d.role === "hub" && d._part) {
-        return Math.max(L.minSlot, d._part.left.length * kidW(d) + 36 + d.w + 36 + d._part.right.length * kidW(d));
+        return Math.max(L.minSlot, hubCluster(d._part.left, d).width + 36 + d.w + 36 + hubCluster(d._part.right, d).width);
       }
-      var bw = 0;
-      (d.behind || []).forEach(function (k) { bw += Math.max(k.w, labelW(k)) + 20; });
-      var aw = 0;
-      (d.acc || []).forEach(function (k) { aw += Math.max(k.w, labelW(k)) + 20; });
-      return Math.max(L.minSlot, d.w + 30, labelW(d), bw + 20, aw + 20);
+      return baseSlot(d) + riderW(d);
     }
 
     // splits the kids of a parent into top / left / right groups and assigns ports.
@@ -415,7 +464,7 @@
       var top = [], bottom = [];
       var topOk = allowTop && !(useV && V.topRow === false);
       P.kids.forEach(function (k) {
-        if (topOk && k.role !== "hub" && entrySouth(k) && top.length < east.length) top.push(k);
+        if (topOk && k.role !== "hub" && entrySouth(k) && !(k.riders && k.riders.length) && top.length < east.length) top.push(k);
         else bottom.push(k);
       });
       var nb = bottom.length;
@@ -449,17 +498,23 @@
     var sideY = null;
     function placeIn(d, slotStart, sw, rowY) {
       if (d.role === "hub" && d._part && !hubShares(d)) {
-        d.x = Math.round(slotStart + d._part.left.length * kidW(d) + 36);
+        d.x = Math.round(slotStart + hubCluster(d._part.left, d).width + 36);
+      } else if (d.riders && d.riders.length) {
+        d.x = Math.round(slotStart + baseSlot(d) / 2 - d.w / 2);
       } else {
         d.x = Math.round(slotStart + sw / 2 - d.w / 2);
       }
       d.y = sideY && sideY[d.id] != null ? sideY[d.id] : rowY;
+      if (d.role !== "hub" && d.riders && d.riders.length) {
+        var rx = slotStart + baseSlot(d);
+        d.riders.forEach(function (r) { var rs = baseSlot(r); r.x = Math.round(rx + rs / 2 - r.w / 2); r.y = d.y; rx += rs; });
+      }
     }
 
     // v2: a run of plain sensors (hubs, adapters and accessories keep their own slot) can be staggered into two tiers: every second
     // sensor sits one tier lower, so neighbouring labels share a column and the row needs about half the width
     var minRun = V.stagger === 2 ? 2 : 3;
-    function isWide(d) { return d.role === "hub" || !!(d.behind && d.behind.length) || !!(d.acc && d.acc.length); }
+    function isWide(d) { return d.role === "hub" || !!(d.behind && d.behind.length) || !!(d.acc && d.acc.length) || !!(d.riders && d.riders.length); }
     function segments(list) {
       var segs = [], i = 0;
       while (i < list.length) {
@@ -537,8 +592,8 @@
       // a hub next to the master may hang its inner sensor cluster under the master: that space is empty, because the sensors
       // sit lower than the hub body
       var lastL = part.left[part.left.length - 1], firstR = part.right[0];
-      var overL = lastL && lastL.role === "hub" && lastL._part ? Math.min(lastL._part.right.length * kidW(lastL), m.w + 30) : 0;
-      var overR = firstR && firstR.role === "hub" && firstR._part ? Math.min(firstR._part.left.length * kidW(firstR), m.w + 30) : 0;
+      var overL = lastL && lastL.role === "hub" && lastL._part ? Math.min(hubCluster(lastL._part.right, lastL).width, m.w + 30) : 0;
+      var overR = firstR && firstR.role === "hub" && firstR._part ? Math.min(hubCluster(firstR._part.left, firstR).width, m.w + 30) : 0;
       m.x = cursor + leftW + 70 - overL;
       m.y = L.masterY + rowOff;
       var rowY = m.y + m.h + L.rowGap;
@@ -569,15 +624,18 @@
       // hubs: sensors sit in two clusters on either side of the hub, one row below it
       part.left.concat(part.right).forEach(function (h) {
         if (h.role !== "hub" || !h._part) return;
-        var kidY = h.y + h.h + L.kidGap, hp = h._part, kw = kidW(h);
-        hp.left.forEach(function (k, i) {
-          var c = h.x - 36 - kw / 2 - (hp.left.length - 1 - i) * kw;
-          k.x = Math.round(c - k.w / 2); k.y = kidY;
-        });
-        hp.right.forEach(function (k, i) {
-          var c = h.x + h.w + 36 + kw / 2 + i * kw;
-          k.x = Math.round(c - k.w / 2); k.y = kidY;
-        });
+        var kidY = h.y + h.h + L.kidGap, hp = h._part;
+        function putCluster(list, start, cl) {
+          list.forEach(function (k, i) {
+            var cy = kidY + (cl.tier[i] ? cl.tierH : 0), kwid = Math.max(k.w, labelW(k)), x0 = start + cl.c[i] - groupW(k) / 2;
+            k.x = Math.round(x0 + kwid / 2 - k.w / 2); k.y = cy;
+            var rx = x0 + kwid;
+            (k.riders || []).forEach(function (r) { var rw = Math.max(r.w, labelW(r)); r.x = Math.round(rx + 14 + rw / 2 - r.w / 2); r.y = cy; rx += rw + 14; });
+          });
+        }
+        var cL = hubCluster(hp.left, h), cR = hubCluster(hp.right, h);
+        putCluster(hp.left, h.x - 36 - cL.width, cL);
+        putCluster(hp.right, h.x + h.w + 36, cR);
       });
       blocks.push({ master: m, end: end });
       rowBottom = Math.max(rowBottom, bottomOf(m) + 30);
@@ -591,7 +649,10 @@
 
     // devices that could not be placed
     var ux = Math.max(cursor, maxEnd + 50);
-    unplaced.forEach(function (u) { u.x = ux; u.y = L.masterY + 40; ux += Math.max(130, u.w + 30); });
+    unplaced.forEach(function (u) {
+      u.x = ux; u.y = L.masterY + 40; ux += Math.max(130, u.w + 30);
+      (u.riders || []).forEach(function (r) { r.x = ux; r.y = u.y; ux += Math.max(130, r.w + 30); });
+    });
     if (!masters.length && !unplaced.length) { /* nothing to place */ }
 
     // sensors behind an adapter sit directly below it
@@ -920,6 +981,19 @@
         }
         cable(ik, P, k, ic, port, kp, wps);
       });
+      // a second sensor on the same port: its cable leaves the same socket
+      part.top.concat(part.right, part.left).forEach(function (k) {
+        if (!k.riders || !k.riders.length) return;
+        var base = null;
+        cables.forEach(function (c) { if (c.src === P.id && c.tgt === k.id) base = c; });
+        if (!base) return;
+        var ka = ab(k, k.ports.entry);
+        k.riders.forEach(function (r) {
+          var ra = ab(r, r.ports.entry);
+          cable(ik, P, r, ic, { x: base.ex, y: base.ey, dir: base.srcDir, m12: base.plugStart }, r.ports.entry,
+            base.wps.map(function (w) { return { x: Math.abs(w.x - ka.x) < 0.5 ? ra.x : w.x, y: w.y }; }));
+        });
+      });
     }
 
     masters.forEach(function (m) {
@@ -958,7 +1032,7 @@
     // page bounds (include lanes margin)
     return {
       nodes: nodes, cables: cables, warnings: warnings, stats: stats, capacity: capacity,
-      bounds: { w: Math.max(900, maxX + 60), h: Math.max(560, maxY + 70) }
+      bounds: { w: Math.round(Math.max(900, maxX + 60)), h: Math.round(Math.max(560, maxY + 70)) }
     };
   }
 
@@ -1025,7 +1099,7 @@
     if (side === "right") return { x0: n.x + n.w + 2, x1: n.x + n.w + 6 + tw, y0: n.y + n.h / 2 - 12, y1: n.y + n.h / 2 + 12 };
     return { x0: n.x - 6 - tw, x1: n.x - 2, y0: n.y + n.h / 2 - 12, y1: n.y + n.h / 2 + 12 };
   }
-  function labelHits(n, side, segs, nodes) {
+  function labelHits(n, side, segs, nodes, others) {
     var b = labelBox(n, side), hits = 0;
     segs.forEach(function (s) {
       var h = Math.abs(s.a.y - s.b.y) < 0.5;
@@ -1035,6 +1109,8 @@
     nodes.forEach(function (o) {
       if (o !== n && o.x < b.x1 && b.x0 < o.x + o.w && o.y < b.y1 && b.y0 < o.y + o.h) hits++;
     });
+    // labels already placed (assignLabels) must not overlap this one
+    (others || []).forEach(function (q) { if (q.x0 < b.x1 && b.x0 < q.x1 && q.y0 < b.y1 && b.y0 < q.y1) hits++; });
     return hits;
   }
   function routeSegs(res) {
@@ -1042,17 +1118,18 @@
     routes(res).map(simplify).forEach(function (pl, ci) { for (var i = 0; i < pl.length - 1; i++) segs.push({ a: pl[i], b: pl[i + 1], ci: ci }); });
     return segs;
   }
-  function bestLabel(n, segs, nodes) {
+  function bestLabel(n, segs, nodes, others) {
     var best = null, bh = 1e9;
     labelOrder(n).forEach(function (s) {
-      var h = labelHits(n, s, segs, nodes);
+      var h = labelHits(n, s, segs, nodes, others);
       if (h < bh) { bh = h; best = s; }
     });
     return { side: best, hits: bh };
   }
   function assignLabels(res) {
     var segs = routeSegs(res);
-    res.nodes.forEach(function (n) { n.labelSide = bestLabel(n, segs, res.nodes).side; });
+    var placedBoxes = [];
+    res.nodes.forEach(function (n) { n.labelSide = bestLabel(n, segs, res.nodes, placedBoxes).side; placedBoxes.push(labelBox(n, n.labelSide)); });
   }
 
   function score(res) {
@@ -1377,5 +1454,5 @@
     return pick;
   }
 
-  return { plan: plan, planOnce: planOnce, gridRoute: gridRoute, score: score, routes: routes, variantsFor: variantsFor, labelHits: labelHits, routeSegs: routeSegs, labelBox: labelBox, isIoLinkDevice: isIoLinkDevice, classifyLabel: classifyLabel, portsFor: portsFor, ioCapacity: ioCapacity, COLORS: COLORS };
+  return { signalsPerPort: signalsPerPort, plan: plan, planOnce: planOnce, gridRoute: gridRoute, score: score, routes: routes, variantsFor: variantsFor, labelHits: labelHits, routeSegs: routeSegs, labelBox: labelBox, isIoLinkDevice: isIoLinkDevice, classifyLabel: classifyLabel, portsFor: portsFor, ioCapacity: ioCapacity, COLORS: COLORS };
 });
