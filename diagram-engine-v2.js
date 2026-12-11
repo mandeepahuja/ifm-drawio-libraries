@@ -459,7 +459,7 @@
       var e = items.map(function (d) { return Math.max(d.w, labelW(d)) / 2; }), c = [];
       items.forEach(function (d, i) {
         if (i === 0) { c.push(e[0]); return; }
-        var v = c[i - 1] + Math.max(42, Math.max(e[i - 1], e[i]) + 8);
+        var v = c[i - 1] + Math.max(42, Math.max(e[i - 1], e[i]) + 12);
         if (i > 1) v = Math.max(v, c[i - 2] + e[i - 2] + e[i] + 10);
         c.push(v);
       });
@@ -645,6 +645,14 @@
     nodes.forEach(function (n) {
       if (n.x == null) n.x = 0;
       if (n.y == null) n.y = 0;
+    });
+    // v2: the sources were moved right to sit above the first master's left sensors, which leaves the top-left corner empty.
+    // Slide the whole drawing left so its leftmost device is at the margin.
+    var minX = Infinity;
+    nodes.forEach(function (n) { minX = Math.min(minX, n.x); });
+    var gShift = minX > L.leftX ? Math.round(minX - L.leftX) : 0;
+    nodes.forEach(function (n) {
+      n.x -= gShift;
       maxX = Math.max(maxX, n.x + n.w); maxY = Math.max(maxY, n.y + n.h);
     });
 
@@ -662,7 +670,7 @@
     }
 
     var greenY = topMin - 42, redY = topMin - 24;
-    var busX = L.leftX + 140 + srcShift;
+    var busX = L.leftX + 140 + srcShift - gShift;
 
     // 4a. Ethernet
     function ethTargetPort(n) { return n.ports.ethIn || n.ports.eth; }
