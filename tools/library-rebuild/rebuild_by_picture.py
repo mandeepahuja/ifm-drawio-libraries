@@ -79,13 +79,49 @@ def side_of(x, y):
     return s if gap[s] < 0.12 else None
 
 
-def connector_point(img, prefer):
+def find_stub(sub, prefer):
+    """The M12 connector or cable end is a narrow stub that sticks out of the body: the silhouette is narrow close to one edge
+    and has widened to the body's width a little further in. Returns (side, position along the edge) or None."""
+    H, W = sub.shape
+    best = None
+    for side in ("bottom", "top", "left", "right"):
+        vert = side in ("bottom", "top")
+        length, span = (H, W) if vert else (W, H)
+        prof = []
+        for t in range(int(length * 0.35)):
+            line = sub[H - 1 - t, :] if side == "bottom" else sub[t, :] if side == "top" else sub[:, t] if side == "left" else sub[:, W - 1 - t]
+            prof.append(np.where(line)[0])
+        if not prof:
+            continue
+        widths = [len(p) / span for p in prof]
+        if widths[-1] < 0.6 or max(widths) < 0.6:
+            continue
+        probe = [k for k in range(int(length * 0.03), int(length * 0.12) + 1) if k < len(widths)]
+        if not probe:
+            continue
+        k = min(probe, key=lambda j: widths[j])
+        # on a long picture the connector is at one end; a narrow thing on a long side is a nut or a collar, unless it is really slim
+        lengthwise = (H >= 1.3 * W and vert) or (W >= 1.3 * H and not vert) or (H < 1.3 * W and W < 1.3 * H)
+        limit = 0.35 if lengthwise else 0.22
+        mid = float(prof[k].mean()) / span if len(prof[k]) else 0.0
+        if not lengthwise and abs(mid - 0.5) > 0.15:
+            continue     # a nut or collar off to one side, not the connector
+        if 0 < widths[k] <= limit and (not best or widths[k] < best[0]):
+            cand = (widths[k], side, float(prof[k].mean()))
+            if prefer == side and best and cand[0] <= best[0] * 1.5 + 0.05:
+                best = cand
+            elif not best or cand[0] < best[0] * (1.5 if best[1] == prefer else 1.0):
+                best = cand
+    return (best[1], best[2]) if best else None
+
+
+def connector_point(img, prefer, old_pts=None, old_aspect=None):
     """Finds where the cable plugs into the main product of a picture.
 
-    The connector (or the cable end) is the narrowest end of the largest piece of the picture, so it is looked for on each of
-    the four edges of that piece. The edge the old entry used wins unless another one is clearly narrower, which keeps a
-    family's orientation unless its pictures really differ. Returns (point or None, note); a note starting with REVIEW means
-    look at this one.
+    First looks for a narrow stub sticking out of the body (find_stub). When there is none the connector is hidden in the picture
+    (the usual case for a flow meter whose M12 socket is behind the housing), so the old entry's point is kept. When the stub
+    search fails on a slim product, the narrowest end of the long axis is used. Returns (point or None, note); a note starting
+    with REVIEW means look at this one.
     """
     a = np.array(img.convert("RGBA"))[:, :, 3] > 40
     lab, n = ndimage.label(a)
@@ -97,6 +133,58 @@ def connector_point(img, prefer):
     notes = []
     if n > 1 and sizes[order[1]] > 0.2 * sizes[order[0]]:
         notes.append("several objects")
+    h, w = main.shape
+    ys, xs = np.where(main)
+    y0, y1, x0, x1 = ys.min(), ys.max() + 1, xs.min(), xs.max() + 1
+    sub = main[y0:y1, x0:x1]
+    H, W = sub.shape
+    stub = find_stub(sub, prefer)
+    if stub:
+        best, along = stub
+        if prefer and best != prefer:
+            notes.append("side changed")
+        if best == "bottom":
+            pt = ((x0 + along) / w, (y1 - 0.02 * H) / h)
+        elif best == "top":
+            pt = ((x0 + along) / w, (y0 + 0.02 * H) / h)
+        elif best == "left":
+            pt = ((x0 + 0.02 * W) / w, (y0 + along) / h)
+        else:
+            pt = ((x1 - 0.02 * W) / w, (y0 + along) / h)
+        return pt, ("REVIEW: " + ", ".join(notes)) if notes else ""
+    # no stub: the connector is hidden behind the housing. When the picture has the same layout as the old one (similar
+    # proportions) its point is the best guess; otherwise use the top centre of the body, where the display or the cap is.
+    if old_pts and old_aspect and abs(np.log((W / H) / old_aspect)) < 0.15:
+        return None, "REVIEW: no stub, old point kept"
+    top = np.where(sub[: max(3, int(H * 0.03)), :].any(axis=0))[0]
+    notes.append("no stub: top centre")
+    return (((x0 + float(top.mean())) / w, (y0 + 0.02 * H) / h), "REVIEW: " + ", ".join(notes)) if len(top) else (None, "REVIEW: no stub, old point kept")
+
+
+def edge_point(img, side):
+    """Centre of the picture's silhouette along one edge (used when a family rule says where its connector is)."""
+    a = np.array(img.convert("RGBA"))[:, :, 3] > 40
+    lab, n = ndimage.label(a)
+    sizes = ndimage.sum(a, lab, range(1, n + 1))
+    main = lab == (int(np.argmax(sizes)) + 1)
+    h, w = main.shape
+    ys, xs = np.where(main)
+    y0, y1, x0, x1 = ys.min(), ys.max() + 1, xs.min(), xs.max() + 1
+    sub = main[y0:y1, x0:x1]
+    H, W = sub.shape
+    band = sub[: max(3, int(H * 0.03)), :] if side == "top" else sub[H - max(3, int(H * 0.03)):, :]
+    cols = np.where(band.any(axis=0))[0]
+    cx = x0 + (float(cols.mean()) if len(cols) else W / 2)
+    return (cx / w, (y0 + 0.02 * H) / h if side == "top" else (y1 - 0.02 * H) / h)
+
+
+def connector_point_ends(img, prefer):
+    """Older method: the narrowest end of the long axis (kept for slim products; not used when a stub is found)."""
+    a = np.array(img.convert("RGBA"))[:, :, 3] > 40
+    lab, n = ndimage.label(a)
+    sizes = ndimage.sum(a, lab, range(1, n + 1))
+    main = lab == (int(np.argmax(sizes)) + 1)
+    notes = []
     h, w = main.shape
     ys, xs = np.where(main)
     y0, y1, x0, x1 = ys.min(), ys.max() + 1, xs.min(), xs.max() + 1
@@ -192,6 +280,8 @@ def main():
     pmap = json.loads((Path(__file__).with_name("picture-map.json")).read_text(encoding="utf-8"))["p"]
     # snap points checked by eye, keyed by the first part number of the entry: they win over the measured ones
     ov_path = Path(__file__).with_name("points-overrides.json")
+    rp = Path(__file__).with_name("points-rules.json")
+    rules = json.loads(rp.read_text(encoding="utf-8")) if rp.exists() else {}
     overrides = {k: [tuple(p) for p in v] for k, v in json.loads(ov_path.read_text(encoding="utf-8")).items()} if ov_path.exists() else {}
     L = idx["libs"].index(args.library)
     path = REPO / args.library
@@ -259,8 +349,13 @@ def main():
                 flag = "kept picture"
             else:
                 img = d.crop_and_resize(d.strip_white_bg_if_opaque(Image.open(paths[c["rep"]]).convert("RGBA")), png_max)
-                if len(old_pts) == 1:
-                    pt, note = connector_point(img, side_of(*old_pts[0]))
+                rule = next((rules[k] for k in sorted(rules, key=len, reverse=True) if label.startswith(k)), "auto")
+                if rule in ("top", "bottom") and len(old_pts) == 1:
+                    pts, note = [edge_point(img, rule)], ""
+                elif rule == "old" and old_pts:
+                    pts, note = old_pts, "old point"
+                elif len(old_pts) == 1:
+                    pt, note = connector_point(img, side_of(*old_pts[0]), old_pts, old_feat[0])
                     pts = [pt] if pt else old_pts
                 else:
                     pts, note = old_pts, "REVIEW: copied points"
