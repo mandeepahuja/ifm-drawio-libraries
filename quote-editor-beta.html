@@ -1270,7 +1270,7 @@
     // drop every existing cable (and its connector dots) so stale waypoints never survive a re-layout;
     // cable part-number labels are remembered per device pair and put back on the re-routed cable
     var all = Array.from(root.querySelectorAll("mxCell"));
-    var edgeIds = {}, cableLabels = {}, manualLinks = [];
+    var edgeIds = {}, cableLabels = {}, manualLinks = [], toolLinks = {};
     // cables this tool drew itself have generated ids; any other cable was drawn by the user
     var autoEdgeId = /^(?:aw[0-9a-z]+_\d+|(?:qb[0-9a-z]+_)?c\d+)$/;
     all.forEach(function (c) {
@@ -1283,6 +1283,8 @@
       }
       if (c.getAttribute("source") && c.getAttribute("target") && !autoEdgeId.test(c.getAttribute("id") || "")) {
         manualLinks.push([c.getAttribute("source"), c.getAttribute("target"), c.getAttribute("style") || ""]);
+      } else if (c.getAttribute("source") && c.getAttribute("target")) {
+        toolLinks[c.getAttribute("source") + "|" + c.getAttribute("target")] = true;
       }
     });
     all.forEach(function (c) {
@@ -1380,6 +1382,10 @@
         dev.masterId = m.id;
         if (port && !usedPort[m.id + ":" + port]) { dev.portNo = port; usedPort[m.id + ":" + port] = true; }
       }
+    });
+    // an accessory or a sensor behind an adapter that already had a cable to its parent keeps it (diagrams made before the qbacc tag existed)
+    nodes.forEach(function (n) {
+      if (n.viaId && !n.accCable && (toolLinks[n.viaId + "|" + n.id] || toolLinks[n.id + "|" + n.viaId])) n.accCable = true;
     });
     // an accessory: two sensors cabled together by hand where only one of them is also cabled to a master or hub (that one is the parent)
     manualLinks.forEach(function (l) {
@@ -1939,7 +1945,8 @@
   function relTags(it, idPrefix) {
     var s = "";
     if (it.hubId) s += "qbhub=" + idPrefix + it.hubId + ";";
-    if (it.viaId) s += "qbvia=" + idPrefix + it.viaId + ";" + (it.accCable ? "qbacc=1;" : "");
+    // qbacc: the accessory or the sensor behind an adapter has its own cable, so Auto-Wire draws it again
+    if (it.viaId) s += "qbvia=" + idPrefix + it.viaId + ";" + (it.accCable || it.cables ? "qbacc=1;" : "");
     if (it.masterId) s += "qbmaster=" + idPrefix + it.masterId + ";" + (it.portNo ? "qbport=" + it.portNo + ";" : "");
     if (it.pairOf) s += "qbpair=" + idPrefix + it.pairOf + ";";
     return s;
