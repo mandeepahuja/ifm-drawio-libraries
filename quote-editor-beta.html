@@ -183,7 +183,7 @@
           <tr><td>Master: Ethernet cable, then 24 V cable</td><td><code>AL1422 @ E12283 | EVC354</code></td></tr>
           <tr><td>Sensors on a hub (an IO-Link sensor may go here too: it works as a digital or analog input)</td><td><code>AL2301(4x IF6123)</code></td></tr>
           <tr><td>A sensor behind an IO-Link adapter (e.g. analog sensor)</td><td><code>DP2200(PN2094)</code></td></tr>
-          <tr><td>An accessory on a sensor (bracket, cover ...): inside the brackets of the sensor, cable optional</td><td><code>PN2094(E21043) @ EVC354</code></td></tr>
+          <tr><td>An accessory on a sensor (mounting clamp, adapter, gasket ...): inside the brackets of the sensor, cable optional. About 1,100 mounting and process-connection accessories are drawn with their ifm.com picture (needs an internet connection when you build)</td><td><code>PN2094(E10014) @ EVC354</code></td></tr>
           <tr><td>Choose what goes on a master's ports, in order X1, X2 ... (<code>-</code> = leave free, <code>DI</code> / <code>DO</code> = plain digital input / output)</td><td><code>AL1422(PN2094, SM6020, -, O6D100, DI, DO)</code></td></tr>
           <tr><td>Two plain signals on one port (<code>+</code> = same port). A Class A port (AL11 / AL13, AL14 / AL15 X5-X8) takes one DO; DO+DO needs Class B (AL14 / AL15 X1-X4)</td><td><code>AL1422(DI+DI, DI+DO, DO+DO)</code></td></tr>
           <tr><td>Two sensors on one hub port (the AL2301 and similar modules have two input pins per port). The AL5121 has 16 pins, one signal each</td><td><code>AL2301(8x IFS213+IFS213)</code>, <code>AL5121(16x IFS213)</code></td></tr>
@@ -998,7 +998,9 @@
           if (prec[1]) l.price = prec[1];
         } else {
           var hit = idx && idx.skus[l.partNumber];
+          var acc = !hit && idx && idx.acc && idx.acc[l.partNumber];
           if (hit) l.desc = titleOfHit(idx, hit).replace(/\s*\(\d+ models?\)\s*$/i, "");
+          else if (acc) { l.desc = acc[1]; if (acc[2]) l.price = acc[2]; }
         }
       }
       if (l.price) lines.priceAsOf = asOf;
@@ -1447,6 +1449,13 @@
       if (!r.ok) throw new Error("Could not load catalog-index.json (" + r.status + ")");
       return r.json();
     }).then(function (idx) {
+      // accessories-index.json: ifm US accessories that are not in a library; their picture is fetched from ifm.com when a diagram is built
+      var aurl = (location.protocol === "http:" || location.protocol === "https:") ? "accessories-index.json" : (BASE_URL + "accessories-index.json");
+      return fetch(aurl).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; }).then(function (a) {
+        idx.acc = a && a.p ? a.p : {};
+        return idx;
+      });
+    }).then(function (idx) {
       catalogIndexCache = idx;
       // sensors without any IO-Link on ifm.com are wired with the standard (blue) cable wherever they go
       if (idx.nio && typeof Engine !== "undefined" && Engine.setNonIoLink) Engine.setNonIoLink(idx.nio);
@@ -1674,6 +1683,13 @@
         it.matched = (sigs.length === 1 ? (nDi ? "Digital input" : "Digital output") : "Two digital signals on one port (" + (nDi ? nDi + " in" : "") + (nDi && nDo ? ", " : "") + (nDo ? nDo + " out" : "") + ")") + " (standard device, no part number)";
         return;
       }
+      // an accessory (bracket, adapter, gasket ...) that is not in a library: drawn with its ifm.com picture
+      var ac = idx.acc && !idx.skus[it.token] && !(idx.aliases && idx.aliases[it.token]) ? idx.acc[it.token] : null;
+      if (ac) {
+        it.status = "exact"; it.via = ""; it.hit = null; it.guessHit = null; it.acc = { pic: ac[0], desc: ac[1], price: ac[2] };
+        it.matched = "Accessory: " + ac[1] + (ac[2] ? " - $" + Number(ac[2]).toFixed(2) : "") + " (picture from ifm.com)";
+        return;
+      }
       var r = resolveToken(idx, it.token);
       it.status = r.status;
       it.via = r.via || "";
@@ -1824,7 +1840,7 @@
       var html = '<table class="qbTable"><tr><th>Qty</th><th>Part</th><th>Role</th><th>Match</th></tr>';
       groups.forEach(function (g) {
         var it = g.it;
-        var badge = { exact: ["ok", "Exact"], family: ["warn", "Family"], guess: ["bad", "Not found"], none: ["bad", "Not found"] }[it.status];
+        var badge = it.acc ? ["ok", "Accessory"] : { exact: ["ok", "Exact"], family: ["warn", "Family"], guess: ["bad", "Not found"], none: ["bad", "Not found"] }[it.status];
         var detail = it.status === "exact" || it.status === "family" ? htmlEsc(it.matched)
           : (it.status === "guess" ? "Closest: " + htmlEsc(titleOfHit(idx, it.guessHit)) + (spec.allowGuess ? " (picture used)" : " (placeholder box used)") : "No catalog entry (placeholder box used)");
         var cableHtml = "";
@@ -1878,6 +1894,47 @@
     return { style: style, w: Number(item.w) || 80, h: Number(item.h) || 80, title: item.title || "", points: parseStylePoints(style) };
   }
 
+  // ifm.com pictures of accessories: fetched when the diagram is built (media.ifm.com sends Access-Control-Allow-Origin: *), cropped to the
+  // product and embedded in the diagram, so the file does not depend on ifm.com afterwards
+  var accPictureCache = {};
+  var ACC_STORE = 128, ACC_DRAW = 72;
+  function loadAccessoryPicture(sku, pic) {
+    if (accPictureCache[pic]) return accPictureCache[pic];
+    accPictureCache[pic] = new Promise(function (resolve) {
+      var img = new Image();
+      img.crossOrigin = "anonymous";
+      img.onload = function () {
+        try {
+          var c = document.createElement("canvas"); c.width = img.naturalWidth; c.height = img.naturalHeight;
+          var g = c.getContext("2d"); g.drawImage(img, 0, 0);
+          var d = g.getImageData(0, 0, c.width, c.height).data, x0 = c.width, y0 = c.height, x1 = -1, y1 = -1;
+          for (var y = 0; y < c.height; y++) for (var x = 0; x < c.width; x++) {
+            if (d[(y * c.width + x) * 4 + 3] > 8) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+          }
+          if (x1 < 0) { resolve(null); return; }
+          var w = x1 - x0 + 1, h = y1 - y0 + 1, s = Math.min(1, ACC_STORE / Math.max(w, h));
+          var o = document.createElement("canvas"); o.width = Math.max(1, Math.round(w * s)); o.height = Math.max(1, Math.round(h * s));
+          o.getContext("2d").drawImage(c, x0, y0, w, h, 0, 0, o.width, o.height);
+          var b64 = o.toDataURL("image/png").split(",")[1], k = ACC_DRAW / Math.max(w, h);
+          resolve({
+            style: "shape=image;verticalLabelPosition=bottom;verticalAlign=top;labelBackgroundColor=none;imageAspect=0;aspect=fixed;html=1;image=data:image/png," + b64 + ";",
+            w: Math.max(16, Math.round(w * k)), h: Math.max(16, Math.round(h * k)), title: "", points: [[0.5, 0.0]]
+          });
+        } catch (e) { resolve(null); }
+      };
+      img.onerror = function () { resolve(null); };
+      img.src = "https://media.ifm.com/dam/" + pic + "/original,f_png,w_256,h_256/" + sku + ".png";
+    });
+    return accPictureCache[pic];
+  }
+
+  function loadAccessoryPictures(items) {
+    var jobs = items.filter(function (it) { return it.acc; }).map(function (it) {
+      return loadAccessoryPicture(it.token, it.acc.pic).then(function (m) { if (m) it.accMeta = m; else it.accFailed = true; });
+    });
+    return Promise.all(jobs).then(function () { return null; });
+  }
+
   // relations Auto-Wire needs to rebuild the same system from the drawing: hub / adapter / master the device belongs to, and its port
   function relTags(it, idPrefix) {
     var s = "";
@@ -1915,18 +1972,19 @@
       var idx = pre[0];
       resolveCables(items, pre[1]);
       resolveItems(idx, items, !!spec.allowGuess);
+      var accLoad = loadAccessoryPictures(items);
       var logoHit = !wantAppend && idx.aliases && idx.aliases.IFM_LOGO;
       var need = {};
       items.forEach(function (it) { if (it.hit) need[it.hit[0]] = true; });
       if (logoHit) need[logoHit[0]] = true;
       return Promise.all(Object.keys(need).map(function (li) {
         return fetchLibraryItems(idx.libs[Number(li)]).then(function (arr) { return { li: Number(li), arr: arr }; });
-      })).then(function (loaded) {
+      }).concat([accLoad])).then(function (loaded) {
         var byLib = {};
-        loaded.forEach(function (l) { byLib[l.li] = l.arr; });
+        loaded.forEach(function (l) { if (l && l.arr) byLib[l.li] = l.arr; });
 
         var nodes = items.map(function (it) {
-          var meta = it.hit && byLib[it.hit[0]] && byLib[it.hit[0]][it.hit[1]] ? extractShapeMeta(byLib[it.hit[0]][it.hit[1]]) : null;
+          var meta = it.hit && byLib[it.hit[0]] && byLib[it.hit[0]][it.hit[1]] ? extractShapeMeta(byLib[it.hit[0]][it.hit[1]]) : (it.accMeta || null);
           it.meta = meta;
           var isPh = !meta;
           return {
@@ -2035,10 +2093,12 @@
 
         document.getElementById("restoreBanner").style.display = "none";
         loadDiagramIntoEditor(xmlDoc, isAppend ? currentDocTitle : titleText.replace(/[^A-Za-z0-9_-]+/g, "-"));
-        var notFound = items.filter(function (it) { return !it.hit && !it.generic; }).map(function (it) { return it.token; });
+        var notFound = items.filter(function (it) { return !it.hit && !it.generic && !it.meta && !it.acc; }).map(function (it) { return it.token; });
         var msg = (isAppend ? "Zone appended. " : "Diagram built. ") + planSummary(plan);
         var extra = plan.warnings.slice().concat(cableWarnings(items));
         if (notFound.length) extra.push("Placeholder used for: " + Array.from(new Set(notFound)).join(", "));
+        var accBad = Array.from(new Set(items.filter(function (it) { return it.accFailed; }).map(function (it) { return it.token; })));
+        if (accBad.length) extra.push("Could not load the ifm.com picture for " + accBad.join(", ") + " (no internet connection?). An orange box is used instead.");
         if (extra.length) toast(msg + "\n" + extra.join("\n"), "error", 9000);
         else toast(msg, "success", 5000);
       });
@@ -2118,13 +2178,14 @@
   function partMatches(idx, text) {
     var q = text.toUpperCase().trim();
     if (q.length < 2) return [];
-    if (!partKeys) partKeys = Object.keys(idx.skus).concat(Object.keys(idx.aliases || {}));
+    if (!partKeys) partKeys = Object.keys(idx.skus).concat(Object.keys(idx.aliases || {}), Object.keys(idx.acc || {}));
     var out = [], seen = {};
     for (var i = 0; i < partKeys.length && out.length < 8; i++) {
       var k = partKeys[i];
       if (k.indexOf(q) !== 0 || seen[k] || /^IFM_LOGO$/.test(k)) continue;
       seen[k] = 1;
-      var hit = idx.skus[k] || idx.aliases[k];
+      var hit = idx.skus[k] || (idx.aliases && idx.aliases[k]);
+      if (!hit && idx.acc && idx.acc[k]) { out.push({ val: k, desc: idx.acc[k][1] }); continue; }
       out.push({ val: k, desc: titleOfHit(idx, hit).replace(/\s*\(\d+ models?\)\s*$/i, "") });
     }
     return out;
