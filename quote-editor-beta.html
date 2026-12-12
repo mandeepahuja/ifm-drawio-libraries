@@ -1448,7 +1448,7 @@
       return r.json();
     }).then(function (idx) {
       catalogIndexCache = idx;
-      // parts without any IO-Link on ifm.com may go on a hub or splitter even though their prefix looks like an IO-Link family
+      // sensors without any IO-Link on ifm.com are wired with the standard (blue) cable wherever they go
       if (idx.nio && typeof Engine !== "undefined" && Engine.setNonIoLink) Engine.setNonIoLink(idx.nio);
       return idx;
     });

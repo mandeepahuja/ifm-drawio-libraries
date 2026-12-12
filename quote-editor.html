@@ -5,7 +5,7 @@
 <title>ifm Architecture &amp; Quote Generator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
-<script src="diagram-engine.js?v=34"></script>
+<script src="diagram-engine.js?v=35"></script>
 <style>
   :root {
     --ifm-orange: #F28C28;
@@ -180,7 +180,7 @@
           <tr><td>Label the cable to a sensor (also goes in the quote)</td><td><code>PN2094 @ EVC354</code></td></tr>
           <tr><td>Wirable connector plus bulk cable (length in metres)</td><td><code>O6D100 @ EVC810 + E11686 12 m</code></td></tr>
           <tr><td>Master: Ethernet cable, then 24 V cable</td><td><code>AL1422 @ E12283 | EVC354</code></td></tr>
-          <tr><td>Standard (non IO-Link) sensors on a hub</td><td><code>AL2301(4x IF6123)</code></td></tr>
+          <tr><td>Sensors on a hub (an IO-Link sensor may go here too: it works as a digital or analog input)</td><td><code>AL2301(4x IF6123)</code></td></tr>
           <tr><td>A sensor behind an IO-Link adapter (e.g. analog sensor)</td><td><code>DP2200(PN2094)</code></td></tr>
           <tr><td>An accessory on a sensor (bracket, cover ...): inside the brackets of the sensor, cable optional</td><td><code>PN2094(E21043) @ EVC354</code></td></tr>
           <tr><td>Choose what goes on a master's ports, in order X1, X2 ... (<code>-</code> = leave free, <code>DI</code> / <code>DO</code> = plain digital input / output)</td><td><code>AL1422(PN2094, SM6020, -, O6D100, DI, DO)</code></td></tr>
@@ -189,11 +189,11 @@
           <tr><td>Splitter (A-coded Y / T): the two sensors hang on its sockets A and B, and the splitter is drawn. A cable after <code>@</code> goes on the port-to-splitter link</td><td><code>AL2301(IF6123+IF6123 @ EBC113)</code>, <code>AL1422(EBC113(IF6123 @ EVC001, IF6123 @ EVC002) @ EVC003)</code></td></tr>
           <tr><td>Y cable: two cables from one port, counted once in the quote (the second leg is labelled <code>(leg B)</code>)</td><td><code>AL2301(IF6123+IF6123 @ EVC682)</code></td></tr>
           <tr><td>Power splitter (L-coded Y or H, E12787 / E12788 / E12789): type it in the power supply box; it feeds the first devices the supply powers directly</td><td><code>DN4012, E12788</code></td></tr>
-          <tr><td>Two masters with different sensors</td><td><code>AL1422(PN2094, SM6020), AL1422(O6D100, X5: TW7000)</code></td></tr>
+          <tr><td>Two masters with different sensors</td><td><code>AL1422(PN2094, SM6020), AL1422(O6D100, X5: TW2000)</code></td></tr>
         </table>
         <ul class="qbHelpList">
           <li>After <code>@</code>, start typing a cable part number or words like <code>ethernet</code> or <code>5m</code> and pick from the list.</li>
-          <li>A hub is itself one IO-Link device on a master port. Only standard sensors can go on it; IO-Link sensors are moved to a master.</li>
+          <li>A hub is itself one IO-Link device on a master port. Whatever you type in its brackets stays on it, IO-Link or not. A sensor with no IO-Link (for example SU7000) is wired with the blue standard cable wherever it goes, on a hub or on a master port (used as a digital input).</li>
           <li>Wirable connectors need bulk cable. It is sold per reel, so the quote shows how many reels the metres add up to.</li>
           <li>Red <b>Not found</b> in the preview means the part is not in the catalog; it still appears as an orange box or a label.</li>
         </ul>
@@ -1445,7 +1445,12 @@
     return fetch(url).then(function (r) {
       if (!r.ok) throw new Error("Could not load catalog-index.json (" + r.status + ")");
       return r.json();
-    }).then(function (idx) { catalogIndexCache = idx; return idx; });
+    }).then(function (idx) {
+      catalogIndexCache = idx;
+      // sensors without any IO-Link on ifm.com are wired with the standard (blue) cable wherever they go
+      if (idx.nio && typeof Engine !== "undefined" && Engine.setNonIoLink) Engine.setNonIoLink(idx.nio);
+      return idx;
+    });
   }
 
   var cablesCache = null, partsCache = null;
@@ -2198,7 +2203,7 @@
       qbPlc: "CONTROLLOGIX", qbPsu: "DN4012",
       qbMaster: "AL1422 @ E12283 | EVC354, AL1340 @ E12283 | EVC354",
       qbSensors: "AL1422(PN2094 @ EVC354, DP2200(PA3509), -, O6D100 @ EVC810 + E11686 12 m, DI, DO, AL2301(4x IF6123)), " +
-        "AL1340(TW7000, VVB306, X4: R1D102), AE2400 @ E12283, 2x SM6020",
+        "AL1340(TW2000, VVB306, X4: R1D102), AE2400 @ E12283, 2x SM6020",
       qbCustomer: "Acme Foods", qbDiscount: "10"
     });
   });
@@ -2255,11 +2260,11 @@
     });
   });
   document.getElementById("qbEx1").addEventListener("click", function () {
-    fillExample({ qbPlc: "CONTROLLOGIX", qbPsu: "DN4012", qbMaster: "AL1422", qbSensors: "PN2094, SM6020, O6D100, TW7000, 2x VVB306" });
+    fillExample({ qbPlc: "CONTROLLOGIX", qbPsu: "DN4012", qbMaster: "AL1422", qbSensors: "PN2094, SM6020, O6D100, TW2000, 2x VVB306" });
   });
   document.getElementById("qbEx2").addEventListener("click", function () {
     fillExample({ qbPlc: "CONTROLLOGIX", qbPsu: "DN4012", qbMaster: "AL1422 @ E12283 | EVC354",
-      qbSensors: "PN2094 @ EVC354, 2x SM6020 @ EVC354, O6D100 @ EVC810 + E11686 12 m, TW7000, VVB306(E30448) @ EVC004" });
+      qbSensors: "PN2094 @ EVC354, 2x SM6020 @ EVC354, O6D100 @ EVC810 + E11686 12 m, TW2000, VVB306(E30448) @ EVC004" });
   });
 
   document.getElementById("qbBuild").addEventListener("click", function () {
