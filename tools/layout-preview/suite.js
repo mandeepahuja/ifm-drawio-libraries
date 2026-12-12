@@ -32,13 +32,11 @@ Object.keys(sc.EDGE).forEach((name) => {
 const aw = E.plan(sc.build("basic"), { sequential: false });
 row("autowire basic", `crossings=${aw.score.crossings} through=${aw.score.through}`, aw.score.crossings === 0 && aw.score.through === 0);
 
-// Rules: (1) an IO-Link sensor may be put on a hub by the user (it runs as a digital or analog input) but is never put there automatically;
-// (2) a sensor with no IO-Link at all (catalog-index.json "nio") never goes on an IO-Link master.
+// Rules: an IO-Link sensor may be put on a hub by the user (it runs as a digital or analog input) but is never put there automatically.
+// A sensor with no IO-Link at all (catalog-index.json "nio") and a plain DI / DO may sit anywhere, and is wired with the standard (blue)
+// cable; an IO-Link sensor on a master keeps the IO-Link (black) cable.
 const fs = require("fs");
 const NIO = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "..", "catalog-index.json"), "utf8")).nio || [];
-function nonIoOnMaster(res) {
-  return res.nodes.filter((x) => x.role === "sensor" && E.isNonIoLink && E.isNonIoLink(x.label) && x.parent && x.parent.role === "master").map((x) => x.label);
-}
 function placed(node, x, y) { return Object.assign({}, node, { x, y }); }
 {
   // Auto-Wire: sensors sitting right under a hub are NOT put on it; only an explicit assignment (hubId) counts
@@ -60,20 +58,20 @@ function placed(node, x, y) { return Object.assign({}, node, { x, y }); }
   row("hub: IO-Link by choice", `on hub: ${kidsOf(r3).join(",") || "none"} warnings=${r3.warnings.length}`, kidsOf(r3).join(",") === "PN2094" && r3.warnings.length === 0);
   if (E.setNonIoLink) {
     E.setNonIoLink(NIO);
-    const withNio = (hubbed) => (l) => { l[4] = Object.assign({}, l[4], { label: "SU7000" }); if (hubbed) l[4].hubId = l[3].id; else l[4].masterId = l[2].id; return l; };
-    // a non-IO-Link sensor on a hub stays there; typed on a master it is moved to a free hub port
-    const onHub = E.plan(make(withNio(true)), { sequential: false });
-    row("nio: on hub stays", `on hub: ${kidsOf(onHub).join(",") || "none"}`, kidsOf(onHub).includes("SU7000") && nonIoOnMaster(onHub).length === 0);
-    const onMaster = E.plan(make(withNio(false)), { sequential: false });
-    row("nio: master -> hub", `on hub: ${kidsOf(onMaster).join(",") || "none"} warn=${onMaster.warnings.length}`, kidsOf(onMaster).includes("SU7000") && nonIoOnMaster(onMaster).length === 0 && onMaster.warnings.some((w) => /no IO-Link/.test(w)));
-    // no hub in the system: left unplaced with a warning, never on the master
-    const noHub = E.plan(make((l) => { l[4] = Object.assign({}, l[4], { label: "SU7000" }); return l.filter((x) => x.role !== "hub"); }), { sequential: false });
-    row("nio: no hub -> unplaced", `unplaced=${noHub.stats.unplaced}`, nonIoOnMaster(noHub).length === 0 && noHub.stats.unplaced >= 1 && noHub.warnings.some((w) => /AL2301\(SU7000\)/.test(w)));
-    // every scenario: no sensor without IO-Link on a master
-    Object.keys(sc.S).forEach((name) => {
-      const bad = nonIoOnMaster(E.plan(sc.build(name), { sequential: true }));
-      if (bad.length) row("nio rule: " + name, "non-IO-Link sensor on a master: " + bad.join(","), false);
-    });
+    const kindTo = (res, label) => { const n = res.nodes.find((x) => x.label === label); const c = n && res.cables.find((cc) => cc.tgt === n.id); return c && c.kind; };
+    const withSu = (l) => { l[4] = Object.assign({}, l[4], { label: "SU7000" }); return l; };
+    // the non-IO-Link sensor stays on the master, with the standard cable; the IO-Link one keeps the IO-Link cable
+    const onMaster = E.plan(make((l) => withSu(l)), { sequential: false });
+    row("nio: master, blue cable", `SU7000 ${kindTo(onMaster, "SU7000")}, IF6123 ${kindTo(onMaster, "IF6123")}, warn=${onMaster.warnings.length}`,
+      onMaster.nodes.find((x) => x.label === "SU7000").parent.role === "master" && kindTo(onMaster, "SU7000") === "sio" && onMaster.warnings.length === 0);
+    const io = E.plan(make(), { sequential: false });
+    row("io-link: master, black cable", `PN2094 ${kindTo(io, "PN2094")}`, kindTo(io, "PN2094") === "io");
+    // on a hub every sensor has the standard cable, IO-Link or not
+    const onHub = E.plan(make((l) => { withSu(l); l[4].hubId = l[3].id; l[5].hubId = l[3].id; return l; }), { sequential: false });
+    row("hub: all blue", `SU7000 ${kindTo(onHub, "SU7000")}, IF6123 ${kindTo(onHub, "IF6123")}`, kindTo(onHub, "SU7000") === "sio" && kindTo(onHub, "IF6123") === "sio");
+    // a plain DI / DO on a master is a standard signal
+    const dig = E.plan(make((l) => { l[4] = Object.assign({}, l[4], { label: "DI" }); return l; }), { sequential: false });
+    row("DI: blue cable", `DI ${kindTo(dig, "DI")}`, kindTo(dig, "DI") === "sio");
     E.setNonIoLink([]);
   }
 }

@@ -1,8 +1,7 @@
 """Writes the list of parts that are NOT IO-Link devices ("nio") into catalog-index.json, from iolink-map.json (survey_iolink.py).
 
-"nio" = sensors that are not IO-Link devices: the part's ifm.com page never mentions IO-Link. Quick Build never puts such a sensor on an
-IO-Link master; it goes on a hub, or is left unplaced with a warning. An IO-Link sensor is never listed, because it works on a hub
-(as a digital or analog input) and on a master, and the user chooses.
+"nio" = sensors that are not IO-Link devices: the part's ifm.com page never mentions IO-Link. Quick Build wires such a sensor with the blue
+standard cable wherever it goes (a master port takes a plain digital input too). It never moves it. An IO-Link sensor is never listed.
 
 Only parts of the sensor libraries are listed (pressure, level, temperature, flow, vibration, position and motion, identification and
 vision, display and signalling), and no E-parts (cables, brackets, adapters).

@@ -6,7 +6,7 @@
 <title>BETA - ifm Architecture &amp; Quote Generator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
-<script src="diagram-engine-v2.js?v=16"></script>
+<script src="diagram-engine-v2.js?v=17"></script>
 <style>
   :root {
     --ifm-orange: #F28C28;
@@ -181,7 +181,7 @@
           <tr><td>Label the cable to a sensor (also goes in the quote)</td><td><code>PN2094 @ EVC354</code></td></tr>
           <tr><td>Wirable connector plus bulk cable (length in metres)</td><td><code>O6D100 @ EVC810 + E11686 12 m</code></td></tr>
           <tr><td>Master: Ethernet cable, then 24 V cable</td><td><code>AL1422 @ E12283 | EVC354</code></td></tr>
-          <tr><td>Sensors on a hub (a sensor with no IO-Link must go here; an IO-Link sensor may, as a digital or analog input)</td><td><code>AL2301(4x IF6123)</code></td></tr>
+          <tr><td>Sensors on a hub (an IO-Link sensor may go here too: it works as a digital or analog input)</td><td><code>AL2301(4x IF6123)</code></td></tr>
           <tr><td>A sensor behind an IO-Link adapter (e.g. analog sensor)</td><td><code>DP2200(PN2094)</code></td></tr>
           <tr><td>An accessory on a sensor (bracket, cover ...): inside the brackets of the sensor, cable optional</td><td><code>PN2094(E21043) @ EVC354</code></td></tr>
           <tr><td>Choose what goes on a master's ports, in order X1, X2 ... (<code>-</code> = leave free, <code>DI</code> / <code>DO</code> = plain digital input / output)</td><td><code>AL1422(PN2094, SM6020, -, O6D100, DI, DO)</code></td></tr>
@@ -194,7 +194,7 @@
         </table>
         <ul class="qbHelpList">
           <li>After <code>@</code>, start typing a cable part number or words like <code>ethernet</code> or <code>5m</code> and pick from the list.</li>
-          <li>A hub is itself one IO-Link device on a master port. You choose what goes on it. A sensor that has no IO-Link (for example SU7000) never goes on a master: it goes on a hub port, or the preview tells you to add a hub. An IO-Link sensor works on either.</li>
+          <li>A hub is itself one IO-Link device on a master port. Whatever you type in its brackets stays on it, IO-Link or not. A sensor with no IO-Link (for example SU7000) is wired with the blue standard cable wherever it goes, on a hub or on a master port (used as a digital input).</li>
           <li>Wirable connectors need bulk cable. It is sold per reel, so the quote shows how many reels the metres add up to.</li>
           <li>Red <b>Not found</b> in the preview means the part is not in the catalog; it still appears as an orange box or a label.</li>
         </ul>

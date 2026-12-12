@@ -44,7 +44,7 @@ Not sure what to type? Open **How to type it** inside the window and click an ex
 ### Typing tips
 
 - **Several of one part:** `4x PN2094`.
-- **A hub with its own sensors:** `AL2301(4x IF6123)`. A hub is itself one IO-Link device that plugs into a master port. An IO-Link sensor also works on a hub port (as a digital or analog input), so you choose; Quick Build never moves one for you. A sensor with no IO-Link at all (for example SU7000) cannot go on an IO-Link master, so Quick Build puts it on a free hub port, or tells you to add a hub.
+- **A hub with its own sensors:** `AL2301(4x IF6123)`. A hub is itself one IO-Link device that plugs into a master port. An IO-Link sensor also works on a hub port (as a digital or analog input), so you choose, and Quick Build keeps it where you typed it.
 - **A sensor behind an adapter, an accessory on a sensor, two sensors on one port, splitters and Y cables:** see the [advanced rules](QUICK-BUILD-ADVANCED.md).
 - **Which sensors go on which master, and on which port:** see *Several masters and ports* below.
 - **Add to an existing diagram:** tick *Append as a new skid / zone*. Your current diagram stays and the new zone is added beside it.
@@ -139,7 +139,7 @@ Drew the diagram by hand, or dragged shapes from the library? Click **Auto-Wire*
 | Green | Ethernet (M12) |
 | Red | 24 V DC power |
 | Black | IO-Link (M12) |
-| Blue | Standard sensor on a hub (M12) |
+| Blue | Standard sensor: anything on a hub, and a sensor without IO-Link or a `DI` / `DO` on a master (M12) |
 
 ---
 
@@ -167,7 +167,7 @@ Cables are also counted once for each cable label on the diagram. If the diagram
 - **Cable part numbers are only checked against the connection-technology catalog.** If you type something else after `@`, it still prints on the cable, and the preview shows it as *Not found*.
 - **Cable fit is not checked.** The tool does not check that a cable's connector fits the sensor. Choose the cable the way you normally would.
 - **Prices:** list prices come from the ifm US catalog as of the date printed under the quote table and can change. Check them before sending a quote.
-- **IO-Link and non-IO-Link sensors.** An IO-Link sensor may go on a hub or a master: Quick Build puts it where you typed it and, with no choice made, on a master. A sensor with no IO-Link on its ifm.com page (about 665 parts, for example SU7000, SF5300, TW7000 and most flow, pressure and temperature sensors with an analog output) never goes on an IO-Link master: it goes on a free hub port, or stays unplaced with a message until you add a hub.
+- **Cable colour follows the sensor.** A sensor with no IO-Link on its ifm.com page (about 665 parts, for example SU7000, SF5300, TW7000 and most pressure, flow and temperature sensors with an analog output) and a plain `DI` or `DO` are wired with the blue standard cable wherever they go, on a hub or on a master port. IO-Link sensors on a master keep the black IO-Link cable; on a hub they are blue. Where a part goes is always your choice.
 - **Cables without a part number.** The quote is still generated, but a yellow warning tells you how many cables have no part number (by type), so you can label them and generate again.
 - **Missing a part?** Click **Request Missing Part** to send us the part number so it is added to the shared library.
 
