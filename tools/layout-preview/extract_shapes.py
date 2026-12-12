@@ -18,7 +18,7 @@ for f in glob.glob(os.path.join(ROOT, "*.xml")):
         continue
     for it in lib:
         for k, pref in WANT.items():
-            if k not in out and it["title"].startswith(pref):
+            if k not in out and (it["title"].startswith(pref) or k in (it.get("tags") or "").split()):
                 m = re.search(r"points=(\[\[.*?\]\]);", it["xml"])
                 pts = [[float(a), float(b)] for a, b in re.findall(r"\[([\d.]+),([\d.]+),0\]", m.group(1))] if m else []
                 out[k] = {"w": it["w"], "h": it["h"], "points": pts}
