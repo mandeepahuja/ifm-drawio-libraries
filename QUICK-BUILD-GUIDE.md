@@ -44,7 +44,7 @@ Not sure what to type? Open **How to type it** inside the window and click an ex
 ### Typing tips
 
 - **Several of one part:** `4x PN2094`.
-- **A hub with its own sensors:** `AL2301(4x IF6123)`. A hub is itself one IO-Link device that plugs into a master port. Only standard (non IO-Link) sensors can plug into a hub. If you put an IO-Link sensor on a hub, the tool moves it to a master and tells you.
+- **A hub with its own sensors:** `AL2301(4x IF6123)`. A hub is itself one IO-Link device that plugs into a master port. An IO-Link sensor also works on a hub port (as a digital or analog input), so you choose; Quick Build never moves one for you. A sensor with no IO-Link at all (for example SU7000) cannot go on an IO-Link master, so Quick Build puts it on a free hub port, or tells you to add a hub.
 - **A sensor behind an adapter, an accessory on a sensor, two sensors on one port, splitters and Y cables:** see the [advanced rules](QUICK-BUILD-ADVANCED.md).
 - **Which sensors go on which master, and on which port:** see *Several masters and ports* below.
 - **Add to an existing diagram:** tick *Append as a new skid / zone*. Your current diagram stays and the new zone is added beside it.
@@ -58,8 +58,8 @@ By default the sensors are spread over the masters automatically. To choose, put
 |---|---|
 | `AL1422(PN2094, SM6020, -, O6D100, DI, DO)` | PN2094 on X1, SM6020 on X2, X3 left free (`-`), O6D100 on X4, a plain digital input on X5, a plain digital output on X6 |
 | `AL1422(PN2094, X5: SM6020)` | `X5:` jumps to port 5 |
-| `AL1422(PN2094, SM6020), AL1422(O6D100, TW7000)` | Two masters, each with its own sensors |
-| `AL1422(PN2094) @ E12283 \| EVC354, AL1422(TW7000) @ E12283 \| EVC354` | The same, with the Ethernet and 24 V cable part numbers of each master |
+| `AL1422(PN2094, SM6020), AL1422(O6D100, TW2000)` | Two masters, each with its own sensors |
+| `AL1422(PN2094) @ E12283 \| EVC354, AL1422(TW2000) @ E12283 \| EVC354` | The same, with the Ethernet and 24 V cable part numbers of each master |
 | `AL1422(DP2200(PN2094), AL2301(4x IF6123), 2x SM6020)` | Adapters, hubs and quantities all work inside the brackets |
 | `AL5121(16x IFS213)` | An AL5121 hub with 16 inductive sensors, one per pin |
 | `AL2301(8x IFS213+IFS213)` | Two sensors on every port of an AL2301 (`+` = same port) |
@@ -167,7 +167,7 @@ Cables are also counted once for each cable label on the diagram. If the diagram
 - **Cable part numbers are only checked against the connection-technology catalog.** If you type something else after `@`, it still prints on the cable, and the preview shows it as *Not found*.
 - **Cable fit is not checked.** The tool does not check that a cable's connector fits the sensor. Choose the cable the way you normally would.
 - **Prices:** list prices come from the ifm US catalog as of the date printed under the quote table and can change. Check them before sending a quote.
-- **IO-Link sensors cannot be placed on a hub.** The tool moves them to a master port and shows a warning. Which parts count as IO-Link comes from the part number family, except for about 260 parts (for example SU7000, SF5300, most SV vortex and SB mechatronic meters) whose ifm.com page has no IO-Link at all: those go on a hub like any standard sensor.
+- **IO-Link and non-IO-Link sensors.** An IO-Link sensor may go on a hub or a master: Quick Build puts it where you typed it and, with no choice made, on a master. A sensor with no IO-Link on its ifm.com page (about 665 parts, for example SU7000, SF5300, TW7000 and most flow, pressure and temperature sensors with an analog output) never goes on an IO-Link master: it goes on a free hub port, or stays unplaced with a message until you add a hub.
 - **Cables without a part number.** The quote is still generated, but a yellow warning tells you how many cables have no part number (by type), so you can label them and generate again.
 - **Missing a part?** Click **Request Missing Part** to send us the part number so it is added to the shared library.
 

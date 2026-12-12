@@ -1,11 +1,11 @@
 """Writes the list of parts that are NOT IO-Link devices ("nio") into catalog-index.json, from iolink-map.json (survey_iolink.py).
 
-Quick Build decides "IO-Link device or not" by the first letters of the part number (SM, SU, SF, PN ... are treated as IO-Link).
-That is right for most parts, but 262 parts with those prefixes have no IO-Link at all on their ifm.com page. Those go into "nio",
-and the tool lets them onto a hub or a splitter like any standard sensor.
+"nio" = sensors that are not IO-Link devices: the part's ifm.com page never mentions IO-Link. Quick Build never puts such a sensor on an
+IO-Link master; it goes on a hub, or is left unplaced with a warning. An IO-Link sensor is never listed, because it works on a hub
+(as a digital or analog input) and on a master, and the user chooses.
 
-Only the safe direction is stored: a part is listed only when its page never mentions IO-Link. A part that supports IO-Link next to its
-switching output (an IF6123 on a hub port runs in standard mode) is NOT in the list, so nothing that worked before changes.
+Only parts of the sensor libraries are listed (pressure, level, temperature, flow, vibration, position and motion, identification and
+vision, display and signalling), and no E-parts (cables, brackets, adapters).
 
 usage:  python update_iolink_index.py
 """
@@ -14,14 +14,18 @@ import re
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
-PREFIX = re.compile(r"^(PN|PQ|SM|SA|SB|SD|SF|SI|SU|SV|SL|SP|TW|TN|TA|TV|TM|TD|TT|TP|LR|LMT|LMC|LDL|LDH|LK|LT|VVB|VVQ|VSA|VSE|VSP|O6D|O5D|O3D|O2D|O1D|OGD|R1D|JN|DI|DP)\w*")
+SENSOR_LIBS = ("Pressure", "Level", "Temperature", "Flow", "Vibration", "Position", "Identification", "Display")
 
 
 def main():
     idx_path = REPO / "catalog-index.json"
     idx = json.loads(idx_path.read_text(encoding="utf-8"))
     m = json.loads(Path(__file__).with_name("iolink-map.json").read_text(encoding="utf-8"))["p"]
-    nio = sorted(s for s, v in m.items() if s in idx["skus"] and PREFIX.match(s) and v[0] == 0 and v[2] == 0)
+    def sensor_part(s):
+        lib = idx["libs"][idx["skus"][s][0]]
+        return any(k in lib for k in SENSOR_LIBS) and not s.startswith("E")
+
+    nio = sorted(s for s, v in m.items() if s in idx["skus"] and not s.endswith("X") and sensor_part(s) and v[0] == 0 and v[2] == 0)
     idx["nio"] = nio
     idx_path.write_text(json.dumps(idx, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     print(f"{len(nio)} parts written to catalog-index.json as nio")

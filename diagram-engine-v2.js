@@ -40,9 +40,12 @@
 
   // Families that are IO-Link devices. They need a master port, never a hub port (a hub is one IO-Link device
   // whose ports take standard switching sensors). Heuristic by family prefix.
-  // parts that look like an IO-Link family by their prefix but have no IO-Link at all on ifm.com (catalog-index.json "nio"; the page sets it)
+  // sensors that are not IO-Link devices (their ifm.com page never mentions IO-Link): catalog-index.json "nio", set by the page.
+  // Such a sensor never goes on an IO-Link master. An IO-Link sensor may go on a hub or a master: the user chooses.
   var NOIOL = {};
   function setNonIoLink(list) { NOIOL = {}; (list || []).forEach(function (p) { NOIOL[String(p).toUpperCase()] = 1; }); }
+
+  function isNonIoLink(label) { return !!NOIOL[String(label || "").toUpperCase().replace(/\s+/g, "")]; }
 
   function isIoLinkDevice(label) {
     var s = String(label || "").toUpperCase().replace(/^\s+/, "");
@@ -259,12 +262,20 @@
       return Math.abs((a._ox + a.w / 2) - (b._ox + b.w / 2)) + Math.abs((a._oy + a.h / 2) - (b._oy + b.h / 2));
     }
 
+    // a sensor that is not an IO-Link device (not a splitter, adapter, accessory or digital signal) never goes on an IO-Link master
+    var strayAtMaster = [];
+    function offMaster(n) {
+      return n.role === "sensor" && isNonIoLink(n.label) && !n.splitInfo && !n._acc && !(n.ports && n.ports.behind && n.ports.behind.length) &&
+        !/^(DI|DO)(\+(DI|DO))*$/.test(String(n.label).toUpperCase());
+    }
+
     // 0. devices the user put on a specific master (AL1422(PN2094, -, SM6020)): they go there, on their port number if given
     var taken = {};
     nodes.forEach(function (n) {
       if (!n.masterId || n.pairOf || (n.role !== "sensor" && n.role !== "hub")) return;
       var pm = byId[n.masterId];
       if (!pm || pm.role !== "master" || free(pm) <= 0) return;
+      if (offMaster(n)) { strayAtMaster.push(n); return; }
       var ioList = pm.ports.io;
       if (n.portNo) {
         var tk = pm.id + ":" + n.portNo;
@@ -310,7 +321,6 @@
           warnings.push(ad.label + " has only " + ad.ports.behind.length + " sockets (A and B). " + s.label + " is wired to a port of its own instead.");
           ad = null;
         } else {
-          if (ad.splitInfo && isIoLinkDevice(s.label)) warnings.push(s.label + " is an IO-Link device: a splitter (" + ad.label + ") carries two plain switching signals, not IO-Link. Give it a master port of its own.");
           ad.behind.push(s); s.behindOf = ad;
           return;
         }
@@ -324,11 +334,7 @@
       if (ad && ad !== s) warnings.push(s.label + " is specified behind " + ad.label + ", but that device cannot carry it. It is wired to a master instead.");
       if (s._fixed) return;
       var h = s.hubId && byId[s.hubId];
-      if (h && h.role === "hub" && isIoLinkDevice(s.label)) {
-        warnings.push(s.label + " is an IO-Link device and cannot connect to hub " + h.label + " (hub ports take standard sensors). It is placed on an IO-Link master port instead.");
-        freeSensors.push(s);
-      }
-      else if (h && h.role === "hub" && h.parent && free(h) > 0) { h.kids.push(s); s.parent = h; }
+      if (h && h.role === "hub" && h.parent && free(h) > 0) { h.kids.push(s); s.parent = h; }
       else freeSensors.push(s);
     });
 
@@ -339,6 +345,25 @@
     });
     var placedHubs = hubs.filter(function (h) { return h.parent; });
     var unplaced = [];
+    var offList = [], strayUnplaced = [];
+    strayAtMaster.concat(freeSensors.filter(offMaster)).forEach(function (s) { if (offList.indexOf(s) < 0) offList.push(s); });
+    if (offList.length) {
+      freeSensors = freeSensors.filter(function (s) { return !offMaster(s); });
+      offList.forEach(function (s) {
+        var hub = null;
+        placedHubs.forEach(function (h) {
+          if (free(h) <= 0) return;
+          if (!hub || (sequential ? false : dist(s, h) < dist(s, hub))) hub = h;
+        });
+        if (hub) {
+          hub.kids.push(s); s.parent = hub; s.masterId = null; s.portNo = null;
+          warnings.push(s.label + " has no IO-Link, so it cannot go on an IO-Link master. It is placed on hub " + hub.label + ".");
+        } else strayUnplaced.push(s);
+      });
+      if (strayUnplaced.length) warnings.push(strayUnplaced.map(function (s) { return s.label; }).join(", ") + (strayUnplaced.length === 1 ? " has" : " have") +
+        " no IO-Link, so " + (strayUnplaced.length === 1 ? "it" : "they") + " cannot go on an IO-Link master. Put " + (strayUnplaced.length === 1 ? "it" : "them") +
+        " on a hub with a free port, for example AL2301(" + strayUnplaced[0].label + ").");
+    }
     if (masters.length) {
       if (sequential) {
         var per = Math.ceil(freeSensors.length / masters.length), idx = 0;
@@ -366,11 +391,13 @@
     } else {
       unplaced = freeSensors.slice();
     }
-    unplaced = unplaced.concat(orphanHubs);
+    var masterFull = unplaced.length;
+    unplaced = unplaced.concat(orphanHubs, strayUnplaced);
     stats.unplaced = unplaced.length;
-    if (unplaced.length) {
-      warnings.push(unplaced.length + " device(s) have no free IO-Link port (" +
-        unplaced.map(function (u) { return u.label; }).join(", ") + "). Add another IO-Link master.");
+    if (masterFull + orphanHubs.length) {
+      var noPort = unplaced.filter(function (u) { return strayUnplaced.indexOf(u) < 0; });
+      warnings.push(noPort.length + " device(s) have no free IO-Link port (" +
+        noPort.map(function (u) { return u.label; }).join(", ") + "). Add another IO-Link master.");
     }
 
     // digital signals on master ports: DI, DO, or two on one port ("DI+DO"). Every port has two signal pins (MP1 / MP2).
@@ -1579,5 +1606,5 @@
     return pick;
   }
 
-  return { setNonIoLink: setNonIoLink, splitterInfo: splitterInfo, isYCable: isYCable, signalsPerPort: signalsPerPort, plan: plan, planOnce: planOnce, gridRoute: gridRoute, score: score, routes: routes, variantsFor: variantsFor, labelHits: labelHits, routeSegs: routeSegs, labelBox: labelBox, isIoLinkDevice: isIoLinkDevice, classifyLabel: classifyLabel, portsFor: portsFor, ioCapacity: ioCapacity, COLORS: COLORS };
+  return { setNonIoLink: setNonIoLink, isNonIoLink: isNonIoLink, splitterInfo: splitterInfo, isYCable: isYCable, signalsPerPort: signalsPerPort, plan: plan, planOnce: planOnce, gridRoute: gridRoute, score: score, routes: routes, variantsFor: variantsFor, labelHits: labelHits, routeSegs: routeSegs, labelBox: labelBox, isIoLinkDevice: isIoLinkDevice, classifyLabel: classifyLabel, portsFor: portsFor, ioCapacity: ioCapacity, COLORS: COLORS };
 });

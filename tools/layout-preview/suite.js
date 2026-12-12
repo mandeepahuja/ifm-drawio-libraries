@@ -32,9 +32,12 @@ Object.keys(sc.EDGE).forEach((name) => {
 const aw = E.plan(sc.build("basic"), { sequential: false });
 row("autowire basic", `crossings=${aw.score.crossings} through=${aw.score.through}`, aw.score.crossings === 0 && aw.score.through === 0);
 
-// Rule: an IO-Link sensor is never wired to a hub, whatever its position or tag.
-function ioLinkOnHub(res) {
-  return res.nodes.filter((x) => x.role === "sensor" && E.isIoLinkDevice(x.label) && x.parent && x.parent.role === "hub").map((x) => x.label);
+// Rules: (1) an IO-Link sensor may be put on a hub by the user (it runs as a digital or analog input) but is never put there automatically;
+// (2) a sensor with no IO-Link at all (catalog-index.json "nio") never goes on an IO-Link master.
+const fs = require("fs");
+const NIO = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "..", "catalog-index.json"), "utf8")).nio || [];
+function nonIoOnMaster(res) {
+  return res.nodes.filter((x) => x.role === "sensor" && E.isNonIoLink && E.isNonIoLink(x.label) && x.parent && x.parent.role === "master").map((x) => x.label);
 }
 function placed(node, x, y) { return Object.assign({}, node, { x, y }); }
 {
@@ -54,24 +57,26 @@ function placed(node, x, y) { return Object.assign({}, node, { x, y }); }
   const r2 = E.plan(make((l) => { l[5].hubId = l[3].id; return l; }), { sequential: false });
   row("autowire: explicit standard", `on hub: ${kidsOf(r2).join(",") || "none"}`, kidsOf(r2).join(",") === "IF6123");
   const r3 = E.plan(make((l) => { l[4].hubId = l[3].id; return l; }), { sequential: false });
-  row("autowire: explicit IO-Link", `on hub: ${kidsOf(r3).join(",") || "none"}`, ioLinkOnHub(r3).length === 0);
-  // a part whose ifm.com page has no IO-Link at all (catalog-index.json "nio") may go on a hub, although its prefix looks like an IO-Link family
+  row("hub: IO-Link by choice", `on hub: ${kidsOf(r3).join(",") || "none"} warnings=${r3.warnings.length}`, kidsOf(r3).join(",") === "PN2094" && r3.warnings.length === 0);
   if (E.setNonIoLink) {
-    const sf = Object.assign({}, std, { label: "SF5300" });
-    const withSf = (l) => { l[5] = Object.assign({}, l[5], sf, { id: l[5].id, hubId: l[3].id }); return l; };
-    const before = E.plan(make(withSf), { sequential: false });
-    row("hub: prefix IO-Link refused", `on hub: ${kidsOf(before).join(",") || "none"}`, kidsOf(before).length === 0 && E.isIoLinkDevice("SF5300"));
-    E.setNonIoLink(["SF5300"]);
-    const after = E.plan(make(withSf), { sequential: false });
-    row("hub: non-IO-Link accepted", `on hub: ${kidsOf(after).join(",") || "none"}`, kidsOf(after).join(",") === "SF5300" && !E.isIoLinkDevice("SF5300") && E.isIoLinkDevice("SM6020"));
+    E.setNonIoLink(NIO);
+    const withNio = (hubbed) => (l) => { l[4] = Object.assign({}, l[4], { label: "SU7000" }); if (hubbed) l[4].hubId = l[3].id; else l[4].masterId = l[2].id; return l; };
+    // a non-IO-Link sensor on a hub stays there; typed on a master it is moved to a free hub port
+    const onHub = E.plan(make(withNio(true)), { sequential: false });
+    row("nio: on hub stays", `on hub: ${kidsOf(onHub).join(",") || "none"}`, kidsOf(onHub).includes("SU7000") && nonIoOnMaster(onHub).length === 0);
+    const onMaster = E.plan(make(withNio(false)), { sequential: false });
+    row("nio: master -> hub", `on hub: ${kidsOf(onMaster).join(",") || "none"} warn=${onMaster.warnings.length}`, kidsOf(onMaster).includes("SU7000") && nonIoOnMaster(onMaster).length === 0 && onMaster.warnings.some((w) => /no IO-Link/.test(w)));
+    // no hub in the system: left unplaced with a warning, never on the master
+    const noHub = E.plan(make((l) => { l[4] = Object.assign({}, l[4], { label: "SU7000" }); return l.filter((x) => x.role !== "hub"); }), { sequential: false });
+    row("nio: no hub -> unplaced", `unplaced=${noHub.stats.unplaced}`, nonIoOnMaster(noHub).length === 0 && noHub.stats.unplaced >= 1 && noHub.warnings.some((w) => /AL2301\(SU7000\)/.test(w)));
+    // every scenario: no sensor without IO-Link on a master
+    Object.keys(sc.S).forEach((name) => {
+      const bad = nonIoOnMaster(E.plan(sc.build(name), { sequential: true }));
+      if (bad.length) row("nio rule: " + name, "non-IO-Link sensor on a master: " + bad.join(","), false);
+    });
     E.setNonIoLink([]);
   }
 }
-// the same invariant on every scenario
-Object.keys(sc.S).forEach((name) => {
-  const bad = ioLinkOnHub(E.plan(sc.build(name), { sequential: true }));
-  if (bad.length) row("hub rule: " + name, "IO-Link sensor on a hub: " + bad.join(","), false);
-});
 
 // Explicit master / port assignment (Quick Build: AL1422(PN2094, -, SM6020)): every device sits on its master, on its port
 {
@@ -182,10 +187,10 @@ Object.keys(sc.S).forEach((name) => {
   nodes = base(); const s3 = mk("EBC113", "sensor"); nodes.push(s3, mk("IF6123", "sensor", { viaId: s3.id }), mk("IF6123", "sensor", { viaId: s3.id }), mk("IF6123", "sensor", { viaId: s3.id }));
   r = E.plan(nodes, { sequential: true });
   row("splitter: third sensor", `warnings=${r.warnings.length} io=${r.stats.io}`, r.warnings.length === 1 && /only 2 sockets/.test(r.warnings[0]) && r.stats.io === 1 && clean(r));
-  // an IO-Link sensor on a splitter warns
+  // an IO-Link sensor on a splitter is allowed (it runs as a plain switching signal)
   nodes = base(); const s4 = mk("EBC113", "sensor"); nodes.push(s4, mk("PN2094", "sensor", { viaId: s4.id }), mk("IF6123", "sensor", { viaId: s4.id }));
   r = E.plan(nodes, { sequential: true });
-  row("splitter: IO-Link sensor", `warnings=${r.warnings.length}`, r.warnings.some((w) => /IO-Link device/.test(w)));
+  row("splitter: IO-Link sensor", `warnings=${r.warnings.length}`, r.warnings.length === 0 && clean(r));
   // a splitter on a hub port (AL2301, two signals per port) is fine; on an AL5121 pin (one signal) it warns
   const onHub = (hubLabel) => {
     const n2 = base(); const h = mk(hubLabel, "hub"); const sp = mk("EBC113", "sensor", { hubId: h.id });
