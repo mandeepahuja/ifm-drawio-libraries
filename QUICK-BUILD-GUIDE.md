@@ -167,7 +167,7 @@ Cables are also counted once for each cable label on the diagram. If the diagram
 - **Cable part numbers are only checked against the connection-technology catalog.** If you type something else after `@`, it still prints on the cable, and the preview shows it as *Not found*.
 - **Cable fit is not checked.** The tool does not check that a cable's connector fits the sensor. Choose the cable the way you normally would.
 - **Prices:** list prices come from the ifm US catalog as of the date printed under the quote table and can change. Check them before sending a quote.
-- **IO-Link sensors cannot be placed on a hub.** The tool moves them to a master port and shows a warning.
+- **IO-Link sensors cannot be placed on a hub.** The tool moves them to a master port and shows a warning. Which parts count as IO-Link comes from the part number family, except for about 260 parts (for example SU7000, SF5300, most SV vortex and SB mechatronic meters) whose ifm.com page has no IO-Link at all: those go on a hub like any standard sensor.
 - **Cables without a part number.** The quote is still generated, but a yellow warning tells you how many cables have no part number (by type), so you can label them and generate again.
 - **Missing a part?** Click **Request Missing Part** to send us the part number so it is added to the shared library.
 

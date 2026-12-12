@@ -6,7 +6,7 @@
 <title>BETA - ifm Architecture &amp; Quote Generator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
-<script src="diagram-engine-v2.js?v=15"></script>
+<script src="diagram-engine-v2.js?v=16"></script>
 <style>
   :root {
     --ifm-orange: #F28C28;
@@ -1446,7 +1446,12 @@
     return fetch(url).then(function (r) {
       if (!r.ok) throw new Error("Could not load catalog-index.json (" + r.status + ")");
       return r.json();
-    }).then(function (idx) { catalogIndexCache = idx; return idx; });
+    }).then(function (idx) {
+      catalogIndexCache = idx;
+      // parts without any IO-Link on ifm.com may go on a hub or splitter even though their prefix looks like an IO-Link family
+      if (idx.nio && typeof Engine !== "undefined" && Engine.setNonIoLink) Engine.setNonIoLink(idx.nio);
+      return idx;
+    });
   }
 
   var cablesCache = null, partsCache = null;

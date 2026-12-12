@@ -55,6 +55,17 @@ function placed(node, x, y) { return Object.assign({}, node, { x, y }); }
   row("autowire: explicit standard", `on hub: ${kidsOf(r2).join(",") || "none"}`, kidsOf(r2).join(",") === "IF6123");
   const r3 = E.plan(make((l) => { l[4].hubId = l[3].id; return l; }), { sequential: false });
   row("autowire: explicit IO-Link", `on hub: ${kidsOf(r3).join(",") || "none"}`, ioLinkOnHub(r3).length === 0);
+  // a part whose ifm.com page has no IO-Link at all (catalog-index.json "nio") may go on a hub, although its prefix looks like an IO-Link family
+  if (E.setNonIoLink) {
+    const sf = Object.assign({}, std, { label: "SF5300" });
+    const withSf = (l) => { l[5] = Object.assign({}, l[5], sf, { id: l[5].id, hubId: l[3].id }); return l; };
+    const before = E.plan(make(withSf), { sequential: false });
+    row("hub: prefix IO-Link refused", `on hub: ${kidsOf(before).join(",") || "none"}`, kidsOf(before).length === 0 && E.isIoLinkDevice("SF5300"));
+    E.setNonIoLink(["SF5300"]);
+    const after = E.plan(make(withSf), { sequential: false });
+    row("hub: non-IO-Link accepted", `on hub: ${kidsOf(after).join(",") || "none"}`, kidsOf(after).join(",") === "SF5300" && !E.isIoLinkDevice("SF5300") && E.isIoLinkDevice("SM6020"));
+    E.setNonIoLink([]);
+  }
 }
 // the same invariant on every scenario
 Object.keys(sc.S).forEach((name) => {
