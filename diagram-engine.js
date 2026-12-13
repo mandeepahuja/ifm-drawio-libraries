@@ -1120,7 +1120,17 @@
     masters.forEach(function (m, mi) {
       if (!m.ports.pwrIn) return;
       var prev = masters[mi - 1];
-      if (mi > 0 && prev && prev.ports.pwrOut && powered[prev.id]) {
+      // a master passes its power on through its power-out socket, but only to a power input of the same coding: an AL1422 (XD2, L-coded) cannot feed an
+      // AL13xx (X31, A-coded), and ifm has no cable or adapter between the two, so the second master gets its own cable from the supply
+      var tp = prev && prev.ports.table, tm = m.ports.table;
+      var cp = tp && tp.pout && tp.pout.c, cm = tm && tm.pin && tm.pin.c;
+      var clash = !!(cp && cm && cp !== "?" && cm !== "?" && cp !== cm);
+      var canChain = !!(mi > 0 && prev && prev.ports.pwrOut && powered[prev.id]);
+      if (canChain && clash) {
+        warnings.push(prev.label + " has an " + cp + "-coded power out, but the power in of " + m.label + " is " + cm + "-coded, and ifm has no cable or adapter between the two. " +
+          m.label + " is powered from the supply on its own " + cm + "-coded cable instead.");
+      }
+      if (canChain && !clash) {
         var tIn = ab(m, m.ports.pwrIn);
         var over = prev._part && prev._part.top.length > 0;
         var w = over
