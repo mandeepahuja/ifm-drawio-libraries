@@ -144,6 +144,17 @@ const has = (r, re) => r.warnings.some((w) => re.test(w));
   const r = plan([n("CONTROLLOGIX", "plc"), n("DN4012", "psu"), n("AL1422", "master"), hub, a, b]);
   check("AL2384: two temperature sensors on one port are refused", has(r, /AL2384 carries 1 signal per port/), r.warnings.join(" | ").slice(0, 160));
 }
+// daisy chain: the power out of an AL1422 (L-coded) cannot feed an AL1324 (A-coded): the AL1324 gets its own cable from the supply
+{
+  const a = n("AL1422", "master"), b = n("AL1324", "master"), psu = n("DN4012", "psu");
+  const r = plan([n("CONTROLLOGIX", "plc"), psu, a, b]);
+  const toB = r.cables.filter((c) => c.kind === "pwr" && c.tgt === b.id)[0];
+  check("AL1422 to AL1324: no chained power (L out, A in)", !!toB && toB.src === psu.id && has(r, /AL1422 has an L-coded power out, but the power in of AL1324 is A-coded/), toB ? `fed from ${toB.src === psu.id ? "the supply" : "the AL1422"}` : "no cable");
+  const c = n("AL1422", "master"), d = n("AL1422", "master");
+  const r2 = plan([n("CONTROLLOGIX", "plc"), n("DN4012", "psu"), c, d]);
+  const chain = r2.cables.filter((x) => x.kind === "pwr" && x.src === c.id && x.tgt === d.id).length;
+  check("AL1422 to AL1422: power is chained (L out, L in)", chain === 1 && !has(r2, /power out, but the power in/), `chain cables: ${chain}`);
+}
 // the plain system still wires as before
 {
   const r = plan([n("CONTROLLOGIX", "plc"), n("DN4012", "psu"), n("AL1422", "master"), n("PN2094", "sensor")]);
