@@ -3,6 +3,8 @@
 const fs = require("fs");
 const path = require("path");
 const E = require(process.env.ENGINE || path.join(__dirname, "..", "..", "diagram-engine.js"));
+// the datasheet port table (AUX sockets, class B hubs ...) when the engine under test supports it
+if (E.setPortTable) E.setPortTable(JSON.parse(fs.readFileSync(path.join(__dirname, "..", "..", "ports-table.json"), "utf8")).p);
 const shapes = JSON.parse(fs.readFileSync(path.join(__dirname, "shapes.json"), "utf8"));
 const total = parseInt(process.argv[2] || "200", 10);
 let seed = parseInt(process.argv[3] || "12345", 10);
@@ -18,12 +20,12 @@ function gen() {
   const ctl = pick(["plc", "plc", "plc", "ae", "cr", "none"]);
   if (ctl === "plc") nodes.push(n("CONTROLLOGIX", "plc")); else if (ctl === "ae") nodes.push(n("AE2400", "plc")); else if (ctl === "cr") nodes.push(n("CR1203", "cr", { shape: "AE2400" }));
   if (rnd() < 0.35) nodes.push(n("AL3050", "switch"));
-  if (rnd() < 0.9) nodes.push(n(pick(["DN4012", "DN4012", "DN4218"]), "psu"));
+  if (rnd() < 0.9) nodes.push(n(pick(["DN4012", "DN4012", "DN4218", "DN4237"]), "psu"));
   const nm = 1 + Math.floor(rnd() * 3);
   for (let i = 0; i < nm; i++) nodes.push(n(pick(["AL1422", "AL1590", "AL1340", "AL1402", "AL1422"]), "master"));
   const nh = Math.floor(rnd() * 3);
   for (let i = 0; i < nh; i++) {
-    const h = n(pick(["AL2301", "AL2384"]), "hub");
+    const h = n(pick(["AL2301", "AL2384", "AL2605", "AL2305", "AL2330"]), "hub");
     nodes.push(h);
     const k = 1 + Math.floor(rnd() * 4);
     for (let j = 0; j < k; j++) nodes.push(n(pick(["IF6123", "TSM201"]), "sensor", { hubId: h.id }));

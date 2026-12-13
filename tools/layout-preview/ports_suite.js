@@ -1,0 +1,112 @@
+// Wiring rules from the datasheet port table (ports-table.json): what each port is for.   usage: node ports_suite.js
+// Every check uses the real snap points of the library pictures. ENGINE=path to test another engine file.
+const fs = require("fs"), path = require("path");
+const E = require(process.env.ENGINE || path.join(__dirname, "..", "..", "diagram-engine-v2.js"));
+const shapes = JSON.parse(fs.readFileSync(path.join(__dirname, "shapes.json"), "utf8"));
+E.setPortTable(JSON.parse(fs.readFileSync(path.join(__dirname, "..", "..", "ports-table.json"), "utf8")).p);
+
+let seq = 0, failed = 0;
+function n(label, role, opts) {
+  const s = shapes[label];
+  if (!s) throw new Error("no shape " + label);
+  return Object.assign({ id: "n" + seq++, label, role, w: s.w, h: s.h, points: s.points }, opts || {});
+}
+const dig = (label) => ({ id: "n" + seq++, label, role: "sensor", w: 60, h: 40, points: [[0.5, 0.0]] });
+function check(name, ok, info) { console.log((ok ? "PASS " : "FAIL ") + name.padEnd(58) + (info || "")); if (!ok) failed++; }
+const plan = (list) => E.plan(list, { sequential: true });
+const pwr = (r, to) => r.cables.filter((c) => c.kind === "pwr" && (!to || c.tgt === to.id));
+const has = (r, re) => r.warnings.some((w) => re.test(w));
+
+// AL2605: its L-coded AUX socket is wired to the supply
+{
+  const hub = n("AL2605", "hub"), m = n("AL1422", "master"), psu = n("DN4237", "psu");
+  const r = plan([n("CONTROLLOGIX", "plc"), psu, m, hub, Object.assign(n("PN2094", "sensor"), { hubId: hub.id })]);
+  const c = pwr(r, hub)[0];
+  check("AL2605: AUX cable from the supply", !!c && c.tgt === hub.id, c ? `AUX port at ${c.enx},${c.eny}` : "no cable");
+  check("AL2605: AUX is the second socket of the picture", c && Math.abs(c.enx - hub.points[1][0]) < 0.001 && Math.abs(c.eny - hub.points[1][1]) < 0.001);
+  check("AL2605: its 8 ports stay sensor ports", r.capacity.filter((x) => x.label === "AL2605")[0].total === 8);
+}
+// AL2305: the picture shows no AUX socket, but the part has one (A-coded): a virtual socket opposite the IO-Link socket
+{
+  const hub = n("AL2305", "hub"), psu = n("DN4012", "psu");
+  const r = plan([n("CONTROLLOGIX", "plc"), psu, n("AL1422", "master"), hub]);
+  const c = pwr(r, hub)[0];
+  check("AL2305: AUX cable although the picture has no socket", !!c && c.enx > 0.5, c ? `at ${c.enx},${c.eny}` : "no cable");
+  check("AL2305: 8 sensor ports", r.capacity.filter((x) => x.label === "AL2305")[0].total === 8);
+}
+// AL2301: no AUX socket on the datasheet: no power cable
+{
+  const hub = n("AL2301", "hub");
+  const r = plan([n("CONTROLLOGIX", "plc"), n("DN4012", "psu"), n("AL1422", "master"), hub]);
+  check("AL2301: no AUX cable (no AUX socket)", pwr(r, hub).length === 0);
+}
+// AL2240 input module: no AUX, no outputs
+{
+  const hub = n("AL2240", "hub");
+  const r = plan([n("CONTROLLOGIX", "plc"), n("DN4012", "psu"), n("AL1422", "master"), hub, Object.assign(dig("DO"), { hubId: hub.id })]);
+  check("AL2240 input module: a DO is refused", has(r, /AL2240 is an input module/), r.warnings.join(" | ").slice(0, 100));
+}
+// AL2330 output module: no inputs
+{
+  const hub = n("AL2330", "hub");
+  const r = plan([n("CONTROLLOGIX", "plc"), n("DN4012", "psu"), n("AL1422", "master"), hub, Object.assign(n("PN2094", "sensor"), { hubId: hub.id })]);
+  check("AL2330 output module: a sensor is refused", has(r, /AL2330 is an output module/), r.warnings.join(" | ").slice(0, 100));
+}
+// analog: AL2605 has 8 analog inputs, an IO-Link master has none
+{
+  const hub = n("AL2605", "hub"), m = n("AL1422", "master");
+  const ai = (h) => Object.assign(dig("AI"), h ? { hubId: h.id } : {});
+  const r1 = plan([n("CONTROLLOGIX", "plc"), n("DN4012", "psu"), m, hub, ai(hub), ai(hub)]);
+  check("AL2605: two AI are fine", !has(r1, /analog/), r1.warnings.join(" | ").slice(0, 100));
+  const many = []; for (let i = 0; i < 9; i++) many.push(ai(hub));
+  const r2 = plan([n("CONTROLLOGIX", "plc"), n("DN4012", "psu"), n("AL1422", "master"), hub].concat(many));
+  check("AL2605: the ninth AI does not fit on its 8 ports", has(r2, /AL1422 has no analog inputs, so 1 AI/), r2.warnings.join(" | ").slice(0, 120));
+  const m3 = n("AL1422", "master");
+  const r3 = plan([n("CONTROLLOGIX", "plc"), n("DN4012", "psu"), m3, Object.assign(ai(), { masterId: m3.id })]);
+  check("AL1422: an AI is refused (no analog inputs)", has(r3, /AL1422 has no analog inputs/), r3.warnings.join(" | ").slice(0, 100));
+}
+// AL4xxx: Ethernet modules with digital ports, not IO-Link masters
+{
+  const m = n("AL4102", "master"), p = n("PN2094", "sensor");
+  const r = plan([n("CONTROLLOGIX", "plc"), n("DN4012", "psu"), m, p]);
+  const io = r.cables.filter((c) => c.src === m.id && c.tgt === p.id)[0];
+  check("AL4102: a sensor gets the standard (blue) cable", io && io.kind === "sio", io ? io.kind : "no cable");
+  const hub = n("AL2605", "hub");
+  const r2 = plan([n("CONTROLLOGIX", "plc"), n("DN4012", "psu"), n("AL4102", "master"), hub]);
+  check("AL4102: an IO-Link hub is not placed on it", has(r2, /no free IO-Link port|not an IO-Link master/), r2.warnings.join(" | ").slice(0, 120));
+}
+{
+  const m = n("AL4202", "master"), l = [n("CONTROLLOGIX", "plc"), n("DN4012", "psu"), m];
+  for (let i = 0; i < 5; i++) l.push(Object.assign(n("PN2094", "sensor"), { masterId: m.id }));
+  const r = plan(l);
+  check("AL4202: 4 input ports, 5 sensors", has(r, /AL4202 has 4 input ports.*5 sensors/), r.warnings.join(" | ").slice(0, 120));
+}
+// AL4202 (X1 to X4 outputs, X5 to X8 inputs): the sensors take X5 to X8, a DO takes X1
+{
+  const m = n("AL4202", "master"), s1 = n("PN2094", "sensor", { masterId: m.id }), s2 = n("SM6020", "sensor", { masterId: m.id }), d = dig("DO");
+  d.masterId = m.id;
+  const r = plan([n("CONTROLLOGIX", "plc"), n("DN4012", "psu"), m, s1, s2, d]);
+  const by = {}; r.nodes.forEach((x) => (by[x.id] = x));
+  check("AL4202: sensors on input ports (X5 and up), DO on X1", by[s1.id].portNo >= 5 && by[s2.id].portNo >= 5 && by[d.id].portNo === 1, `sensors X${by[s1.id].portNo}, X${by[s2.id].portNo}, DO X${by[d.id].portNo}`);
+}
+// a hub that needs Class B goes on a Class B port of the AL1422 (X1 to X4)
+{
+  const hub = n("AL2303", "hub"), r = plan([n("CONTROLLOGIX", "plc"), n("DN4012", "psu"), n("AL1422", "master"), hub]);
+  const h = r.nodes.filter((x) => x.id === hub.id)[0];
+  check("AL2303 sits on a Class B port (X1 to X4)", h.portNo >= 1 && h.portNo <= 4, `X${h.portNo}`);
+}
+// class B: AL2303 needs a Class B master port (X1 to X4 of the AL14xx), the AL13xx has only class A
+{
+  const hub = n("AL2303", "hub");
+  const r1 = plan([n("CONTROLLOGIX", "plc"), n("DN4012", "psu"), n("AL1422", "master"), hub]);
+  check("AL2303 on an AL1422: a Class B port exists", !has(r1, /Class B master port/), r1.warnings.join(" | ").slice(0, 100));
+  const r2 = plan([n("CONTROLLOGIX", "plc"), n("DN4012", "psu"), n("AL1340", "master"), n("AL2303", "hub")]);
+  check("AL2303 on an AL1340 (class A only): warned", has(r2, /needs a Class B master port/), r2.warnings.join(" | ").slice(0, 120));
+}
+// the old behaviour is untouched where the table says nothing new
+{
+  const r = plan([n("CONTROLLOGIX", "plc"), n("DN4012", "psu"), n("AL1422", "master"), n("PN2094", "sensor")]);
+  check("plain system: master, power, one IO-Link cable", r.stats.pwr === 1 && r.stats.io === 1 && !r.warnings.length, `pwr=${r.stats.pwr} io=${r.stats.io} ${r.warnings.join("|")}`);
+}
+console.log(failed ? `\n${failed} failed` : "\nall passed");
+process.exit(failed ? 1 : 0);

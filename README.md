@@ -35,6 +35,18 @@ Sales engineers save their own Quick Build text with **Save to file** (a small `
 
 To add or change a team scenario, edit `scenarios.json` (each entry has `group`, `name`, `description`, `plc`, `psu`, `master`, `sensors` and `title`; the boxes use exactly the text you would type in Quick Build). Then run `python tools/scenarios/check_scenarios.py` (or add `quote-editor-beta.html` to test the beta page): it loads every scenario, reports parts that are not found, warnings, and any cable crossing, and exits with an error if something is wrong. Commit and push; the list updates on the live page after about 10 minutes.
 
+## Port table (what each master, hub, module, switch and power supply port does)
+
+`ports-table.json` holds, per part, what its ports are, read from that part's own ifm.com datasheet: connector coding, power in / out and AUX sockets, IO-Link ports and their classes, input and output ports, signals per port, analog inputs and outputs, and the master port class a hub needs. Quick Build and Auto-Wire use it to wire the AUX power cable of a hub, treat the AL4xxx as digital Ethernet modules, put a Class B hub on a Class B port, and flag a cable that does not fit a socket.
+
+To refresh it, or to add a part:
+
+1. `python tools/library-rebuild/survey_ports.py` reads the datasheet of every master, hub, module, switch and power supply of the libraries into `ports-map.json`.
+2. `python tools/library-rebuild/build_ports_table.py` turns that into `ports-table.json` and lists what it could not decide (for example a socket with no coding on the datasheet). Check those parts by hand.
+3. `node tools/library-rebuild/validate_ports.js` checks that the picture of each part has one snap point for every socket the datasheet lists, and `node tools/library-rebuild/check_engine_ports.js` that the engine derives the same ports. `node tools/layout-preview/ports_suite.js` tests the wiring rules.
+
+A part is never given a coding or a port the datasheet does not list.
+
 ## Updates
 New sensors and devices added to existing `.xml` libraries sync automatically — no need to repeat setup.
 

@@ -7,7 +7,7 @@
       "description": "Pressure before and after a pump, a flow meter and a temperature transmitter on one IO-Link master, with every cable named.",
       "plc": "CONTROLLOGIX",
       "psu": "DN4012",
-      "master": "AL1422 @ E12283 | EVC354",
+      "master": "AL1422 @ E12283 | EVCA21",
       "sensors": "2x PN2094 @ EVC354, SM6020 @ EVC354, TN2105 @ EVC354",
       "title": "Pump skid"
     },

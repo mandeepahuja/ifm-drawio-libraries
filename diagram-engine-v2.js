@@ -43,6 +43,12 @@
   // sensors that are not IO-Link devices (their ifm.com page never mentions IO-Link): catalog-index.json "nio", set by the page.
   // They can go anywhere (a master port also takes a plain digital input) but are wired with the standard (blue) cable, never the
   // IO-Link (black) one. An IO-Link sensor may also go on a hub: the user chooses.
+  // ports-table.json (per part, from the ifm.com datasheet): what the ports of masters, hubs, modules, switches and power supplies are.
+  // Where it is loaded and agrees with the picture it decides; otherwise the rules below apply.
+  var PT = {};
+  function setPortTable(t) { PT = t || {}; }
+  function tableFor(label) { return PT[String(label || "").toUpperCase().replace(/\s+/g, "")] || null; }
+
   var NOIOL = {};
   function setNonIoLink(list) { NOIOL = {}; (list || []).forEach(function (p) { NOIOL[String(p).toUpperCase()] = 1; }); }
 
@@ -50,13 +56,13 @@
   // a plain digital signal (DI, DO) or a sensor known to have no IO-Link: its cable is the standard sensor cable
   function isStandardSensor(label) {
     var s = String(label || "").toUpperCase().replace(/\s+/g, "");
-    return /^(DI|DO)(\+(DI|DO))*$/.test(s) || !!NOIOL[s];
+    return /^(DI|DO|AI|AO)(\+(DI|DO|AI|AO))*$/.test(s) || !!NOIOL[s];
   }
 
   function isIoLinkDevice(label) {
     var s = String(label || "").toUpperCase().replace(/^\s+/, "");
     // plain digital inputs / outputs (DI, DO, DI+DO) are standard devices, not the DI5xxx IO-Link family
-    if (/^(DI|DO)(\+(DI|DO))*$/.test(s.replace(/\s+/g, ""))) return false;
+    if (/^(DI|DO|AI|AO)(\+(DI|DO|AI|AO))*$/.test(s.replace(/\s+/g, ""))) return false;
     if (NOIOL[s.replace(/\s+/g, "")]) return false;
     return /^(PN|PQ|SM|SA|SB|SD|SF|SI|SU|SV|SL|SP|TW|TN|TA|TV|TM|TD|TT|TP|LR|LMT|LMC|LDL|LDH|LK|LT|VVB|VVQ|VSA|VSE|VSP|O6D|O5D|O3D|O2D|O1D|OGD|R1D|JN|DI|DP)\w*/.test(s) || /IO-LINK/.test(s);
   }
@@ -111,8 +117,12 @@
         var iotCount = isAl159 ? 2 : (isAl13 ? 1 : 0);
         // AL1352 / AL1353 are IoT-only: no fieldbus. Both top Ethernet ports are IoT ports (in / out, so the masters daisy-chain)
         // and the fourth socket is not used.
-        var iotOnly = /^AL135[23]$/.test(label);
+        var tm = tableFor(label);
+        var iotOnly = tm && (tm.t === "master" || tm.t === "fbio") && tm.eth ? tm.eth.fb === 0 : /^AL135[23]$/.test(label);
         out.iotOnly = iotOnly;
+        // an Ethernet module (AL4xxx) has digital ports, no IO-Link: its sensors are standard sensors on plain M12 cables
+        out.fbio = !!(tm && tm.t === "fbio");
+        out.table = tm;
         out.ethIn = iotOnly ? null : sidePort(pts[0]);
         out.ethOut = iotOnly ? null : sidePort(pts[1]);
         out.pwrIn = sidePort(pts[2]);
@@ -136,6 +146,19 @@
       // and the AirBox (AL52xx) has two pneumatic outlets after its four sensor ports
       var skipTo = /^AL2[23]3\d$|^AL2[56]\d\d$/.test(label) ? 2 : (/^AL200S$/.test(label) ? 3 : 1);
       var lastPort = /^AL52\d\d$/.test(label) ? Math.min(len - 1, 4) : len - 1;
+      // the datasheet decides when the picture agrees with it: IO-Link in + the AUX socket (if the part has one) + the ports.
+      // A picture that shows no AUX socket gets a virtual one at the mirrored position of the IO-Link socket (X31 sits opposite X1 on the AL2605)
+      var th = tableFor(label);
+      out.table = th;
+      if (th && th.t === "hub" && th.io && len) {
+        var base = (th.inp ? 1 : 0) + th.io.n, hasAux = !!th.aux;
+        if (!hasAux && len === base) { skipTo = 1; lastPort = len - 1; }
+        else if (hasAux && len === base + 1) { skipTo = 2; lastPort = len - 1; out.aux = sidePort(pts[1]); }
+        else if (hasAux && len === base) {
+          skipTo = 1; lastPort = len - 1;
+          out.aux = { x: 1 - pts[0][0], y: pts[0][1], dir: 1 - pts[0][0] < 0.5 ? "west" : "east", m12: true, virtual: true };
+        }
+      }
       for (i = skipTo; i <= lastPort; i++) out.io.push(sidePort(pts[i]));
     } else if (n.role === "switch") {
       if (!len) {
@@ -206,6 +229,8 @@
   // sensors can share a port; 4xTEMP (AL2284 / AL2384), the M8 modules (AL241x), and the 16-pin modules (AL50xx, AL51xx: every pin is
   // one DI or DO) carry one.
   function signalsPerPort(label) {
+    var tt = tableFor(label);
+    if (tt && tt.io && tt.io.spp) return Math.min(2, tt.io.spp);
     var s = String(label || "").toUpperCase();
     if (/^AL(2[23]84|241\d|50\d\d|51\d\d)$/.test(s)) return 1;
     if (/^AL(2[0-8]\d\d|52\d\d)$/.test(s)) return 2;
@@ -290,14 +315,24 @@
 
     // 1. hubs consume one master IO-Link port each
     var orphanHubs = [];
+    // a master port is Class B where the datasheet says so (AL14xx X1 to X4); a hub that needs Class B (AL2303 and others) goes on one of those
+    function bPorts(m) { var c = m.ports.table && m.ports.table.io && m.ports.table.io.cls; return c ? (c.match(/[BX]/g) || []).length : 0; }
     hubs.forEach(function (h) {
       if (h._fixed) return;
-      var best = null;
+      var best = null, th = tableFor(h.label), needB = !!(th && th.need === "B");
       masters.forEach(function (m) {
-        if (free(m) <= 0) return;
+        if (free(m) <= 0 || m.ports.fbio) return;
+        if (needB && m.ports.table && m.ports.table.io && m.ports.table.io.cls) {
+          var usedB = m.kids.filter(function (k) { var tk = tableFor(k.label); return tk && tk.need === "B"; }).length;
+          if (usedB >= bPorts(m)) return;
+        }
         if (!best) { best = m; return; }
         if (sequential ? free(m) > free(best) : dist(h, m) < dist(h, best)) best = m;
       });
+      if (!best && needB) {
+        masters.forEach(function (m) { if (!best && free(m) > 0 && !m.ports.fbio) best = m; });
+        if (best) warnings.push(h.label + " needs a Class B master port (it takes the supply from the port). " + best.label + " has no Class B port left. Use a master with Class B ports (AL14xx X1 to X4, AL15xx, AL16xx).");
+      }
       if (best) { best.kids.push(h); h.parent = best; }
       else orphanHubs.push(h);
     });
@@ -390,7 +425,7 @@
       var lab = String(m.label).toUpperCase();
       var classA = /^AL1[13]\w\w$/.test(lab), splitAB = /^AL1[45]\w\w$/.test(lab) && m.ports.io.length === 8;
       var noDo = false, noFreeB = false, tooMany = [], doOnA = [], takenPort = {};
-      function isDig(k) { return /^(DI|DO)(\+(DI|DO))*$/.test(String(k.label).toUpperCase()); }
+      function isDig(k) { return /^(DI|DO|AI|AO)(\+(DI|DO|AI|AO))*$/.test(String(k.label).toUpperCase()); }
       m.kids.forEach(function (k) { if (k.portNo) takenPort[k.portNo] = true; });
       m.kids.forEach(function (k) {
         if (!isDig(k)) return;
@@ -413,11 +448,64 @@
       if (tooMany.length) warnings.push("A master port has only two signal pins (MP1 and MP2): " + tooMany.join(", ") + " has more than two signals.");
     });
 
+    // what the ports of each module can do, from its datasheet: output-only and input-only ports, analog inputs and outputs, Ethernet modules
+    function sigOf(k) { var u = String(k.label).toUpperCase(); return /^(DI|DO|AI|AO)(\+(DI|DO|AI|AO))*$/.test(u) ? u.split("+") : null; }
+    masters.concat(placedHubs).forEach(function (P) {
+      var T = P.ports.table;
+      if (!T || !T.io) return;
+      var fn = T.io.fn || "", ins = 0, outs = 0, ai = 0, ao = 0, other = 0, kidsHere = P.kids.filter(function (k) { return !k.loose; });
+      kidsHere.forEach(function (k) {
+        var sg = sigOf(k);
+        if (!sg) { ins++; return; }
+        sg.forEach(function (x) { if (x === "DI") ins++; else if (x === "DO") outs++; else if (x === "AI") ai++; else ao++; });
+      });
+      var canIn = fn ? (fn.match(/[IB]/g) || []).length : P.ports.io.length, canOut = fn ? (fn.match(/[OB]/g) || []).length : P.ports.io.length;
+      if (fn && canIn === 0 && ins && T.t === "hub") warnings.push(P.label + " is an output module: it has no input ports, so " + ins + " sensor" + (ins === 1 ? "" : "s") + "/DI cannot be wired to it.");
+      else if (T.t === "hub" && T.io.fn && canOut === 0 && outs) warnings.push(P.label + " is an input module: it has no outputs, so " + outs + " DO cannot be wired to it.");
+      if (P.ports.fbio && fn) {
+        var nIn = (fn.match(/[IB]/g) || []).length, nOut = (fn.match(/[OB]/g) || []).length;
+        if (ins > nIn) warnings.push(P.label + " has " + nIn + " input port" + (nIn === 1 ? "" : "s") + " (the others are output ports), but " + ins + " sensors/DI are wired to it.");
+        if (outs > nOut) warnings.push(P.label + " has " + nOut + " output port" + (nOut === 1 ? "" : "s") + " (the others are input ports), but " + outs + " DO are wired to it.");
+      }
+      if (ai && !(T.cap && T.cap.ai)) warnings.push(P.label + " has no analog inputs, so " + ai + " AI cannot be wired to it. Use a hub with analog inputs (e.g. AL2605).");
+      else if (ai && T.cap && ai > T.cap.ai) warnings.push(P.label + " has " + T.cap.ai + " analog inputs, but " + ai + " AI are wired to it.");
+      if (ao && !(T.cap && T.cap.ao)) warnings.push(P.label + " has no analog outputs, so " + ao + " AO cannot be wired to it.");
+      else if (ao && T.cap && ao > T.cap.ao) warnings.push(P.label + " has " + T.cap.ao + " analog outputs, but " + ao + " AO are wired to it.");
+    });
+    masters.forEach(function (m) {
+      if (!m.ports.fbio) return;
+      m.kids.forEach(function (k) {
+        if (k.role === "hub") warnings.push(m.label + " is an Ethernet module with digital ports, not an IO-Link master. " + k.label + " needs an IO-Link master port.");
+      });
+    });
     masters.concat(placedHubs).forEach(function (P) {
       var spp = P.role === "hub" ? signalsPerPort(P.label) : 2;
       P.kids.forEach(function (k) {
         if (k.splitInfo && spp < 2) warnings.push(P.label + " carries one signal per " + (P.ports.io.length >= 16 ? "pin" : "port") + ", so the splitter " + k.label + " cannot give it two sensors.");
       });
+    });
+
+    // ports by function: a hub that needs Class B takes a Class B port (X1 to X4 of the AL14xx); on an Ethernet module with both output and input ports
+    // (AL4202: X1 to X4 outputs, X5 to X8 inputs) the sensors go to the input ports and the DO to the output ports
+    masters.forEach(function (m) {
+      var T = m.ports.table;
+      if (!T || !T.io) return;
+      var n = m.ports.io.length, taken = {};
+      m.kids.forEach(function (k) { if (k.portNo && k.portNo <= n) taken[k.portNo] = true; });
+      function nextPort(ok) { for (var i = 1; i <= n; i++) if (!taken[i] && ok(i)) { taken[i] = true; return i; } return 0; }
+      m.kids.forEach(function (k) {
+        if (k.portNo || k.role !== "hub") return;
+        var tk = tableFor(k.label);
+        if (tk && tk.need === "B" && T.io.cls) { var pb = nextPort(function (i) { return /[BX]/.test(T.io.cls[i - 1] || ""); }); if (pb) k.portNo = pb; }
+      });
+      if (m.ports.fbio && T.io.fn && /I/.test(T.io.fn) && /O/.test(T.io.fn)) {
+        m.kids.forEach(function (k) {
+          if (k.portNo) return;
+          var sg = sigOf(k), outOnly = !!(sg && sg.length && sg.every(function (x) { return x === "DO" || x === "AO"; }));
+          var pf = nextPort(function (i) { var f = T.io.fn[i - 1]; return outOnly ? (f === "O" || f === "B") : (f === "I" || f === "B"); });
+          if (pf) k.portNo = pf;
+        });
+      }
     });
 
     // 3. layout -----------------------------------------------------
@@ -1034,6 +1122,14 @@
       cable("pwr", psu, d, COLORS.pwr, op, d.ports.pwr,
         [{ x: oa.x, y: by }, { x: ab(d, d.ports.pwr).x, y: by }]);
     });
+    // the AUX socket of an IO-Link module (UA: sensor supply and outputs of an AL2605, outputs of an AL2330 ...) is fed from the supply too
+    hubs.forEach(function (h) {
+      if (!h.parent || !h.ports.aux) return;
+      if (!psus.length) { warnings.push(h.label + " has an AUX power socket (" + ((h.ports.table && h.ports.table.aux && h.ports.table.aux.c) || "?") + "-coded) that needs 24 V: there is no power supply."); return; }
+      var psu = psuFor(psuUse), k = psuUse++, op = psuOut(psu, k);
+      cable("pwr", psu, h, COLORS.pwr, op, h.ports.aux, []);
+      cables[cables.length - 1].needsRoute = true;      // the socket is on the far side of the hub: only the grid router finds a way round, so an unrouted one counts against a layout
+    });
     // power splitters (L-coded Y / H): the supply feeds the splitter and the splitter feeds the first devices the supply would have powered directly
     pwrsplits.forEach(function (sp, si) {
       var psu = psus.length ? psus[si % psus.length] : null;
@@ -1055,9 +1151,10 @@
     // 4c. IO-Link
     function ioCables(P, part, isHub) {
       // a hub is itself one IO-Link device; its ports take standard (non IO-Link) sensors on plain M12 cables
-      var ik = isHub ? "sio" : "io", ic = isHub ? COLORS.sio : COLORS.io;
+      var dio = isHub || !!(P.ports && P.ports.fbio);      // an Ethernet module has no IO-Link: every sensor is a standard sensor on a plain cable
+      var ik = dio ? "sio" : "io", ic = dio ? COLORS.sio : COLORS.io;
       // the standard (blue) cable goes to every hub sensor, splitter and sensor without IO-Link; an adapter or hub keeps the IO-Link cable
-      function kindOf(k) { return isHub || k.splitInfo || (k.role === "sensor" && !(k.ports && k.ports.behind && k.ports.behind.length) && isStandardSensor(k.label)) ? "sio" : "io"; }
+      function kindOf(k) { return dio || k.splitInfo || (k.role === "sensor" && !(k.ports && k.ports.behind && k.ports.behind.length) && isStandardSensor(k.label)) ? "sio" : "io"; }
       function colorOf(k) { return kindOf(k) === "sio" ? COLORS.sio : COLORS.io; }
       var topPorts = part.east.slice(0, part.top.length);
       var rightPorts = part.east.slice(part.top.length);
@@ -1289,6 +1386,7 @@
         if (p.x + 2 < q.x + q.w && q.x + 2 < p.x + p.w && p.y + 2 < q.y + q.h && q.y + 2 < p.y + p.h) overlaps++;
       }
     }
+    res.cables.forEach(function (c) { if (c.needsRoute && !(c.wps && c.wps.length)) through++; });
     var labels = 0;
     res.nodes.forEach(function (n) { labels += bestLabel(n, segs, res.nodes).hits; });
     var area = res.bounds.w * res.bounds.h;
@@ -1591,5 +1689,5 @@
     return pick;
   }
 
-  return { setNonIoLink: setNonIoLink, isNonIoLink: isNonIoLink, isStandardSensor: isStandardSensor, splitterInfo: splitterInfo, isYCable: isYCable, signalsPerPort: signalsPerPort, plan: plan, planOnce: planOnce, gridRoute: gridRoute, score: score, routes: routes, variantsFor: variantsFor, labelHits: labelHits, routeSegs: routeSegs, labelBox: labelBox, isIoLinkDevice: isIoLinkDevice, classifyLabel: classifyLabel, portsFor: portsFor, ioCapacity: ioCapacity, COLORS: COLORS };
+  return { setPortTable: setPortTable, tableFor: tableFor, setNonIoLink: setNonIoLink, isNonIoLink: isNonIoLink, isStandardSensor: isStandardSensor, splitterInfo: splitterInfo, isYCable: isYCable, signalsPerPort: signalsPerPort, plan: plan, planOnce: planOnce, gridRoute: gridRoute, score: score, routes: routes, variantsFor: variantsFor, labelHits: labelHits, routeSegs: routeSegs, labelBox: labelBox, isIoLinkDevice: isIoLinkDevice, classifyLabel: classifyLabel, portsFor: portsFor, ioCapacity: ioCapacity, COLORS: COLORS };
 });

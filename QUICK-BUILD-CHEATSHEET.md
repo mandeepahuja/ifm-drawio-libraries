@@ -19,9 +19,9 @@ Type part numbers, get a wired diagram. Seven symbols are all you need.
 | `4x` | "four of" | `4x PN2094` | four sensors |
 | `( )` | "with ... on it" | `AL2301(4x IF6123)` | a hub with four sensors on it |
 | `@` | "using cable ..." | `PN2094 @ EVC354` | the cable is labelled `EVC354` and goes in the quote |
-| `\|` | "and 24 V cable ..." | `AL1422 @ E12283 \| EVC354` | Ethernet cable `E12283`, 24 V cable `EVC354` |
+| `\|` | "and 24 V cable ..." | `AL1422 @ E12283 \| EVCA21` | Ethernet cable `E12283`, 24 V cable `EVCA21` (L-coded, like the AL1422 power input) |
 | `+` | "on the same port" | `IF6123+IF6123` | two sensors share one hub port |
-| `-`, `X5:`, `DI`, `DO` | "empty", "port 5", "a switch signal" | `AL1422(PN2094, -, X5: SM6020)` | skip a port, jump to port 5 |
+| `-`, `X5:`, `DI`, `DO`, `AI`, `AO` | "empty", "port 5", "a switch signal", "an analog signal" | `AL1422(PN2094, -, X5: SM6020)` | skip a port, jump to port 5 |
 
 ## The one rule
 
@@ -38,14 +38,14 @@ Keep **PLC** `CONTROLLOGIX`, **Power supply** `DN4012`, and press **Build Diagra
 | 1 | `AL1422` | `PN2094, SM6020` | A master with two sensors |
 | 2 | `AL1422` | `2x PN2094, SM6020` | Three sensors: two `PN2094` and one `SM6020` |
 | 3 | `AL1422` | `2x PN2094, SM6020, AL2301(4x IF6123)` | A hub with four sensors on it |
-| 4 | `AL1422 @ E12283 \| EVC354` | `2x PN2094 @ EVC354, SM6020 @ EVC354, AL2301(4x IF6123) @ EVC354` | Every cable labelled; the quote counts them |
-| 5 | `AL1422 @ E12283 \| EVC354` | `2x PN2094 @ EVC354, SM6020 @ EVC354, AL2301(IF6123+IF6123 @ EBC113, 2x IF6123) @ EVC354` | Two sensors on one hub port through a splitter |
+| 4 | `AL1422 @ E12283 \| EVCA21` | `2x PN2094 @ EVC354, SM6020 @ EVC354, AL2301(4x IF6123) @ EVC354` | Every cable labelled; the quote counts them |
+| 5 | `AL1422 @ E12283 \| EVCA21` | `2x PN2094 @ EVC354, SM6020 @ EVC354, AL2301(IF6123+IF6123 @ EBC113, 2x IF6123) @ EVC354` | Two sensors on one hub port through a splitter |
 
 Step 5 looks like this:
 
 ![Quick Build result of step 5](docs/quick-build-example.png)
 
-The quote for step 5 has `EVC354` x5, `E12283` x1 and `EBC113` x1.
+The quote for step 5 has `EVC354` x4, `E12283` x1, `EVCA21` x1 and `EBC113` x1.
 
 ## When stuck
 

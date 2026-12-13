@@ -35,7 +35,7 @@ Not sure what to type? Open **How to type it** inside the window and click an ex
 | `4x` | "four of" | `4x PN2094` |
 | `( )` | "with ... on it" | `AL2301(4x IF6123)` |
 | `@` | "using cable ..." | `PN2094 @ EVC354` |
-| `\|` | "and 24 V cable ..." | `AL1422 @ E12283 \| EVC354` |
+| `\|` | "and 24 V cable ..." | `AL1422 @ E12283 \| EVCA21` |
 | `+` | "on the same port" | `IF6123+IF6123` |
 | `-`, `X5:` | "empty port", "port 5" | `AL1422(PN2094, -, X5: SM6020)` |
 
@@ -59,7 +59,7 @@ By default the sensors are spread over the masters automatically. To choose, put
 | `AL1422(PN2094, SM6020, -, O6D100, DI, DO)` | PN2094 on X1, SM6020 on X2, X3 left free (`-`), O6D100 on X4, a plain digital input on X5, a plain digital output on X6 |
 | `AL1422(PN2094, X5: SM6020)` | `X5:` jumps to port 5 |
 | `AL1422(PN2094, SM6020), AL1422(O6D100, TW2000)` | Two masters, each with its own sensors |
-| `AL1422(PN2094) @ E12283 \| EVC354, AL1422(TW2000) @ E12283 \| EVC354` | The same, with the Ethernet and 24 V cable part numbers of each master |
+| `AL1422(PN2094) @ E12283 \| EVCA21, AL1422(TW2000) @ E12283 \| EVCA21` | The same, with the Ethernet and 24 V cable part numbers of each master |
 | `AL1422(DP2200(PN2094), AL2301(4x IF6123), 2x SM6020)` | Adapters, hubs and quantities all work inside the brackets |
 | `AL5121(16x IFS213)` | An AL5121 hub with 16 inductive sensors, one per pin |
 | `AL2301(8x IFS213+IFS213)` | Two sensors on every port of an AL2301 (`+` = same port) |
@@ -68,10 +68,10 @@ By default the sensors are spread over the masters automatically. To choose, put
 
 Good to know:
 
-- **Type everything in the *IO-Link Master(s)* box.** That is the simplest way. You can type the cables before or after the brackets: `AL1422 @ E12283 | EVC354 (PN2094)` and `AL1422(PN2094) @ E12283 | EVC354` mean the same thing.
-- If you type a plain master (for example `AL1422 @ E12283 | EVC354`) in the master box and the masters with port lists in the *Sensors* box, the port lists are moved onto the plain master(s) in order. You do not get extra masters.
+- **Type everything in the *IO-Link Master(s)* box.** That is the simplest way. You can type the cables before or after the brackets: `AL1422 @ E12283 | EVCA21 (PN2094)` and `AL1422(PN2094) @ E12283 | EVCA21` mean the same thing.
+- If you type a plain master (for example `AL1422 @ E12283 | EVCA21`) in the master box and the masters with port lists in the *Sensors* box, the port lists are moved onto the plain master(s) in order. You do not get extra masters.
 - Anything left in the *Sensors* box is placed automatically on a free port.
-- `DI` and `DO` are drawn as grey boxes. They have no part number, so they are not in the quote. Quick Build warns if a digital signal does not fit its port (the Class A and B rules are in the [advanced rules](QUICK-BUILD-ADVANCED.md#2-digital-signals-and-port-classes)).
+- `DI`, `DO`, `AI` and `AO` are drawn as grey boxes. They have no part number, so they are not in the quote. Quick Build warns if a digital signal does not fit its port (the Class A and B rules are in the [advanced rules](QUICK-BUILD-ADVANCED.md#2-digital-signals-and-port-classes)).
 - A port number that does not exist, or is used twice, gives a warning and that device goes on a free port instead.
 - `2x AL1422(...)` puts the brackets on the first master only. List masters separately when they differ.
 
@@ -103,7 +103,7 @@ Add `@` and the cable's part number after any device. The cable is labeled on th
 |---|---|---|
 | A cable to one sensor | `PN2094 @ EVC354` | The cable from the master to that sensor is labeled `EVC354` |
 | The same cable on 4 sensors | `4x PN2094 @ EVC354` | Four cables labeled `EVC354` |
-| A master's two cables | `AL1422 @ E12283 \| EVC354` | First part number = **Ethernet** cable, second = **24 V power** cable |
+| A master's two cables | `AL1422 @ E12283 \| EVCA21` | First part number = **Ethernet** cable, second = **24 V power** cable |
 | A cable you will wire yourself | `O6D100 @ EVC810 + E11686 12 m` | Wirable connector `EVC810` plus 12 m of bulk cable `E11686` |
 
 ### Finding the right cable part number
@@ -146,6 +146,23 @@ The Performance displays with the 40-pole AMP connector (CR1074-CR1079, CR1102, 
 | Yellow warning boxes | Things to fix before you send the diagram, such as a wirable connector with no cable |
 
 The tool never guesses a picture. A part it does not know is shown as an orange box, not a lookalike.
+
+### What the preview knows about each port
+
+Under every master, hub, Ethernet module, switch and power supply the preview shows a **Datasheet** line. It is read from that part's own ifm.com datasheet, one part at a time, and tells you what each port is for. For example an AL2605 is "IO-Link module · IO-Link in (M12 A, needs a Class A master port) · AUX 24 V (M12 L) · 8 ports, 2 signals each (16 DI, 16 DO, 8 AI (pin 2))".
+
+What Quick Build and Auto-Wire do with it:
+
+| Rule | What you get |
+|---|---|
+| **AUX power** | A hub or module with an AUX / second power socket (AL2605, AL2330, AL2537 ...) gets a 24 V cable from the power supply to that socket. Without it the module does not power its sensors or outputs. Type the cable after `\|`: `AL2605 @ EVC004 \| EVCA21` (first = IO-Link cable to the master, second = AUX cable) |
+| **Ethernet modules** | AL4xxx are Ethernet modules with digital ports, not IO-Link masters. Their sensors get the blue standard cable, and an IO-Link hub is not placed on them. Some have output ports and input ports (AL4202: X1-X4 outputs, X5-X8 inputs): sensors go to the input ports, a `DO` to an output port |
+| **Input and output modules** | A sensor on an output module (AL2330) or a `DO` on an input module (AL2240) is flagged |
+| **Class B** | A hub that needs a Class B master port (AL2303, AL2323) goes on X1-X4 of an AL14xx. A Class A-only master (AL13xx) gets a warning |
+| **Analog** | `AI` and `AO` are plain analog input and output (like `DI` and `DO`). Only a module with analog inputs or outputs takes them (AL2605: 8 AI, on pin 2) |
+| **Coding** | A cable whose connectors are not the socket's coding (for example the A-coded `EVC354` as the 24 V cable of an L-coded AL1422) is flagged. A supply with A-coded outputs on an L-coded input is flagged too |
+
+A part for which the datasheet gives no coding for a socket (a few AL13xx) is not checked for it; the preview shows "?" and never guesses.
 
 ---
 
