@@ -120,6 +120,11 @@
   .qbHelpList { margin: 6px 0; padding-left: 18px; }
   .qbHelpList li { margin: 2px 0; }
   .qbHelpBtns { display: flex; gap: 8px; align-items: center; margin-top: 6px; }
+  .qbFiles { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 2px 0 6px; }
+  #qbModal .qbFiles select { width: auto; max-width: 330px; padding: 6px 8px; }
+  .qbFiles .qbSep { width: 1px; height: 20px; background: #3C4454; margin: 0 4px; }
+  #qbModal .qbFiles label.qbCheck { display: inline-flex; align-items: center; gap: 5px; margin: 0; font-weight: 500; cursor: pointer; }
+  #qbScenarioDesc { font-size: 11.5px; color: #94A3B8; margin: 0 0 6px; min-height: 0; }
   .qbOneRule { background: #2A313D; border-left: 3px solid #F28C28; padding: 6px 9px; border-radius: 3px; margin: 6px 0; color: #F1F5F9; line-height: 1.45; }
   .qbHelpBtns { flex-wrap: wrap; }
   .qbMore { margin-top: 8px; }
@@ -149,6 +154,17 @@
     <div id="qbModal">
       <div class="qbHead"><h3>Quick Build</h3><button type="button" id="qbClose" class="qbX" title="Close. What you typed is kept.">&times;</button></div>
       <p class="hint">Type ifm part numbers (suggestions appear as you type), check the preview, then build. Everything is capitalised for you.</p>
+      <div class="qbFiles">
+        <span class="qbDim">Scenarios:</span>
+        <select id="qbScenario" title="Ready-made systems from the team"><option value="">Choose a scenario...</option></select>
+        <button type="button" id="qbScenarioLoad" title="Fill the boxes with the chosen scenario">Load</button>
+        <span class="qbSep"></span>
+        <button type="button" id="qbOpenFile" title="Open a Quick Build file (.qb.json) a colleague sent you, or one you saved">Open file...</button>
+        <button type="button" id="qbSaveFile" title="Save what is typed as a small file you can keep or send by email or Teams">Save to file</button>
+        <label class="qbCheck" title="Off by default, so a file or link you pass on does not show the customer or your discount"><input type="checkbox" id="qbFilePrivate" style="width:auto;margin:0;" /> include customer and discount</label>
+        <input type="file" id="qbFileInput" accept=".json,application/json" style="display:none" />
+      </div>
+      <div id="qbScenarioDesc"></div>
       <details class="qbHelp" id="qbHelp">
         <summary>How to type it - cheat sheet, five steps and examples</summary>
         <div class="qbOneRule"><b>The one rule:</b> outside the brackets plugs into the master. Inside the brackets hangs off the part before it. <code>@</code> is the cable that part is connected with, going toward the master.<br>
@@ -490,7 +506,9 @@
     } else if (msg.event === "export" && msg.format === "xml") {
       if (pendingExportMode === "autowire") {
         pendingExportMode = "quote";
-        autoWireDiagramXml(msg.xml);
+        // the catalog index tells Auto-Wire which sensors are standard and which displays need a power cordset
+        var awXml = msg.xml;
+        fetchCatalogIndex().catch(function () { return null; }).then(function () { autoWireDiagramXml(awXml); });
       } else if (pendingExportMode === "quickbuild-append") {
         pendingExportMode = "quote";
         var specToRun = pendingQuickBuildSpec;
@@ -1425,6 +1443,10 @@
     var prefix = "aw" + Date.now().toString(36) + "_";
     var xmlCables = plan.cables.map(function (c, i) {
       var lbl = cableLabels[c.src + "|" + c.tgt];
+      if (!lbl && c.kind === "pwr") {
+        var ends = [c.src, c.tgt].map(function (id) { return (plan.nodes.filter(function (n) { return n.id === id; })[0] || {}).label; });
+        ends.forEach(function (tok) { var pn = tok && powerCordsetFor(catalogIndexCache, String(tok).toUpperCase()); if (pn) lbl = pn; });
+      }
       if (lbl) c.label = lbl;
       return cableToXml(c, prefix + i, 0, 0);
     }).join("");
@@ -1735,7 +1757,35 @@
     });
   }
 
-  function hasCables(items) { return items.some(function (it) { return !!it.cables; }); }
+  // a display with a power cordset (idx.pwr) is always cabled: the cordset is added when the cable list is read
+  function hasCables(items) { return items.some(function (it) { return !!it.cables || it.role === "cr"; }); }
+
+  // Displays with the 40-pole AMP connector (CR107x, CR110x, CR115x, CR120x, CR1213) cannot be powered without a power cable.
+  // idx.pwr is { default cable: [displays] } (survey_hmi_power.py). The default is the display's 24 V cable: added when none is typed.
+  // E70450 (0.6 m) and E70451 (5 m) are M12 A 4p power cables; EC0705 (AMP cordset) and EC0706 (wirable AMP connector) also fit. The display has one power socket, so only one is used.
+  var AMP_WIRABLE = ["E70450", "E70451", "EC0705", "EC0706"];
+  function powerCordsetFor(idx, token) {
+    var pwr = idx && idx.pwr, pn = null;
+    if (pwr) Object.keys(pwr).forEach(function (c) { if (pwr[c].indexOf(token) >= 0) pn = c; });
+    return pn;
+  }
+  function addPowerCordsets(idx, items) {
+    items.forEach(function (it) {
+      it.pwrNote = null;
+      var pn = it.role === "cr" ? powerCordsetFor(idx, it.token) : null;
+      if (!pn) return;
+      var typed = it.cables || [];
+      if (typed.length > 1) {
+        var used = typed[1].filter(function (p) { return AMP_WIRABLE.indexOf(p.pn) >= 0; }).length;
+        if (!used) it.pwrNote = it.token + " needs a power cable: use " + pn + " (default, 0.6 m), E70451 (5 m), EC0705 or EC0706 as its 24 V cable.";
+        else if (used > 1) it.pwrNote = it.token + " has one power socket: use only one of E70450, E70451, EC0705 or EC0706 as its 24 V cable.";
+        return;
+      }
+      // "CR1204 @ E70450": a power cable typed on the first link is the 24 V cable
+      if (typed.length === 1 && typed[0].some(function (p) { return AMP_WIRABLE.indexOf(p.pn) >= 0; })) { it.cables = [[], typed[0]]; return; }
+      it.cables = [typed[0] || [], [{ pn: pn, meters: 0, auto: true }]];
+    });
+  }
 
   // masters and switches have two incoming cables (Ethernet, then 24 V); everything else has one
   function linkNames(role) { return (role === "master" || role === "switch" || role === "cr") ? ["Ethernet cable", "24 V cable"] : ["Cable"]; }
@@ -1810,6 +1860,7 @@
   function cableWarnings(items) {
     var out = {};
     items.forEach(function (it) {
+      if (it.pwrNote) out[it.pwrNote] = 1;
       if (!it.cables) return;
       if (it.cables.length > linkNames(it.role).length) out["Only " + linkNames(it.role).length + " cable link(s) can be set for " + it.token + "; the extra ones are ignored."] = 1;
       it.cables.forEach(function (link) {
@@ -1832,6 +1883,7 @@
     Promise.all([fetchCatalogIndex(), hasCables(items) ? fetchCablesIndex().catch(function () { return null; }) : Promise.resolve(null)]).then(function (loaded) {
       var idx = loaded[0], cidx = loaded[1];
       resolveItems(idx, items, spec.allowGuess);
+      addPowerCordsets(idx, items);
       resolveCables(items, cidx);
       var counts = { exact: 0, family: 0, guess: 0, none: 0 };
       var rows = items.filter(function (it) { return !it.hubId; });
@@ -1854,7 +1906,7 @@
         (it.cables || []).slice(0, linkNames(it.role).length).forEach(function (link, li) {
           link.forEach(function (p) {
             cableHtml += '<div class="qbCable"><b>' + htmlEsc(linkNames(it.role)[li]) + ":</b> " + htmlEsc(p.pn) + (p.meters ? " (" + fmtNum(p.meters) + " m)" : "") +
-              (p.leg === "B" ? " - second leg of the same Y cable, counted once" : (p.rec ? " - " + htmlEsc(p.rec.d) + (p.rec.price ? " - $" + p.rec.price.toFixed(2) : "") : ' - <span class="qbBadge bad">Not found</span>')) + "</div>";
+              (p.leg === "B" ? " - second leg of the same Y cable, counted once" : (p.auto ? " (added automatically: the display cannot be powered without it)" : "") + (p.rec ? " - " + htmlEsc(p.rec.d) + (p.rec.price ? " - $" + p.rec.price.toFixed(2) : "") : ' - <span class="qbBadge bad">Not found</span>')) + "</div>";
           });
         });
         html += '<tr><td>' + g.qty + '</td><td>' + htmlEsc(it.token) + (it.hubId ? ' <span class="qbDim">(on hub, standard sensor)</span>' : (it.viaId ? ' <span class="qbDim">(on ' + htmlEsc((items.filter(function (x) { return x.id === it.viaId; })[0] || {}).token || '') + ')</span>' : (it.portNo ? ' <span class="qbDim">(port X' + it.portNo + ')</span>' : ""))) + '</td><td>' + it.role + '</td><td><span class="qbBadge ' + badge[0] + '">' + badge[1] + "</span> " + detail + cableHtml + "</td></tr>";
@@ -1978,6 +2030,7 @@
 
     return Promise.all([fetchCatalogIndex(), hasCables(items) ? fetchCablesIndex().catch(function () { return null; }) : Promise.resolve(null)]).then(function (pre) {
       var idx = pre[0];
+      addPowerCordsets(idx, items);
       resolveCables(items, pre[1]);
       resolveItems(idx, items, !!spec.allowGuess);
       var accLoad = loadAccessoryPictures(items);
@@ -2124,6 +2177,7 @@
   document.getElementById("btnQuickBuild").addEventListener("click", function () {
     qbBackdrop.style.display = "flex";
     // the help opens by itself the first time, so a new user sees the cheat sheet
+    loadScenarios();
     try {
       if (!localStorage.getItem("ifm_qb_help_seen")) { document.getElementById("qbHelp").open = true; localStorage.setItem("ifm_qb_help_seen", "1"); }
     } catch (e) { /* storage blocked: leave the help closed */ }
@@ -2311,6 +2365,112 @@
       el.dispatchEvent(new Event("input", { bubbles: true }));
     });
   });
+  // ---------------------------------------------------------------------
+  // Saving, opening and team scenarios
+  // A Quick Build file (.qb.json) is the typed text, nothing else: it opens in any browser on any PC and is small enough to email or post in Teams.
+  // Team scenarios are listed in scenarios.json next to the page (edited in the repo).
+  // ---------------------------------------------------------------------
+  var QB_FILE_FORMAT = "ifm-quickbuild", QB_FILE_VERSION = 1, QB_DEFAULT_TITLE = "IO-Link System Architecture";
+
+  function typedAnything() {
+    return ["qbPlc", "qbPsu", "qbMaster", "qbSensors"].some(function (id) { return document.getElementById(id).value.trim(); });
+  }
+
+  // fills the boxes from a plain object (a file or a scenario); customer and discount are only touched when the object has them
+  function applySpec(o, label) {
+    var text = function (v) { return typeof v === "string" ? v.slice(0, 5000) : ""; };
+    document.getElementById("qbPlc").value = text(o.plc);
+    document.getElementById("qbPsu").value = text(o.psu);
+    document.getElementById("qbMaster").value = text(o.master);
+    document.getElementById("qbSensors").value = text(o.sensors);
+    document.getElementById("qbTitle").value = text(o.title) || text(o.name) || QB_DEFAULT_TITLE;
+    if (typeof o.customer === "string") document.getElementById("qbCustomer").value = text(o.customer);
+    if (typeof o.discount === "string" || typeof o.discount === "number") document.getElementById("qbDiscount").value = String(o.discount).slice(0, 10);
+    hideSuggest();
+    schedulePreview();
+    toast("Loaded " + label + ". Check the preview, then Build Diagram.", "success", 4500);
+  }
+
+  function qbFileName(title) {
+    var s = String(title || "").replace(/[^A-Za-z0-9 _-]+/g, "-").replace(/\s+/g, " ").replace(/^[\s-]+|[\s-]+$/g, "").slice(0, 60);
+    return (s || "quick-build") + ".qb.json";
+  }
+
+  document.getElementById("qbSaveFile").addEventListener("click", function () {
+    var spec = readSpec();
+    if (!typedAnything()) { toast("Type something first. There is nothing to save yet.", "error", 4000); return; }
+    var data = { format: QB_FILE_FORMAT, version: QB_FILE_VERSION, name: spec.title.trim() || QB_DEFAULT_TITLE,
+      plc: spec.plc.trim(), psu: spec.psu.trim(), master: spec.master.trim(), sensors: spec.sensors.trim(), title: spec.title.trim() || QB_DEFAULT_TITLE };
+    if (document.getElementById("qbFilePrivate").checked) {
+      if (spec.customer.trim()) data.customer = spec.customer.trim();
+      if (String(spec.discount).trim()) data.discount = String(spec.discount).trim().replace(/%/g, "");
+    }
+    data.savedAt = new Date().toISOString();
+    var name = qbFileName(data.name), url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2) + "\n"], { type: "application/json" }));
+    var a = document.createElement("a");
+    a.href = url; a.download = name; document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    setTimeout(function () { URL.revokeObjectURL(url); }, 2000);
+    toast("Saved " + name + " to your Downloads folder. Send it by email or Teams; your colleague opens it with Open file.", "success", 6000);
+  });
+
+  document.getElementById("qbOpenFile").addEventListener("click", function () {
+    var inp = document.getElementById("qbFileInput");
+    inp.value = "";
+    inp.click();
+  });
+  document.getElementById("qbFileInput").addEventListener("change", function (e) {
+    var file = e.target.files && e.target.files[0];
+    if (!file) return;
+    if (file.size > 200000) { toast("That file is too large to be a Quick Build file.", "error", 5000); return; }
+    var rd = new FileReader();
+    rd.onload = function () {
+      var o;
+      try { o = JSON.parse(String(rd.result || "")); } catch (err) { o = null; }
+      if (!o || typeof o !== "object" || Array.isArray(o) || o.format !== QB_FILE_FORMAT) {
+        toast("This is not a Quick Build file. Open a file that was made with Save to file.", "error", 6000); return;
+      }
+      if (!["plc", "psu", "master", "sensors"].some(function (k) { return typeof o[k] === "string" && o[k].trim(); })) { toast("This Quick Build file is empty.", "error", 5000); return; }
+      if (typedAnything() && !window.confirm("Replace what is typed in the boxes with the contents of " + file.name + "?")) return;
+      applySpec(o, file.name);
+      if (Number(o.version) > QB_FILE_VERSION) toast("This file was made with a newer version of Quick Build. Loaded what could be read.", "error", 6000);
+    };
+    rd.onerror = function () { toast("The file could not be read.", "error", 5000); };
+    rd.readAsText(file);
+  });
+
+  var scenarioList = null;
+  function loadScenarios() {
+    if (scenarioList) return Promise.resolve(scenarioList);
+    var url = (location.protocol === "http:" || location.protocol === "https:") ? "scenarios.json" : (BASE_URL + "scenarios.json");
+    return fetch(url).then(function (r) { if (!r.ok) throw new Error("no scenarios"); return r.json(); }).then(function (j) {
+      scenarioList = (j && Array.isArray(j.scenarios) ? j.scenarios : []).filter(function (s) { return s && typeof s.name === "string"; });
+      var sel = document.getElementById("qbScenario"), groups = {}, order = [];
+      scenarioList.forEach(function (s, i) {
+        var g = typeof s.group === "string" && s.group ? s.group : "Scenarios";
+        if (!groups[g]) { groups[g] = document.createElement("optgroup"); groups[g].label = g; order.push(g); }
+        var o = document.createElement("option"); o.value = String(i); o.textContent = s.name; groups[g].appendChild(o);
+      });
+      order.forEach(function (g) { sel.appendChild(groups[g]); });
+      return scenarioList;
+    }).catch(function () {
+      // no list available: hide the scenario controls, keep the file buttons
+      ["qbScenario", "qbScenarioLoad"].forEach(function (id) { document.getElementById(id).style.display = "none"; });
+      document.querySelector(".qbFiles .qbDim").style.display = "none";
+      scenarioList = [];
+      return scenarioList;
+    });
+  }
+  document.getElementById("qbScenario").addEventListener("change", function () {
+    var s = scenarioList && scenarioList[Number(this.value)];
+    document.getElementById("qbScenarioDesc").textContent = s && s.description ? s.description : "";
+  });
+  document.getElementById("qbScenarioLoad").addEventListener("click", function () {
+    var v = document.getElementById("qbScenario").value, s = v !== "" && scenarioList && scenarioList[Number(v)];
+    if (!s) { toast("Choose a scenario in the list first.", "error", 3500); return; }
+    if (typedAnything() && !window.confirm("Replace what is typed in the boxes with the scenario \"" + s.name + "\"?")) return;
+    applySpec(s, "\"" + s.name + "\"");
+  });
+
   // Example 4: a hub with three styles of splitter (orange M12, white food-grade, and one typed as a device with a labelled cable to it), a Y cable, and an
   // L-coded power Y splitter between the supply and the switch / master
   document.getElementById("qbEx4").addEventListener("click", function () {
@@ -2359,8 +2519,9 @@
     if (spec.master.trim()) params.set("master", spec.master.trim());
     if (spec.sensors.trim()) params.set("sensors", spec.sensors.trim().replace(/[\r\n]+/g, ","));
     if (spec.title.trim() && spec.title.trim() !== "IO-Link System Architecture") params.set("title", spec.title.trim());
-    if (spec.customer.trim()) params.set("customer", spec.customer.trim());
-    if (String(spec.discount).trim()) params.set("discount", String(spec.discount).trim().replace(/%/g, ""));
+    var withPrivate = document.getElementById("qbFilePrivate").checked;
+    if (withPrivate && spec.customer.trim()) params.set("customer", spec.customer.trim());
+    if (withPrivate && String(spec.discount).trim()) params.set("discount", String(spec.discount).trim().replace(/%/g, ""));
     var shareUrl = BASE_URL + "quote-editor.html?" + params.toString();
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(shareUrl).then(function () { toast("Share / Copilot link copied to clipboard!", "success", 4000); });
