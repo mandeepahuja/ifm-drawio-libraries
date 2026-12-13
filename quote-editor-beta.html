@@ -121,6 +121,11 @@
   .qbHelpList { margin: 6px 0; padding-left: 18px; }
   .qbHelpList li { margin: 2px 0; }
   .qbHelpBtns { display: flex; gap: 8px; align-items: center; margin-top: 6px; }
+  .qbFiles { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 2px 0 6px; }
+  #qbModal .qbFiles select { width: auto; max-width: 330px; padding: 6px 8px; }
+  .qbFiles .qbSep { width: 1px; height: 20px; background: #3C4454; margin: 0 4px; }
+  #qbModal .qbFiles label.qbCheck { display: inline-flex; align-items: center; gap: 5px; margin: 0; font-weight: 500; cursor: pointer; }
+  #qbScenarioDesc { font-size: 11.5px; color: #94A3B8; margin: 0 0 6px; min-height: 0; }
   .qbOneRule { background: #2A313D; border-left: 3px solid #F28C28; padding: 6px 9px; border-radius: 3px; margin: 6px 0; color: #F1F5F9; line-height: 1.45; }
   .qbHelpBtns { flex-wrap: wrap; }
   .qbMore { margin-top: 8px; }
@@ -150,6 +155,17 @@
     <div id="qbModal">
       <div class="qbHead"><h3>Quick Build</h3><button type="button" id="qbClose" class="qbX" title="Close. What you typed is kept.">&times;</button></div>
       <p class="hint">Type ifm part numbers (suggestions appear as you type), check the preview, then build. Everything is capitalised for you.</p>
+      <div class="qbFiles">
+        <span class="qbDim">Scenarios:</span>
+        <select id="qbScenario" title="Ready-made systems from the team"><option value="">Choose a scenario...</option></select>
+        <button type="button" id="qbScenarioLoad" title="Fill the boxes with the chosen scenario">Load</button>
+        <span class="qbSep"></span>
+        <button type="button" id="qbOpenFile" title="Open a Quick Build file (.qb.json) a colleague sent you, or one you saved">Open file...</button>
+        <button type="button" id="qbSaveFile" title="Save what is typed as a small file you can keep or send by email or Teams">Save to file</button>
+        <label class="qbCheck" title="Off by default, so a file or link you pass on does not show the customer or your discount"><input type="checkbox" id="qbFilePrivate" style="width:auto;margin:0;" /> include customer and discount</label>
+        <input type="file" id="qbFileInput" accept=".json,application/json" style="display:none" />
+      </div>
+      <div id="qbScenarioDesc"></div>
       <details class="qbHelp" id="qbHelp">
         <summary>How to type it - cheat sheet, five steps and examples</summary>
         <div class="qbOneRule"><b>The one rule:</b> outside the brackets plugs into the master. Inside the brackets hangs off the part before it. <code>@</code> is the cable that part is connected with, going toward the master.<br>
@@ -2125,6 +2141,7 @@
   document.getElementById("btnQuickBuild").addEventListener("click", function () {
     qbBackdrop.style.display = "flex";
     // the help opens by itself the first time, so a new user sees the cheat sheet
+    loadScenarios();
     try {
       if (!localStorage.getItem("ifm_qb_help_seen")) { document.getElementById("qbHelp").open = true; localStorage.setItem("ifm_qb_help_seen", "1"); }
     } catch (e) { /* storage blocked: leave the help closed */ }
@@ -2312,6 +2329,112 @@
       el.dispatchEvent(new Event("input", { bubbles: true }));
     });
   });
+  // ---------------------------------------------------------------------
+  // Saving, opening and team scenarios
+  // A Quick Build file (.qb.json) is the typed text, nothing else: it opens in any browser on any PC and is small enough to email or post in Teams.
+  // Team scenarios are listed in scenarios.json next to the page (edited in the repo).
+  // ---------------------------------------------------------------------
+  var QB_FILE_FORMAT = "ifm-quickbuild", QB_FILE_VERSION = 1, QB_DEFAULT_TITLE = "IO-Link System Architecture";
+
+  function typedAnything() {
+    return ["qbPlc", "qbPsu", "qbMaster", "qbSensors"].some(function (id) { return document.getElementById(id).value.trim(); });
+  }
+
+  // fills the boxes from a plain object (a file or a scenario); customer and discount are only touched when the object has them
+  function applySpec(o, label) {
+    var text = function (v) { return typeof v === "string" ? v.slice(0, 5000) : ""; };
+    document.getElementById("qbPlc").value = text(o.plc);
+    document.getElementById("qbPsu").value = text(o.psu);
+    document.getElementById("qbMaster").value = text(o.master);
+    document.getElementById("qbSensors").value = text(o.sensors);
+    document.getElementById("qbTitle").value = text(o.title) || text(o.name) || QB_DEFAULT_TITLE;
+    if (typeof o.customer === "string") document.getElementById("qbCustomer").value = text(o.customer);
+    if (typeof o.discount === "string" || typeof o.discount === "number") document.getElementById("qbDiscount").value = String(o.discount).slice(0, 10);
+    hideSuggest();
+    schedulePreview();
+    toast("Loaded " + label + ". Check the preview, then Build Diagram.", "success", 4500);
+  }
+
+  function qbFileName(title) {
+    var s = String(title || "").replace(/[^A-Za-z0-9 _-]+/g, "-").replace(/\s+/g, " ").replace(/^[\s-]+|[\s-]+$/g, "").slice(0, 60);
+    return (s || "quick-build") + ".qb.json";
+  }
+
+  document.getElementById("qbSaveFile").addEventListener("click", function () {
+    var spec = readSpec();
+    if (!typedAnything()) { toast("Type something first. There is nothing to save yet.", "error", 4000); return; }
+    var data = { format: QB_FILE_FORMAT, version: QB_FILE_VERSION, name: spec.title.trim() || QB_DEFAULT_TITLE,
+      plc: spec.plc.trim(), psu: spec.psu.trim(), master: spec.master.trim(), sensors: spec.sensors.trim(), title: spec.title.trim() || QB_DEFAULT_TITLE };
+    if (document.getElementById("qbFilePrivate").checked) {
+      if (spec.customer.trim()) data.customer = spec.customer.trim();
+      if (String(spec.discount).trim()) data.discount = String(spec.discount).trim().replace(/%/g, "");
+    }
+    data.savedAt = new Date().toISOString();
+    var name = qbFileName(data.name), url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2) + "\n"], { type: "application/json" }));
+    var a = document.createElement("a");
+    a.href = url; a.download = name; document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    setTimeout(function () { URL.revokeObjectURL(url); }, 2000);
+    toast("Saved " + name + " to your Downloads folder. Send it by email or Teams; your colleague opens it with Open file.", "success", 6000);
+  });
+
+  document.getElementById("qbOpenFile").addEventListener("click", function () {
+    var inp = document.getElementById("qbFileInput");
+    inp.value = "";
+    inp.click();
+  });
+  document.getElementById("qbFileInput").addEventListener("change", function (e) {
+    var file = e.target.files && e.target.files[0];
+    if (!file) return;
+    if (file.size > 200000) { toast("That file is too large to be a Quick Build file.", "error", 5000); return; }
+    var rd = new FileReader();
+    rd.onload = function () {
+      var o;
+      try { o = JSON.parse(String(rd.result || "")); } catch (err) { o = null; }
+      if (!o || typeof o !== "object" || Array.isArray(o) || o.format !== QB_FILE_FORMAT) {
+        toast("This is not a Quick Build file. Open a file that was made with Save to file.", "error", 6000); return;
+      }
+      if (!["plc", "psu", "master", "sensors"].some(function (k) { return typeof o[k] === "string" && o[k].trim(); })) { toast("This Quick Build file is empty.", "error", 5000); return; }
+      if (typedAnything() && !window.confirm("Replace what is typed in the boxes with the contents of " + file.name + "?")) return;
+      applySpec(o, file.name);
+      if (Number(o.version) > QB_FILE_VERSION) toast("This file was made with a newer version of Quick Build. Loaded what could be read.", "error", 6000);
+    };
+    rd.onerror = function () { toast("The file could not be read.", "error", 5000); };
+    rd.readAsText(file);
+  });
+
+  var scenarioList = null;
+  function loadScenarios() {
+    if (scenarioList) return Promise.resolve(scenarioList);
+    var url = (location.protocol === "http:" || location.protocol === "https:") ? "scenarios.json" : (BASE_URL + "scenarios.json");
+    return fetch(url).then(function (r) { if (!r.ok) throw new Error("no scenarios"); return r.json(); }).then(function (j) {
+      scenarioList = (j && Array.isArray(j.scenarios) ? j.scenarios : []).filter(function (s) { return s && typeof s.name === "string"; });
+      var sel = document.getElementById("qbScenario"), groups = {}, order = [];
+      scenarioList.forEach(function (s, i) {
+        var g = typeof s.group === "string" && s.group ? s.group : "Scenarios";
+        if (!groups[g]) { groups[g] = document.createElement("optgroup"); groups[g].label = g; order.push(g); }
+        var o = document.createElement("option"); o.value = String(i); o.textContent = s.name; groups[g].appendChild(o);
+      });
+      order.forEach(function (g) { sel.appendChild(groups[g]); });
+      return scenarioList;
+    }).catch(function () {
+      // no list available: hide the scenario controls, keep the file buttons
+      ["qbScenario", "qbScenarioLoad"].forEach(function (id) { document.getElementById(id).style.display = "none"; });
+      document.querySelector(".qbFiles .qbDim").style.display = "none";
+      scenarioList = [];
+      return scenarioList;
+    });
+  }
+  document.getElementById("qbScenario").addEventListener("change", function () {
+    var s = scenarioList && scenarioList[Number(this.value)];
+    document.getElementById("qbScenarioDesc").textContent = s && s.description ? s.description : "";
+  });
+  document.getElementById("qbScenarioLoad").addEventListener("click", function () {
+    var v = document.getElementById("qbScenario").value, s = v !== "" && scenarioList && scenarioList[Number(v)];
+    if (!s) { toast("Choose a scenario in the list first.", "error", 3500); return; }
+    if (typedAnything() && !window.confirm("Replace what is typed in the boxes with the scenario \"" + s.name + "\"?")) return;
+    applySpec(s, "\"" + s.name + "\"");
+  });
+
   // Example 4: a hub with three styles of splitter (orange M12, white food-grade, and one typed as a device with a labelled cable to it), a Y cable, and an
   // L-coded power Y splitter between the supply and the switch / master
   document.getElementById("qbEx4").addEventListener("click", function () {
@@ -2360,8 +2483,9 @@
     if (spec.master.trim()) params.set("master", spec.master.trim());
     if (spec.sensors.trim()) params.set("sensors", spec.sensors.trim().replace(/[\r\n]+/g, ","));
     if (spec.title.trim() && spec.title.trim() !== "IO-Link System Architecture") params.set("title", spec.title.trim());
-    if (spec.customer.trim()) params.set("customer", spec.customer.trim());
-    if (String(spec.discount).trim()) params.set("discount", String(spec.discount).trim().replace(/%/g, ""));
+    var withPrivate = document.getElementById("qbFilePrivate").checked;
+    if (withPrivate && spec.customer.trim()) params.set("customer", spec.customer.trim());
+    if (withPrivate && String(spec.discount).trim()) params.set("discount", String(spec.discount).trim().replace(/%/g, ""));
     var shareUrl = BASE_URL + "quote-editor-beta.html?" + params.toString();
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(shareUrl).then(function () { toast("Share / Copilot link copied to clipboard!", "success", 4000); });

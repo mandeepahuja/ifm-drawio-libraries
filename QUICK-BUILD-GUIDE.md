@@ -48,7 +48,7 @@ Not sure what to type? Open **How to type it** inside the window and click an ex
 - **A sensor behind an adapter, an accessory on a sensor, two sensors on one port, splitters and Y cables:** see the [advanced rules](QUICK-BUILD-ADVANCED.md).
 - **Which sensors go on which master, and on which port:** see *Several masters and ports* below.
 - **Add to an existing diagram:** tick *Append as a new skid / zone*. Your current diagram stays and the new zone is added beside it.
-- **Share your setup:** **Copy Share Link** gives a link that rebuilds the same diagram for a colleague.
+- **Save, open and share:** see *Save, open and share* below.
 
 ### Several masters and ports
 
@@ -74,6 +74,24 @@ Good to know:
 - `DI` and `DO` are drawn as grey boxes. They have no part number, so they are not in the quote. Quick Build warns if a digital signal does not fit its port (the Class A and B rules are in the [advanced rules](QUICK-BUILD-ADVANCED.md#2-digital-signals-and-port-classes)).
 - A port number that does not exist, or is used twice, gives a warning and that device goes on a free port instead.
 - `2x AL1422(...)` puts the brackets on the first master only. List masters separately when they differ.
+
+---
+
+### Save, open and share
+
+At the top of the Quick Build window:
+
+| Button | What it does |
+|---|---|
+| **Scenarios** + **Load** | Fills the boxes with a ready-made system from the team (pump skid, conveyor hub, splitters, control cabinet ...). Pick one, read the one-line description, click **Load**, change the part numbers and build. |
+| **Save to file** | Saves what is typed as a small file, for example `Acme line 3.qb.json`, in your Downloads folder. Keep it, or send it by email or Teams. |
+| **Open file...** | Opens a `.qb.json` file (yours or one a colleague sent) and fills the boxes. Then check the Preview and click **Build Diagram**. |
+| **Copy Share Link** | A link that opens the page and builds the same diagram, with no file to send. |
+
+- **Customer and discount are left out by default.** Tick *include customer and discount* if you want them in the file or link. Think about who you are sending it to: the discount % is part of what you would pass on.
+- A Quick Build file holds only the text you typed. It has no prices or diagram, so it is tiny and always rebuilds with the current catalog.
+- If the boxes already have text, Open and Load ask before they replace it.
+- To use a file a colleague sent, they attach the `.qb.json` file to the message; you save it anywhere and use **Open file...**.
 
 ---
 

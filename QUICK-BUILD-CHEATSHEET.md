@@ -54,5 +54,7 @@ The quote for step 5 has `EVC354` x5, `E12283` x1 and `EBC113` x1.
 - **Cables:** after `@`, type a length (`5m`), words (`m12 5p`), or part of a part number (`EVC35`) to search the catalog.
 - **Not sure how to write it?** Open *How to type it* in the Quick Build window and click an example. Then change the part numbers.
 - **Draw it by hand instead:** put the shapes on the canvas and click **Auto-Wire**.
+- **Start from a ready-made system:** pick one under *Scenarios* in the Quick Build window and click **Load**.
+- **Keep or send your own:** **Save to file** makes a small `.qb.json` file; a colleague opens it with **Open file...**.
 
 More: the [full guide](QUICK-BUILD-GUIDE.md), and [advanced rules](QUICK-BUILD-ADVANCED.md) (port classes, splitters, power splitters, adapters, IoT gateways).

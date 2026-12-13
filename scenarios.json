@@ -1,0 +1,85 @@
+{
+  "version": 1,
+  "scenarios": [
+    {
+      "group": "Process",
+      "name": "Pump skid: pressure, flow and temperature",
+      "description": "Pressure before and after a pump, a flow meter and a temperature transmitter on one IO-Link master, with every cable named.",
+      "plc": "CONTROLLOGIX",
+      "psu": "DN4012",
+      "master": "AL1422 @ E12283 | EVC354",
+      "sensors": "2x PN2094 @ EVC354, SM6020 @ EVC354, TN2105 @ EVC354",
+      "title": "Pump skid"
+    },
+    {
+      "group": "Process",
+      "name": "Mounting and process-connection accessories",
+      "description": "Sensors with their mounting clamp, adapter and gasket drawn from the ifm.com accessory pictures (needs an internet connection).",
+      "plc": "CONTROLLOGIX",
+      "psu": "DN4012",
+      "master": "AL1422",
+      "sensors": "PN2094(E10014), SM6020(E30124 @ EVC001), O6D100(E10015), 2x PN2515(E20717)",
+      "title": "Sensors with accessories"
+    },
+    {
+      "group": "Machine",
+      "name": "Conveyor: eight inductive sensors on a hub",
+      "description": "An AL2301 hub on one master port takes eight standard inductive sensors. A laser distance sensor and a pressure sensor use master ports.",
+      "plc": "CONTROLLOGIX",
+      "psu": "DN4012",
+      "master": "AL1422",
+      "sensors": "AL2301(8x IFS213), O6D100, PN2094",
+      "title": "Conveyor"
+    },
+    {
+      "group": "Machine",
+      "name": "Two sensors on every hub port",
+      "description": "Sixteen inductive sensors on one AL2301: + puts two sensors on the same port.",
+      "plc": "CONTROLLOGIX",
+      "psu": "DN4012",
+      "master": "AL1422",
+      "sensors": "AL2301(8x IFS213+IFS213)",
+      "title": "Hub with two sensors per port"
+    },
+    {
+      "group": "Machine",
+      "name": "Splitters with every cable named",
+      "description": "Eight A-coded splitters on an AL2301: the port cable and one cable to each sensor, all counted once in the quote.",
+      "plc": "CONTROLLOGIX",
+      "psu": "DN4012",
+      "master": "AL1422",
+      "sensors": "AL1422(AL2301(8x EBC113(IF6123 @ EVC001, IF6123 @ EBC001) @ EVC001))",
+      "title": "Hub with splitters"
+    },
+    {
+      "group": "Machine",
+      "name": "Y cables and a power splitter",
+      "description": "Three splitter styles, a Y cable, and an L-coded power splitter between the supply and the devices.",
+      "plc": "CONTROLLOGIX, AL3050",
+      "psu": "DN4012, E12788",
+      "master": "AL1422",
+      "sensors": "AL1422(AL2301(2x IF6123+IF6123 @ EBC113, IF6123+IF6123 @ EBF007, IF6123+IF6123 @ EVC682, EBT006(IF6123, IF6123) @ EVC003), PN2094)",
+      "title": "Splitters and Y cables"
+    },
+    {
+      "group": "Condition monitoring",
+      "name": "Vibration monitoring with mounts",
+      "description": "Four vibration sensors, two with a magnetic mount in the brackets (a mount typed on its own is never wired).",
+      "plc": "CONTROLLOGIX",
+      "psu": "DN4012",
+      "master": "AL1422",
+      "sensors": "2x VVB306, 2x VVB306(E30449)",
+      "title": "Vibration monitoring"
+    },
+    {
+      "group": "Cabinet",
+      "name": "Control cabinet: CR1204 display, switch and two masters",
+      "description": "A CR1204 display and an AL3150 switch with two AL1602 masters, a power splitter on the supply, and cable part numbers on every link.",
+      "plc": "CR1204 @ EVC904 | EVCA40, AL3150 @ EVC925",
+      "psu": "DN4237, E12787 @ E12772",
+      "master": "AL1602 @ EVC904 | EVCA40, AL1602 @ EVC904 | EVCA40",
+      "sensors": "AL1602(4x PN2515, LDH292, AL2384(4x TSM701), DO+DO), AL1602(UGT594, TP3237(TSM701), SUC301, SBY257, LDH292, PN2515, DO+DO, AL2350)",
+      "title": "Control cabinet"
+    }
+  ]
+}
