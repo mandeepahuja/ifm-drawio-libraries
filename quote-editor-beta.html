@@ -6,7 +6,7 @@
 <title>BETA - ifm Architecture &amp; Quote Generator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
-<script src="diagram-engine-v2.js?v=19"></script>
+<script src="diagram-engine-v2.js?v=20"></script>
 <style>
   :root {
     --ifm-orange: #F28C28;
@@ -1981,16 +1981,6 @@
     while ((m = re.exec((rec && rec.d) || ""))) if (out.indexOf(m[2]) < 0) out.push(m[2]);
     return out;
   }
-  // "BBBBAAAA" -> "X1-X4 B, X5-X8 A"
-  function classRuns(cls) {
-    var out = [], i = 0;
-    while (i < cls.length) {
-      var j = i; while (j + 1 < cls.length && cls[j + 1] === cls[i]) j++;
-      out.push((j > i ? "X" + (i + 1) + "-X" + (j + 1) : "X" + (i + 1)) + " " + (cls[i] === "X" ? "A or B" : cls[i]));
-      i = j + 1;
-    }
-    return out.join(", ");
-  }
   function portSummary(T) {
     if (!T) return "";
     var kind = { master: "IO-Link master", fbio: "Ethernet module with digital ports (no IO-Link)", hub: "IO-Link module", switch: "Ethernet switch", psu: "Power supply" }[T.t] || "";
@@ -2001,13 +1991,18 @@
     if (T.aux) parts.push("AUX 24 V (M12 " + T.aux.c + ")");
     if (T.outs) parts.push(T.outs.n + " output socket" + (T.outs.n === 1 ? "" : "s") + " (M12 " + T.outs.c + ")");
     if (T.io) {
-      var fn = T.io.fn || "", kinds = [];
-      if (fn && /^I+$/.test(fn)) kinds.push("inputs only"); else if (fn && /^O+$/.test(fn)) kinds.push("outputs only");
-      else if (fn && /[IO]/.test(fn) && /B/.test(fn) === false) kinds.push("X1-X" + (fn.indexOf("I") === 0 ? fn.lastIndexOf("I") + 1 : fn.lastIndexOf("O") + 1) + " " + (fn[0] === "I" ? "inputs" : "outputs") + ", the rest " + (fn[0] === "I" ? "outputs" : "inputs"));
-      var sg = [];
+      // the ports and what the pins of each carry, as the datasheet gives them
+      var gs = T.io.g || [], at = 0, segs = [], sg = [];
+      gs.forEach(function (g) {
+        var a1 = at + 1, b1 = at + g.n;
+        var pins = Object.keys(g.p).sort().map(function (k) { return "pin " + k + " " + g.p[k].map(function (x) { return x === "IOL" ? "IO-Link" : (x === "TEMP" ? "PT100 / PT1000 / J, K thermocouple" : x); }).join("/"); }).join(", ");
+        var cl = T.io.cls && T.io.cls[at] && T.io.cls[at] !== "?" && T.io.cls[at] !== "X" ? "Class " + T.io.cls[at] + ", " : "";
+        segs.push((g.n > 1 ? "X" + a1 + "-X" + b1 : "X" + a1) + " (" + cl + pins + ")");
+        at = b1;
+      });
       if (T.cap && T.cap.di) sg.push(T.cap.di + " DI"); if (T.cap && T.cap.do) sg.push(T.cap.do + " DO");
-      if (T.cap && T.cap.ai) sg.push(T.cap.ai + " AI" + (T.io.ai ? " (pin " + T.io.ai + ")" : "")); if (T.cap && T.cap.ao) sg.push(T.cap.ao + " AO");
-      parts.push(T.io.n + (T.t === "master" ? " IO-Link ports" + (T.io.cls ? ": " + classRuns(T.io.cls) : "") : " ports") + (T.io.spp > 1 && T.t !== "master" ? ", 2 signals each" : "") + (kinds.length ? ", " + kinds.join(", ") : "") + (sg.length ? " (" + sg.join(", ") + ")" : ""));
+      if (T.cap && T.cap.ai) sg.push(T.cap.ai + " AI"); if (T.cap && T.cap.ao) sg.push(T.cap.ao + " AO");
+      parts.push(T.io.n + (T.t === "master" ? " IO-Link ports: " : " ports: ") + segs.join("; ") + (sg.length ? " [" + sg.join(", ") + "]" : ""));
     }
     return parts.filter(Boolean).join(" · ");
   }

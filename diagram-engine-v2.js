@@ -49,6 +49,25 @@
   function setPortTable(t) { PT = t || {}; }
   function tableFor(label) { return PT[String(label || "").toUpperCase().replace(/\s+/g, "")] || null; }
 
+  // A port's pins carry signals: DI, DO, AI, AO, IOL (IO-Link C/Q) or TEMP (the datasheet, per pin). A device needs: IOL (an IO-Link device), IN (a
+  // standard sensor: a DI, or an AI / TEMP on a module that has them), or DI / DO / AI / AO. Every signal needs a pin of its own.
+  function pinTakes(sig, kinds) {
+    if (sig === "IN") return kinds.indexOf("DI") >= 0 || kinds.indexOf("AI") >= 0 || kinds.indexOf("TEMP") >= 0;
+    return kinds.indexOf(sig) >= 0;
+  }
+  function fitSignals(sigs, pins) {
+    function go(i, used) {
+      if (i === sigs.length) return true;
+      for (var j = 0; j < pins.length; j++) {
+        if (used[j] || !pinTakes(sigs[i], pins[j])) continue;
+        used[j] = true;
+        if (go(i + 1, used)) return true;
+        used[j] = false;
+      }
+      return false;
+    }
+    return go(0, []);
+  }
   var NOIOL = {};
   function setNonIoLink(list) { NOIOL = {}; (list || []).forEach(function (p) { NOIOL[String(p).toUpperCase()] = 1; }); }
 
@@ -442,6 +461,8 @@
           }
         }
       });
+      var hasPins = !!(m.ports.table && m.ports.table.io && m.ports.table.io.g);
+      if (hasPins) { noDo = false; doOnA = []; noFreeB = false; tooMany = []; }
       if (noDo) warnings.push(m.label + " is a Class A master: a port can drive only one digital output (DO, on pin 4 instead of IO-Link). Two DO on one port need a Class B port (AL14 / AL15 X1 to X4, AL12, AL16).");
       if (doOnA.length) warnings.push(m.label + ": two digital outputs on one port need a Class B port (X1 to X4). X5 to X8 are Class A and take one DO: " + doOnA.join(", ") + ".");
       if (noFreeB) warnings.push(m.label + " has no free Class B port (X1 to X4) left for two digital outputs (DO+DO).");
@@ -450,6 +471,24 @@
 
     // what the ports of each module can do, from its datasheet: output-only and input-only ports, analog inputs and outputs, Ethernet modules
     function sigOf(k) { var u = String(k.label).toUpperCase(); return /^(DI|DO|AI|AO)(\+(DI|DO|AI|AO))*$/.test(u) ? u.split("+") : null; }
+    // the cable kind a device gets on a port (blue standard cable or black IO-Link) and the signals it needs from the port's pins
+    function kindFor(k, dio) { return dio || k.splitInfo || (k.role === "sensor" && !(k.ports && k.ports.behind && k.ports.behind.length) && isStandardSensor(k.label)) ? "sio" : "io"; }
+    function occSignals(k, kind) {
+      var g = sigOf(k);
+      if (g) return g.slice();
+      if (k.role === "hub") return ["IOL"];
+      var out = [];
+      if (k.splitInfo) { var nb = (k.behind || []).length || 2; for (var q = 0; q < nb; q++) out.push("IN"); }
+      else out.push(kind === "io" ? "IOL" : "IN");
+      (k.riders || []).forEach(function (r) { var rg = sigOf(r); if (rg) out = out.concat(rg); else out.push("IN"); });
+      return out;
+    }
+    function groupPins(T, i) {
+      var G = T && T.io && T.io.g, c = 0;
+      if (!G) return null;
+      for (var g = 0; g < G.length; g++) { c += G[g].n; if (i < c) return Object.keys(G[g].p).sort().map(function (key) { return G[g].p[key]; }); }
+      return null;
+    }
     masters.concat(placedHubs).forEach(function (P) {
       var T = P.ports.table;
       if (!T || !T.io) return;
@@ -462,11 +501,6 @@
       var canIn = fn ? (fn.match(/[IB]/g) || []).length : P.ports.io.length, canOut = fn ? (fn.match(/[OB]/g) || []).length : P.ports.io.length;
       if (fn && canIn === 0 && ins && T.t === "hub") warnings.push(P.label + " is an output module: it has no input ports, so " + ins + " sensor" + (ins === 1 ? "" : "s") + "/DI cannot be wired to it.");
       else if (T.t === "hub" && T.io.fn && canOut === 0 && outs) warnings.push(P.label + " is an input module: it has no outputs, so " + outs + " DO cannot be wired to it.");
-      if (P.ports.fbio && fn) {
-        var nIn = (fn.match(/[IB]/g) || []).length, nOut = (fn.match(/[OB]/g) || []).length;
-        if (ins > nIn) warnings.push(P.label + " has " + nIn + " input port" + (nIn === 1 ? "" : "s") + " (the others are output ports), but " + ins + " sensors/DI are wired to it.");
-        if (outs > nOut) warnings.push(P.label + " has " + nOut + " output port" + (nOut === 1 ? "" : "s") + " (the others are input ports), but " + outs + " DO are wired to it.");
-      }
       if (ai && !(T.cap && T.cap.ai)) warnings.push(P.label + " has no analog inputs, so " + ai + " AI cannot be wired to it. Use a hub with analog inputs (e.g. AL2605).");
       else if (ai && T.cap && ai > T.cap.ai) warnings.push(P.label + " has " + T.cap.ai + " analog inputs, but " + ai + " AI are wired to it.");
       if (ao && !(T.cap && T.cap.ao)) warnings.push(P.label + " has no analog outputs, so " + ao + " AO cannot be wired to it.");
@@ -498,11 +532,15 @@
         var tk = tableFor(k.label);
         if (tk && tk.need === "B" && T.io.cls) { var pb = nextPort(function (i) { return /[BX]/.test(T.io.cls[i - 1] || ""); }); if (pb) k.portNo = pb; }
       });
-      if (m.ports.fbio && T.io.fn && /I/.test(T.io.fn) && /O/.test(T.io.fn)) {
+      // a device that needs more than one pin, or that needs a particular kind of pin, goes to a port whose pins fit (a Class B port has an output on
+      // pin 2, a Class A port an input; an AL4202 has output ports and input ports)
+      var mixed = !!(T.io.g && T.io.g.some(function (g) { return g.f !== T.io.g[0].f; }));
+      if (T.io.g) {
         m.kids.forEach(function (k) {
-          if (k.portNo) return;
-          var sg = sigOf(k), outOnly = !!(sg && sg.length && sg.every(function (x) { return x === "DO" || x === "AO"; }));
-          var pf = nextPort(function (i) { var f = T.io.fn[i - 1]; return outOnly ? (f === "O" || f === "B") : (f === "I" || f === "B"); });
+          if (k.portNo || k.role === "hub") return;
+          var sg = occSignals(k, kindFor(k, !!m.ports.fbio));
+          if (sg.length < 2 && !mixed) return;
+          var pf = nextPort(function (i) { var pins = groupPins(T, i - 1); return !pins || fitSignals(sg, pins); });
           if (pf) k.portNo = pf;
         });
       }
@@ -1152,6 +1190,13 @@
     function ioCables(P, part, isHub) {
       // a hub is itself one IO-Link device; its ports take standard (non IO-Link) sensors on plain M12 cables
       var dio = isHub || !!(P.ports && P.ports.fbio);      // an Ethernet module has no IO-Link: every sensor is a standard sensor on a plain cable
+      function mark(k, port) {
+        var ix = P.ports.io.indexOf(port);
+        if (ix < 0) return;
+        k._ix = ix;
+        var use = P._use || (P._use = {});
+        (use[ix] = use[ix] || []).push({ k: k, sigs: occSignals(k, kindOf(k)) });
+      }
       var ik = dio ? "sio" : "io", ic = dio ? COLORS.sio : COLORS.io;
       // the standard (blue) cable goes to every hub sensor, splitter and sensor without IO-Link; an adapter or hub keeps the IO-Link cable
       function kindOf(k) { return dio || k.splitInfo || (k.role === "sensor" && !(k.ports && k.ports.behind && k.ports.behind.length) && isStandardSensor(k.label)) ? "sio" : "io"; }
@@ -1161,6 +1206,7 @@
       part.top.forEach(function (k, i) {
         var kp = k.ports.entry, ka = ab(k, kp), pa = ab(P, topPorts[i]);
         cable(kindOf(k), P, k, colorOf(k), topPorts[i], kp, [{ x: ka.x, y: pa.y }]);
+        mark(k, topPorts[i]);
       });
       var nR = part.right.length;
       part.right.forEach(function (k, i) {
@@ -1175,6 +1221,7 @@
           wps = [{ x: sg, y: pa.y }, { x: sg, y: uy }, { x: ka.x, y: uy }];
         }
         cable(kindOf(k), P, k, colorOf(k), port, kp, wps);
+        mark(k, port);
       });
       var nL = part.left.length;
       part.left.forEach(function (k, i) {
@@ -1190,6 +1237,7 @@
           wps = [{ x: lane, y: pa.y }, { x: lane, y: ry }, { x: sg, y: ry }, { x: sg, y: uy }, { x: ka.x, y: uy }];
         }
         cable(kindOf(k), P, k, colorOf(k), port, kp, wps);
+        mark(k, port);
       });
       // a second sensor on the same port: its cable leaves the same socket
       part.top.concat(part.right, part.left).forEach(function (k) {
@@ -1214,6 +1262,26 @@
           // hub IN port is the cable entry; hub kids use the hub's own IO ports
           ioCables(h, h._part, true);
         }
+      });
+    });
+
+    // the signals on each port against the pins of that port (datasheet): one pin per signal, and only a pin that can carry it
+    var SIGNAME = { IOL: "an IO-Link device", IN: "a sensor", DI: "a DI", DO: "a DO", AI: "an AI", AO: "an AO" };
+    masters.concat(placedHubs).forEach(function (P) {
+      var T = P.ports.table;
+      if (!T || !P._use) return;
+      Object.keys(P._use).forEach(function (key) {
+        var i = parseInt(key, 10), pins = groupPins(T, i), sigs = [], who = [];
+        if (!pins) return;
+        P._use[key].forEach(function (u) { sigs = sigs.concat(u.sigs); who.push(u.k.label); });
+        if (fitSignals(sigs, pins)) return;
+        var cls = T.io.cls && T.io.cls[i] && T.io.cls[i] !== "?" ? (T.io.cls[i] === "X" ? "" : "Class " + T.io.cls[i] + " ") : "";
+        var pinText;
+        var gi = 0, c = 0;
+        for (; gi < T.io.g.length; gi++) { c += T.io.g[gi].n; if (i < c) break; }
+        var pp = T.io.g[gi].p;
+        pinText = Object.keys(pp).sort().map(function (pk) { return "pin " + pk + " " + pp[pk].map(function (x) { return x === "IOL" ? "IO-Link" : x; }).join("/"); }).join(", ");
+        warnings.push(P.label + " X" + (i + 1) + (cls ? " (" + cls + "port)" : "") + " cannot carry " + sigs.map(function (x) { return SIGNAME[x] || x; }).join(" + ") + " (" + who.join(" + ") + "): its pins are " + pinText + ".");
       });
     });
 

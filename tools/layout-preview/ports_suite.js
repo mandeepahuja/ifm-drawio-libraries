@@ -79,7 +79,7 @@ const has = (r, re) => r.warnings.some((w) => re.test(w));
   const m = n("AL4202", "master"), l = [n("CONTROLLOGIX", "plc"), n("DN4012", "psu"), m];
   for (let i = 0; i < 5; i++) l.push(Object.assign(n("PN2094", "sensor"), { masterId: m.id }));
   const r = plan(l);
-  check("AL4202: 4 input ports, 5 sensors", has(r, /AL4202 has 4 input ports.*5 sensors/), r.warnings.join(" | ").slice(0, 120));
+  check("AL4202: more sensors than input ports are refused (5 sensors, 4 input ports)", has(r, /AL4202 X\d cannot carry/), r.warnings.join(" | ").slice(0, 160));
 }
 // AL4202 (X1 to X4 outputs, X5 to X8 inputs): the sensors take X5 to X8, a DO takes X1
 {
@@ -103,7 +103,48 @@ const has = (r, re) => r.warnings.some((w) => re.test(w));
   const r2 = plan([n("CONTROLLOGIX", "plc"), n("DN4012", "psu"), n("AL1340", "master"), n("AL2303", "hub")]);
   check("AL2303 on an AL1340 (class A only): warned", has(r2, /needs a Class B master port/), r2.warnings.join(" | ").slice(0, 120));
 }
-// the old behaviour is untouched where the table says nothing new
+// pins: the AL2350 / AL2250 carry one analog input (pin 2) and one analog output (pin 4) per port
+{
+  const hub = n("AL2350", "hub");
+  const ok = plan([n("CONTROLLOGIX", "plc"), n("DN4012", "psu"), n("AL1422", "master"), hub, Object.assign(dig("AI+AO"), { hubId: hub.id })]);
+  check("AL2350: an AI and an AO share a port", !has(ok, /cannot carry/), ok.warnings.join(" | ").slice(0, 120));
+  const bad = plan([n("CONTROLLOGIX", "plc"), n("DN4012", "psu"), n("AL1422", "master"), hub, Object.assign(dig("AI+AI"), { hubId: hub.id })]);
+  check("AL2350: two AI on one port are refused (one AI pin)", has(bad, /AL2350 X\d cannot carry an AI \+ an AI/), bad.warnings.join(" | ").slice(0, 160));
+  const t = Object.assign(dig("AO"), { hubId: hub.id }), t2 = Object.assign(dig("AO"), { hubId: hub.id });
+  check("AL2350: 4 AI and 4 AO are its capacity", !has(plan([n("CONTROLLOGIX", "plc"), n("DN4012", "psu"), n("AL1422", "master"), hub, t, t2]), /AL2350/));
+}
+// the AL2605: pin 2 takes the analog input, pin 4 does not
+{
+  const hub = n("AL2605", "hub");
+  const ok = plan([n("CONTROLLOGIX", "plc"), n("DN4237", "psu"), n("AL1422", "master"), hub, Object.assign(dig("AI+DI"), { hubId: hub.id })]);
+  check("AL2605: AI + DI on one port is fine", !has(ok, /cannot carry/), ok.warnings.join(" | ").slice(0, 120));
+  const bad = plan([n("CONTROLLOGIX", "plc"), n("DN4237", "psu"), n("AL1422", "master"), hub, Object.assign(dig("AI+AI"), { hubId: hub.id })]);
+  check("AL2605: AI + AI on one port is refused", has(bad, /AL2605 X\d cannot carry an AI \+ an AI/), bad.warnings.join(" | ").slice(0, 160));
+}
+// a Class B port has an output on pin 2 (no second input), a Class A port an input
+{
+  const m = n("AL1422", "master");
+  const onB = plan([n("CONTROLLOGIX", "plc"), n("DN4012", "psu"), m, Object.assign(dig("DI+DI"), { masterId: m.id, portNo: 1 })]);
+  check("AL1422 X1 (Class B): DI + DI is refused", has(onB, /AL1422 X1 \(Class B port\) cannot carry a DI \+ a DI/), onB.warnings.join(" | ").slice(0, 160));
+  const m2 = n("AL1422", "master");
+  const auto = plan([n("CONTROLLOGIX", "plc"), n("DN4012", "psu"), m2, Object.assign(dig("DI+DI"), { masterId: m2.id })]);
+  const k = auto.nodes.filter((x) => x.label === "DI+DI")[0];
+  check("AL1422: DI + DI without a port goes to a Class A port (X5 to X8)", k.portNo >= 5 && !has(auto, /cannot carry/), `X${k.portNo}`);
+  const m3 = n("AL1422", "master");
+  const dd = plan([n("CONTROLLOGIX", "plc"), n("DN4012", "psu"), m3, Object.assign(dig("DO+DO"), { masterId: m3.id, portNo: 6 })]);
+  check("AL1422 X6 (Class A): DO + DO is refused", has(dd, /AL1422 X6 \(Class A port\) cannot carry a DO \+ a DO/), dd.warnings.join(" | ").slice(0, 160));
+  const m4 = n("AL1422", "master");
+  const dd2 = plan([n("CONTROLLOGIX", "plc"), n("DN4012", "psu"), m4, Object.assign(dig("DO+DO"), { masterId: m4.id })]);
+  const k2 = dd2.nodes.filter((x) => x.label === "DO+DO")[0];
+  check("AL1422: DO + DO without a port goes to a Class B port (X1 to X4)", k2.portNo >= 1 && k2.portNo <= 4 && !has(dd2, /cannot carry/), `X${k2.portNo}`);
+}
+// a temperature module has one signal per port
+{
+  const hub = n("AL2384", "hub"), a = Object.assign(n("TSM201", "sensor"), { hubId: hub.id }), b = Object.assign(n("TSM201", "sensor"), { hubId: hub.id, pairOf: a.id });
+  const r = plan([n("CONTROLLOGIX", "plc"), n("DN4012", "psu"), n("AL1422", "master"), hub, a, b]);
+  check("AL2384: two temperature sensors on one port are refused", has(r, /AL2384 carries 1 signal per port/), r.warnings.join(" | ").slice(0, 160));
+}
+// the plain system still wires as before
 {
   const r = plan([n("CONTROLLOGIX", "plc"), n("DN4012", "psu"), n("AL1422", "master"), n("PN2094", "sensor")]);
   check("plain system: master, power, one IO-Link cable", r.stats.pwr === 1 && r.stats.io === 1 && !r.warnings.length, `pwr=${r.stats.pwr} io=${r.stats.io} ${r.warnings.join("|")}`);

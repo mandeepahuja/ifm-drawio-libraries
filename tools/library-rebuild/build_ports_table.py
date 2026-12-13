@@ -70,6 +70,46 @@ def signal_pins(pins):
     return [k for k, t in pins.items() if SIGNAL.search(t) and not NOT_SIGNAL.match(t)]
 
 
+def kinds_of(text, ai_part, typ):
+    """What one pin of a port can carry, from the datasheet text of that pin: DI, DO, AI, AO, IOL (IO-Link C/Q), TEMP (RTD / thermocouple).
+    Supply, FE and unused pins carry nothing.  A master's C/Q pin is also a DI / DO in SIO mode.  Pin 2 of a multipurpose (MP) pin of a module
+    that has analog inputs also carries the analog input (confirmed for the AL2605)."""
+    u = text.strip().upper()
+    if re.search(r"PT100|PT1000|TCK|TCJ", u): return ["TEMP"]
+    if re.match(r"(N\.?C\.?\b|NOT USED|FE\b|FUNCTIONAL EARTH|RESERVED)", u): return []
+    k = []
+    if "IO-LINK" in u: k.append("IOL")
+    if re.search(r"\bAI\b", u): k.append("AI")
+    if re.search(r"\bAO\b", u): k.append("AO")
+    if re.search(r"\bDI\d?\b|DIGITAL INPUT|DATA INPUT|\bIN ?\d\b|\bIN\b|\bI[12]\b|MULTIFUNCTIONAL INPUT|\bI/O\d?\b|\bI1/O1\b", u): k.append("DI")
+    if re.search(r"\bDO\d?\b|DIGITAL OUTPUT|\bOUT ?\d?\b|\bO[12]\b|\bI/O\d?\b|\bI1/O1\b", u): k.append("DO")
+    if "AI" in k and re.search(r"\bIN\b\s*AI", u) and "DI" in k: k.remove("DI")
+    if "AO" in k and re.search(r"\bOUT\b\s*AO", u) and "DO" in k: k.remove("DO")
+    if ai_part and (re.match(r"MP2\b", u) or "MULTIFUNCTIONAL INPUT" in u) and "AI" not in k: k.append("AI")
+    if typ == "master" and "IOL" in k:
+        for x in ("DI", "DO"):
+            if x not in k: k.append(x)
+    return k
+
+
+def group_pins(pp, ai_part, typ):
+    """{pin: [kinds]} of the pins that carry a signal; a temperature module uses all four pins for one signal."""
+    kp = {}
+    for pin, text in pp.items():
+        kk = kinds_of(text, ai_part, typ)
+        if kk: kp[pin] = kk
+    if any("TEMP" in v for v in kp.values()):
+        return {"2": ["TEMP"]}
+    return kp
+
+
+def fn_from(kp, fallback):
+    ks = {x for v in kp.values() for x in v}
+    if not ks: return fallback
+    ins, outs = bool(ks & {"DI", "AI"}), bool(ks & {"DO", "AO"})
+    return "B" if ins and outs else ("I" if ins else ("O" if outs else fallback))
+
+
 def fn_of(sec, sub):
     # the port group's own name decides ("Digital Output X1...X4"); otherwise the section ("inputs / outputs" = either)
     for s in (sub.lower(), sec.lower()):
@@ -165,33 +205,46 @@ def build(part, v):
     if eth["fb"] or eth["iot"]:
         e["eth"] = eth
     if ios:
-        n = 0; fn = ""; cls = {}; pins = {}; coding = ""; spp = 0
+        n = 0; fn = ""; cls = {}; coding = ""; spp = 0; groups = []
+        ai_part = num(a, "Number of analog inputs") > 0
         for p, subs, sec, how in ios:
             for sub, rows in subs or [("", [])]:
                 c = 0
                 if rows and re.match(r"\s*1\s*-\s*(\d+)\s*I/O", " ".join(rows)):
                     c = int(re.match(r"\s*1\s*-\s*(\d+)\s*I/O", " ".join(rows)).group(1))     # "1-16 I/O": 16 terminals (X1.16 and X1.17 are the supply)
                     rows = []
-                    spp = max(spp, 1)
+                    groups.append({"n": c, "p": {"1": ["DI", "DO"]}, "f": "B"})
                 if not c:
                     c = rng(sub) or (rng(rows[0]) if rows else 0)
                 if not c:
                     c = p["n"] if len(subs) <= 1 else 1
                 n += c
-                fn += (fn_of(sec, sub) if how == "io" else "B") * c
                 cls.update(classes(sub))
                 m1 = re.match(r"Port X(\d+)$", sub.strip())
                 if m1:
                     pp0 = pins_of(rows)
                     cls[int(m1.group(1))] = "B" if any("UA" in t for t in pp0.values()) else "A"
                 pp = pins_of(rows)
-                if pp and not pins: pins = pp
-                if pp: spp = max(spp, len(signal_pins(pp)))
+                if pp:
+                    kp = group_pins(pp, ai_part, e["t"])
+                    fb = fn_of(sec, sub) if how == "io" else "B"
+                    groups.append({"n": c, "p": kp, "f": fn_from(kp, fb)})
+                elif not (rows == [] and groups and groups[-1].get("n") == c and groups[-1]["p"] == {"1": ["DI", "DO"]}):
+                    groups.append({"n": c, "p": {}, "f": fn_of(sec, sub) if how == "io" else "B"})
             coding = coding or p["c"]
-        if e.get("terminals") and spp == 2 and e["t"] == "hub":
-            n *= 2; spp = 1      # terminal modules are drawn and counted pin by pin
-        io = {"n": n, "c": coding or "?", "pins": pins, "spp": spp}
+        if e.get("terminals") and e["t"] == "hub":
+            # terminal modules are drawn and counted pin by pin: every terminal is one signal pin
+            for g in groups:
+                if len(g["p"]) > 1:
+                    g["n"] *= len(g["p"])
+                    g["p"] = {"1": sorted({x for v in g["p"].values() for x in v})}
+            n = sum(g["n"] for g in groups)
+        fn = "".join(g["f"] * g["n"] for g in groups)
+        spp = max([len(g["p"]) for g in groups] or [0])
+        io = {"n": n, "c": coding or "?", "spp": spp, "g": groups}
         if e["t"] != "master": io["fn"] = fn
+        ai_pin = [pin for g in groups for pin, v in g["p"].items() if "AI" in v]
+        if ai_pin: io["ai"] = ai_pin[0]
         if cls and e["t"] == "master":
             io["cls"] = "".join(cls.get(i, "?") for i in range(1, n + 1))
         e["io"] = io
@@ -206,8 +259,6 @@ def build(part, v):
         io = e["io"]
         e["cap"]["di"] = sum(io["spp"] for f in io["fn"] if f == "I")
         e["cap"]["do"] = sum(io["spp"] for f in io["fn"] if f == "O")
-    if ai and "io" in e and e["t"] == "hub" and "2" in e["io"]["pins"] and re.search(r"MP|DI", e["io"]["pins"]["2"]):
-        e["io"]["ai"] = "2"       # pin 2 carries the analog input (confirmed for the AL2605; applied to the other MP hubs with analog inputs)
     cls = a.get("Required master port class") or a.get("Master port class")
     if cls and e["t"] == "hub":
         e["need"] = cls.strip()[:1]
