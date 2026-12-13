@@ -509,7 +509,7 @@
         pendingExportMode = "quote";
         // the catalog index tells Auto-Wire which sensors are standard and which displays need a power cordset
         var awXml = msg.xml;
-        fetchCatalogIndex().catch(function () { return null; }).then(function () { autoWireDiagramXml(awXml); });
+        fetchCatalogIndex().catch(function () { return null; }).then(function (idx) { return loadCablePicturesFor(idx, awXml); }).catch(function () { return null; }).then(function () { autoWireDiagramXml(awXml); });
       } else if (pendingExportMode === "quickbuild-append") {
         pendingExportMode = "quote";
         var specToRun = pendingQuickBuildSpec;
@@ -1287,6 +1287,14 @@
 
     // drop every existing cable (and its connector dots) so stale waypoints never survive a re-layout;
     // cable part-number labels are remembered per device pair and put back on the re-routed cable
+    // the pictures of the power cables are drawn again at the new cable positions (their style is kept)
+    var oldCabPics = {};
+    Array.from(root.querySelectorAll("mxCell")).forEach(function (c) {
+      var m = /qbcabpic=([A-Z0-9]+);/.exec(c.getAttribute("style") || ""), g = c.querySelector("mxGeometry");
+      if (c.getAttribute("vertex") !== "1" || !m || !g) return;
+      oldCabPics[m[1]] = { style: c.getAttribute("style"), w: parseFloat(g.getAttribute("width")), h: parseFloat(g.getAttribute("height")) };
+      c.parentNode.removeChild(c);
+    });
     var all = Array.from(root.querySelectorAll("mxCell"));
     var edgeIds = {}, cableLabels = {}, manualLinks = [], toolLinks = {};
     // cables this tool drew itself have generated ids; any other cable was drawn by the user
@@ -1453,6 +1461,11 @@
     }).join("");
     var frag = new DOMParser().parseFromString("<wrap>" + xmlCables + "</wrap>", "text/xml");
     Array.from(frag.documentElement.children).forEach(function (n) { root.appendChild(doc.importNode(n, true)); });
+    placeCablePictures(plan, plan.cables.map(function (c) { return c.label || ""; }), null, function (k) { return oldCabPics[k] || cabPicMeta[k] || null; }).forEach(function (pc, i) {
+      if (!pc) return;
+      var pf = new DOMParser().parseFromString("<wrap>" + cabPicXml(pc, prefix + "cp" + i, 0) + "</wrap>", "text/xml");
+      root.appendChild(doc.importNode(pf.documentElement.firstChild, true));
+    });
 
     var slide = fitPage(plan.bounds.w, plan.bounds.h);
     model.setAttribute("pageWidth", String(slide.w));
@@ -1798,7 +1811,7 @@
   // draw.io puts a cable label at the middle of the cable. On a cable that loops round a sensor, or runs next to another one, that spot is
   // often under another label. Where the middle collides with a device, label or other cable, slide the label along the cable (draw.io geometry x, -1 = start, 1 = end).
   // Returns one value per cable (0 = leave it in the middle).
-  function placeCableLabels(plan, labels) {
+  function placeCableLabels(plan, labels, pics) {
     var pls = Engine.routes(plan).map(function (pl) {
       var segs = [], total = 0;
       for (var k = 1; k < pl.length; k++) {
@@ -1827,6 +1840,7 @@
       fixed.push({ x0: n.x + 2, x1: n.x + n.w - 2, y0: n.y + 2, y1: n.y + n.h - 2 });
       if (n.labelSide) fixed.push(Engine.labelBox(n, n.labelSide));
     });
+    (pics || []).forEach(function (pc) { fixed.push({ x0: pc.x, x1: pc.x + pc.w, y0: pc.y, y1: pc.y + pc.h }); });
     var pos = plan.cables.map(function () { return 0; });
     var boxes = labels.map(function (t, i) { return t && pls[i].total ? boxFor(t, pointAt(pls[i], pls[i].total / 2)) : null; });
     function overlap(a, b) { return a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1; }
@@ -1856,6 +1870,100 @@
       if (best && best.c < cost(b, i)) { boxes[i] = best.box; pos[i] = best.d / r.total * 2 - 1; }
     });
     return pos;
+  }
+
+  // The power cable of an AMP-connector display (E70450, E70451, EC0705, EC0706) is drawn with its ifm.com picture on the cable, because the
+  // picture shows which connector goes on the display. idx.pwrpic is { part: picture id }. The picture is an unlabeled cell tagged qbcabpic=<part>:
+  // the quote reads only cells with a text, so the cable label still counts the part, and Auto-Wire moves the picture with its cable.
+  var cabPicMeta = {};
+  function loadCablePictures(skus) {
+    var pic = (catalogIndexCache && catalogIndexCache.pwrpic) || {};
+    return Promise.all(skus.filter(function (k) { return pic[k] && !cabPicMeta[k]; }).map(function (k) {
+      return loadAccessoryPicture(k, pic[k]).then(function (m) { if (m) cabPicMeta[k] = { style: m.style, w: Math.round(m.w * 0.78), h: Math.round(m.h * 0.78), title: "", points: m.points }; }).catch(function () { return null; });
+    })).then(function () { return null; });
+  }
+  // before Auto-Wire (which is synchronous): fetch the pictures when the diagram holds a display that takes one of these cables
+  function loadCablePicturesFor(idx, xml) {
+    var shown = [];
+    Object.keys((idx && idx.pwr) || {}).forEach(function (c) { shown = shown.concat(idx.pwr[c]); });
+    if (!shown.length || !new RegExp("\\b(" + shown.join("|") + ")\\b").test(xml)) return Promise.resolve(null);
+    return loadCablePictures(Object.keys(idx.pwrpic || {}));
+  }
+  function cablePicSkuOf(label) {
+    var t = String(label || "").replace(/<[^>]*>/g, " "), found = null;
+    Object.keys((catalogIndexCache && catalogIndexCache.pwrpic) || {}).forEach(function (k) { if (!found && new RegExp("\\b" + k + "\\b").test(t)) found = k; });
+    return found;
+  }
+  function cabPicXml(pc, id, offsetX) {
+    var st = String(pc.style).replace(/qbcabpic=[^;]*;?/g, "");
+    return '<mxCell id="' + id + '" value="" style="' + escapeXmlAttr(st + "qbcabpic=" + pc.sku + ";") + '" vertex="1" parent="1"><mxGeometry x="' + Math.round(pc.x + offsetX) +
+      '" y="' + Math.round(pc.y) + '" width="' + Math.round(pc.w) + '" height="' + Math.round(pc.h) + '" as="geometry"/></mxCell>';
+  }
+
+  // One entry per cable: { sku, style, x, y, w, h } or null. The picture sits on the cable next to the display, where it touches no device, label
+  // or other picture and crosses as few other cables as possible. The labels are obstacles too, at labelPos (null = in the middle),
+  // unless labelsMove: the labels are placed afterwards and slide away from the pictures.
+  function placeCablePictures(plan, labels, labelPos, metaFor, labelsMove) {
+    var pls = Engine.routes(plan).map(function (pl) {
+      var segs = [], total = 0;
+      for (var k = 1; k < pl.length; k++) {
+        var len = Math.abs(pl[k].x - pl[k - 1].x) + Math.abs(pl[k].y - pl[k - 1].y);
+        if (len > 0.5) { segs.push({ a: pl[k - 1], b: pl[k], len: len, at: total }); total += len; }
+      }
+      return { segs: segs, total: total };
+    });
+    function pointAt(r, d) {
+      for (var k = 0; k < r.segs.length; k++) {
+        var sg = r.segs[k];
+        if (d <= sg.at + sg.len || k === r.segs.length - 1) {
+          var f = Math.max(0, Math.min(1, (d - sg.at) / sg.len));
+          return { x: sg.a.x + (sg.b.x - sg.a.x) * f, y: sg.a.y + (sg.b.y - sg.a.y) * f };
+        }
+      }
+      return { x: 0, y: 0 };
+    }
+    function overlap(a, b) { return a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1; }
+    var byId = {}, fixed = [], placed = [];
+    plan.nodes.forEach(function (n) {
+      byId[n.id] = n;
+      fixed.push({ x0: n.x + 2, x1: n.x + n.w - 2, y0: n.y + 2, y1: n.y + n.h - 2 });
+      if (n.labelSide) fixed.push(Engine.labelBox(n, n.labelSide));
+    });
+    labels.forEach(function (t, i) {
+      if (labelsMove || !t || !pls[i].total) return;
+      var lines = String(t).split("<br>"), w = 14, h = lines.length * 19 + 8;
+      lines.forEach(function (l) { w = Math.max(w, stripHtmlText(l).length * 9 + 14); });
+      var c = pointAt(pls[i], pls[i].total * (((labelPos && labelPos[i]) || 0) + 1) / 2);
+      fixed.push({ x0: c.x - w / 2, x1: c.x + w / 2, y0: c.y - h / 2, y1: c.y + h / 2 });
+    });
+    function isDisplay(id) { var n = byId[id]; return !!(n && powerCordsetFor(catalogIndexCache, String(n.label || "").toUpperCase())); }
+    var out = plan.cables.map(function () { return null; });
+    plan.cables.forEach(function (c, i) {
+      var sku = cablePicSkuOf(labels[i]), r = pls[i];
+      var atTgt = isDisplay(c.tgt);
+      if (!sku || !r.total || !(atTgt || isDisplay(c.src))) return;
+      var meta = metaFor(sku);
+      if (!meta) return;
+      var half = Math.max(meta.w, meta.h) / 2, best = null;
+      var dMax = Math.max(half + 6, Math.min(r.total - half, 260));
+      for (var d = half + 6; d <= dMax + 0.01; d += 8) {
+        var p = pointAt(r, atTgt ? r.total - d : d);
+        var box = { x0: p.x - meta.w / 2, x1: p.x + meta.w / 2, y0: p.y - meta.h / 2, y1: p.y + meta.h / 2 }, cost = d * 0.01;
+        fixed.concat(placed).forEach(function (f) { if (overlap(box, f)) cost += 10; });
+        pls.forEach(function (o, j) {
+          if (j === i) return;
+          o.segs.forEach(function (sg) {
+            var sb = { x0: Math.min(sg.a.x, sg.b.x) - 1, x1: Math.max(sg.a.x, sg.b.x) + 1, y0: Math.min(sg.a.y, sg.b.y) - 1, y1: Math.max(sg.a.y, sg.b.y) + 1 };
+            if (overlap(box, sb)) cost += 1;
+          });
+        });
+        if (!best || cost < best.cost) best = { cost: cost, box: box };
+      }
+      if (!best) return;
+      placed.push(best.box);
+      out[i] = { sku: sku, style: meta.style, x: best.box.x0, y: best.box.y0, w: meta.w, h: meta.h };
+    });
+    return out;
   }
 
   function cableWarnings(items) {
@@ -2034,7 +2142,9 @@
       addPowerCordsets(idx, items);
       resolveCables(items, pre[1]);
       resolveItems(idx, items, !!spec.allowGuess);
-      var accLoad = loadAccessoryPictures(items);
+      var cabSkus = [];
+      items.forEach(function (it) { (it.cables || []).forEach(function (l) { l.forEach(function (p) { if (idx.pwrpic && idx.pwrpic[p.pn] && cabSkus.indexOf(p.pn) < 0) cabSkus.push(p.pn); }); }); });
+      var accLoad = Promise.all([loadAccessoryPictures(items), loadCablePictures(cabSkus)]);
       var logoHit = !wantAppend && idx.aliases && idx.aliases.IFM_LOGO;
       var need = {};
       items.forEach(function (it) { if (it.hit) need[it.hit[0]] = true; });
@@ -2132,11 +2242,15 @@
           return link ? cableLabelHtml(link) : "";
         }
         var cableLabels = plan.cables.map(cableLabelFor);
-        var labelPos = placeCableLabels(plan, cableLabels);
+        var cabPics = placeCablePictures(plan, cableLabels, null, function (k) { return cabPicMeta[k] || null; }, true);
+        var labelPos = placeCableLabels(plan, cableLabels, cabPics.filter(Boolean));
         plan.cables.forEach(function (c, i) {
           var cc = { src: idPrefix + c.src, tgt: idPrefix + c.tgt, color: c.color, ex: c.ex, ey: c.ey, enx: c.enx, eny: c.eny,
             srcDir: c.srcDir, tgtDir: c.tgtDir, plugStart: c.plugStart, plugEnd: c.plugEnd, wps: c.wps, label: cableLabels[i], labelX: labelPos[i] };
           cells.push(cableToXml(cc, idPrefix + "c" + i, offsetX, 0));
+        });
+        cabPics.forEach(function (pc, i) {
+          if (pc) cells.push(cabPicXml(pc, idPrefix + "cp" + i, offsetX));
         });
 
         var xmlDoc;

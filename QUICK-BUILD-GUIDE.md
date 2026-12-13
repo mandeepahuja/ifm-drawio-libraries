@@ -130,6 +130,7 @@ The Performance displays with the 40-pole AMP connector (CR1074-CR1079, CR1102, 
 
 - The display has one power socket, so use one power cable. Type it to replace the default: `CR1204 @ EVC904 | E70451` (5 m instead of 0.6 m), `| EC0705` (AMP cordset) or `| EC0706` (wirable AMP connector). Two of them, or any other part, gets a warning.
 - `CR1204 @ E70450` is read as the 24 V cable.
+- The cable is drawn with its ifm.com picture next to the display (needs an internet connection when you build), because the picture shows which connector goes on the display. The picture has no text, so the quote counts the part once, from the cable label. Auto-Wire moves the picture with its cable.
 - The list comes from the accessory list of each display on ifm.com (`tools/library-rebuild/survey_hmi_power.py` reads it again). E70450 is the default chosen here; ifm.com does not list it for the CR1213.
 
 ---
