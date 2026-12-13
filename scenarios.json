@@ -74,8 +74,8 @@
     {
       "group": "Cabinet",
       "name": "Control cabinet: CR1204 display, switch and two masters",
-      "description": "A CR1204 display and an AL3150 switch with two AL1602 masters, a power splitter on the supply, and cable part numbers on every link.",
-      "plc": "CR1204 @ EVC904 | EVCA40, AL3150 @ EVC925",
+      "description": "A CR1204 display (its power cordset EC0705 is added automatically) and an AL3150 switch with two AL1602 masters, a power splitter on the supply, and cable part numbers on the other links.",
+      "plc": "CR1204 @ EVC904, AL3150 @ EVC925",
       "psu": "DN4237, E12787 @ E12772",
       "master": "AL1602 @ EVC904 | EVCA40, AL1602 @ EVC904 | EVCA40",
       "sensors": "AL1602(4x PN2515, LDH292, AL2384(4x TSM701), DO+DO), AL1602(UGT594, TP3237(TSM701), SUC301, SBY257, LDH292, PN2515, DO+DO, AL2350)",

@@ -507,7 +507,9 @@
     } else if (msg.event === "export" && msg.format === "xml") {
       if (pendingExportMode === "autowire") {
         pendingExportMode = "quote";
-        autoWireDiagramXml(msg.xml);
+        // the catalog index tells Auto-Wire which sensors are standard and which displays need a power cordset
+        var awXml = msg.xml;
+        fetchCatalogIndex().catch(function () { return null; }).then(function () { autoWireDiagramXml(awXml); });
       } else if (pendingExportMode === "quickbuild-append") {
         pendingExportMode = "quote";
         var specToRun = pendingQuickBuildSpec;
@@ -1442,6 +1444,10 @@
     var prefix = "aw" + Date.now().toString(36) + "_";
     var xmlCables = plan.cables.map(function (c, i) {
       var lbl = cableLabels[c.src + "|" + c.tgt];
+      if (!lbl && c.kind === "pwr") {
+        var ends = [c.src, c.tgt].map(function (id) { return (plan.nodes.filter(function (n) { return n.id === id; })[0] || {}).label; });
+        ends.forEach(function (tok) { var pn = tok && powerCordsetFor(catalogIndexCache, String(tok).toUpperCase()); if (pn) lbl = pn; });
+      }
       if (lbl) c.label = lbl;
       return cableToXml(c, prefix + i, 0, 0);
     }).join("");
@@ -1752,7 +1758,33 @@
     });
   }
 
-  function hasCables(items) { return items.some(function (it) { return !!it.cables; }); }
+  // a display with a power cordset (idx.pwr) is always cabled: the cordset is added when the cable list is read
+  function hasCables(items) { return items.some(function (it) { return !!it.cables || it.role === "cr"; }); }
+
+  // Displays with the 40-pole AMP connector (CR107x, CR110x, CR115x, CR120x, CR1213) cannot be powered without a cordset on it.
+  // idx.pwr is { cordset: [displays] } (survey_hmi_power.py). The cordset is the display's 24 V cable: added when none is typed.
+  var AMP_WIRABLE = ["EC0705", "EC0706"];
+  function powerCordsetFor(idx, token) {
+    var pwr = idx && idx.pwr, pn = null;
+    if (pwr) Object.keys(pwr).forEach(function (c) { if (pwr[c].indexOf(token) >= 0) pn = c; });
+    return pn;
+  }
+  function addPowerCordsets(idx, items) {
+    items.forEach(function (it) {
+      it.pwrNote = null;
+      var pn = it.role === "cr" ? powerCordsetFor(idx, it.token) : null;
+      if (!pn) return;
+      var typed = it.cables || [];
+      if (typed.length > 1) {
+        var has = typed[1].some(function (p) { return AMP_WIRABLE.indexOf(p.pn) >= 0; });
+        if (!has) it.pwrNote = it.token + " is powered through its 40-pole AMP connector: use " + pn + " (cordset) or EC0706 (wirable connector) as its 24 V cable.";
+        return;
+      }
+      // "CR1204 @ EC0705": the cordset was typed on the first link, but it is the 24 V cable
+      if (typed.length === 1 && typed[0].some(function (p) { return p.pn === pn; })) { it.cables = [[], typed[0]]; return; }
+      it.cables = [typed[0] || [], [{ pn: pn, meters: 0, auto: true }]];
+    });
+  }
 
   // masters and switches have two incoming cables (Ethernet, then 24 V); everything else has one
   function linkNames(role) { return (role === "master" || role === "switch" || role === "cr") ? ["Ethernet cable", "24 V cable"] : ["Cable"]; }
@@ -1827,6 +1859,7 @@
   function cableWarnings(items) {
     var out = {};
     items.forEach(function (it) {
+      if (it.pwrNote) out[it.pwrNote] = 1;
       if (!it.cables) return;
       if (it.cables.length > linkNames(it.role).length) out["Only " + linkNames(it.role).length + " cable link(s) can be set for " + it.token + "; the extra ones are ignored."] = 1;
       it.cables.forEach(function (link) {
@@ -1849,6 +1882,7 @@
     Promise.all([fetchCatalogIndex(), hasCables(items) ? fetchCablesIndex().catch(function () { return null; }) : Promise.resolve(null)]).then(function (loaded) {
       var idx = loaded[0], cidx = loaded[1];
       resolveItems(idx, items, spec.allowGuess);
+      addPowerCordsets(idx, items);
       resolveCables(items, cidx);
       var counts = { exact: 0, family: 0, guess: 0, none: 0 };
       var rows = items.filter(function (it) { return !it.hubId; });
@@ -1871,7 +1905,7 @@
         (it.cables || []).slice(0, linkNames(it.role).length).forEach(function (link, li) {
           link.forEach(function (p) {
             cableHtml += '<div class="qbCable"><b>' + htmlEsc(linkNames(it.role)[li]) + ":</b> " + htmlEsc(p.pn) + (p.meters ? " (" + fmtNum(p.meters) + " m)" : "") +
-              (p.leg === "B" ? " - second leg of the same Y cable, counted once" : (p.rec ? " - " + htmlEsc(p.rec.d) + (p.rec.price ? " - $" + p.rec.price.toFixed(2) : "") : ' - <span class="qbBadge bad">Not found</span>')) + "</div>";
+              (p.leg === "B" ? " - second leg of the same Y cable, counted once" : (p.auto ? " (added automatically: the display cannot be powered without it)" : "") + (p.rec ? " - " + htmlEsc(p.rec.d) + (p.rec.price ? " - $" + p.rec.price.toFixed(2) : "") : ' - <span class="qbBadge bad">Not found</span>')) + "</div>";
           });
         });
         html += '<tr><td>' + g.qty + '</td><td>' + htmlEsc(it.token) + (it.hubId ? ' <span class="qbDim">(on hub, standard sensor)</span>' : (it.viaId ? ' <span class="qbDim">(on ' + htmlEsc((items.filter(function (x) { return x.id === it.viaId; })[0] || {}).token || '') + ')</span>' : (it.portNo ? ' <span class="qbDim">(port X' + it.portNo + ')</span>' : ""))) + '</td><td>' + it.role + '</td><td><span class="qbBadge ' + badge[0] + '">' + badge[1] + "</span> " + detail + cableHtml + "</td></tr>";
@@ -1995,6 +2029,7 @@
 
     return Promise.all([fetchCatalogIndex(), hasCables(items) ? fetchCablesIndex().catch(function () { return null; }) : Promise.resolve(null)]).then(function (pre) {
       var idx = pre[0];
+      addPowerCordsets(idx, items);
       resolveCables(items, pre[1]);
       resolveItems(idx, items, !!spec.allowGuess);
       var accLoad = loadAccessoryPictures(items);
