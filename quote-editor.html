@@ -5,7 +5,7 @@
 <title>ifm Architecture &amp; Quote Generator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
-<script src="diagram-engine.js?v=36"></script>
+<script src="diagram-engine.js?v=37"></script>
 <style>
   :root {
     --ifm-orange: #F28C28;
@@ -175,7 +175,7 @@
           <tr><td><code>4x</code></td><td>four of</td><td><code>4x PN2094</code></td></tr>
           <tr><td><code>( )</code></td><td>with ... on it</td><td><code>AL2301(4x IF6123)</code></td></tr>
           <tr><td><code>@</code></td><td>using cable ...</td><td><code>PN2094 @ EVC354</code></td></tr>
-          <tr><td><code>|</code></td><td>and 24 V cable ...</td><td><code>AL1422 @ E12283 | EVC354</code></td></tr>
+          <tr><td><code>|</code></td><td>and 24 V cable ...</td><td><code>AL1422 @ E12283 | EVCA21</code></td></tr>
           <tr><td><code>+</code></td><td>on the same port</td><td><code>IF6123+IF6123</code></td></tr>
           <tr><td><code>-</code>, <code>X5:</code>, <code>DI</code>, <code>DO</code></td><td>empty port, port 5, a switch signal</td><td><code>AL1422(PN2094, -, X5: SM6020)</code></td></tr>
         </table>
@@ -195,11 +195,11 @@
           <tr><td>Several of the same part</td><td><code>4x PN2094</code></td></tr>
           <tr><td>Label the cable to a sensor (also goes in the quote)</td><td><code>PN2094 @ EVC354</code></td></tr>
           <tr><td>Wirable connector plus bulk cable (length in metres)</td><td><code>O6D100 @ EVC810 + E11686 12 m</code></td></tr>
-          <tr><td>Master: Ethernet cable, then 24 V cable</td><td><code>AL1422 @ E12283 | EVC354</code></td></tr>
+          <tr><td>Master: Ethernet cable, then 24 V cable</td><td><code>AL1422 @ E12283 | EVCA21</code></td></tr>
           <tr><td>Sensors on a hub (an IO-Link sensor may go here too: it works as a digital or analog input)</td><td><code>AL2301(4x IF6123)</code></td></tr>
           <tr><td>A sensor behind an IO-Link adapter (e.g. analog sensor)</td><td><code>DP2200(PN2094)</code></td></tr>
           <tr><td>An accessory on a sensor (mounting clamp, adapter, gasket ...): inside the brackets of the sensor, cable optional. About 1,100 mounting and process-connection accessories are drawn with their ifm.com picture (needs an internet connection when you build)</td><td><code>PN2094(E10014) @ EVC354</code></td></tr>
-          <tr><td>Choose what goes on a master's ports, in order X1, X2 ... (<code>-</code> = leave free, <code>DI</code> / <code>DO</code> = plain digital input / output)</td><td><code>AL1422(PN2094, SM6020, -, O6D100, DI, DO)</code></td></tr>
+          <tr><td>Choose what goes on a master's ports, in order X1, X2 ... (<code>-</code> = leave free, <code>DI</code> / <code>DO</code> / <code>AI</code> / <code>AO</code> = plain digital / analog input / output)</td><td><code>AL1422(PN2094, SM6020, -, O6D100, DI, DO)</code></td></tr>
           <tr><td>Two plain signals on one port (<code>+</code> = same port). A Class A port (AL11 / AL13, AL14 / AL15 X5-X8) takes one DO; DO+DO needs Class B (AL14 / AL15 X1-X4)</td><td><code>AL1422(DI+DI, DI+DO, DO+DO)</code></td></tr>
           <tr><td>Two sensors on one hub port (the AL2301 and similar modules have two input pins per port). The AL5121 has 16 pins, one signal each</td><td><code>AL2301(8x IFS213+IFS213)</code>, <code>AL5121(16x IFS213)</code></td></tr>
           <tr><td>Splitter (A-coded Y / T): the two sensors hang on its sockets A and B, and the splitter is drawn. A cable after <code>@</code> goes on the port-to-splitter link</td><td><code>AL2301(IF6123+IF6123 @ EBC113)</code>, <code>AL1422(EBC113(IF6123 @ EVC001, IF6123 @ EVC002) @ EVC003)</code></td></tr>
@@ -238,6 +238,8 @@
         <button type="button" data-ins="-" title="Leave this port empty">- empty</button>
         <button type="button" data-ins="DI" title="A plain digital input">DI</button>
         <button type="button" data-ins="DO" title="A plain digital output">DO</button>
+        <button type="button" data-ins="AI" title="A plain analog input (needs a hub with analog inputs, e.g. AL2605)">AI</button>
+        <button type="button" data-ins="AO" title="A plain analog output (needs a hub with analog outputs, e.g. AL2350)">AO</button>
       </div>
       <div class="section">
         <div class="row">
@@ -1332,7 +1334,7 @@
         var isBlock = !/^text;/.test(style) && /fillColor=/.test(style);
         // a grey box labelled DI, DO or DI+DO (two signals on one port) is a plain digital input / output device
         var digLabel = val.replace(/\s+/g, "").toUpperCase();
-        if (isBlock && /^(DI|DO)(\+(DI|DO))*$/.test(digLabel)) {
+        if (isBlock && /^(DI|DO|AI|AO)(\+(DI|DO|AI|AO))*$/.test(digLabel)) {
           items.push({ cell: c, geo: geo, id: c.getAttribute("id"), val: digLabel, style: style, x: x, y: y, w: w, h: h, points: [[0.5, 0.0]], role: "sensor" });
         } else if (isBlock && (r === "switch" || r === "plc" || r === "gateway")) {
           items.push({ cell: c, geo: geo, id: c.getAttribute("id"), val: val, style: style, x: x, y: y, w: w, h: h, points: [], role: r });
@@ -1499,11 +1501,17 @@
       catalogIndexCache = idx;
       // sensors without any IO-Link on ifm.com are wired with the standard (blue) cable wherever they go
       if (idx.nio && typeof Engine !== "undefined" && Engine.setNonIoLink) Engine.setNonIoLink(idx.nio);
-      return idx;
+      // ports-table.json: what the ports of each master, hub, module, switch and power supply are (from its datasheet)
+      var turl = (location.protocol === "http:" || location.protocol === "https:") ? "ports-table.json" : (BASE_URL + "ports-table.json");
+      return fetch(turl).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; }).then(function (t) {
+        portTableCache = (t && t.p) || {};
+        if (typeof Engine !== "undefined" && Engine.setPortTable) Engine.setPortTable(portTableCache);
+        return idx;
+      });
     });
   }
 
-  var cablesCache = null, partsCache = null;
+  var cablesCache = null, partsCache = null, portTableCache = {};
   // parts-index.json: { asof, p: { SKU: [description, US list price or 0] } } for every part in the libraries
   function fetchPartsIndex() {
     if (partsCache) return Promise.resolve(partsCache);
@@ -1629,7 +1637,7 @@
         if (!piece || /^(-+|none|free|empty)$/i.test(piece)) { pos++; return; }
       }
       if (/^none$/i.test(piece)) return;
-      // "AL1422 @ E12283 | EVC354 (PN2094, SM6020)": cables typed before the brackets mean the same as after them
+      // "AL1422 @ E12283 | EVCA21 (PN2094, SM6020)": cables typed before the brackets mean the same as after them
       var swap = piece.match(/^([^()@]*?)@([^()]*?)\s*\((.*)\)\s*$/);
       if (swap) piece = swap[1].trim() + "(" + swap[3] + ") @ " + swap[2].trim();
       var cables = null;
@@ -1645,7 +1653,7 @@
       if (g) kids = parseEntries(g[2], { ports: !!opts.masterField || Engine.classifyLabel(tok.toUpperCase()) === "master" });
       // two sensors on one port (a hub port has two input pins): "IFS213+IFS213". Plain DI / DO combinations stay one generic box.
       var pair = null, parts = tok.split("+");
-      if (parts.length > 1 && !/^(DI|DO)(\+(DI|DO))*$/i.test(tok.replace(/\s+/g, "")) && parts.every(function (x) { return /^[A-Za-z0-9!-]{2,}$/.test(x.trim()); })) {
+      if (parts.length > 1 && !/^(DI|DO|AI|AO)(\+(DI|DO|AI|AO))*$/i.test(tok.replace(/\s+/g, "")) && parts.every(function (x) { return /^[A-Za-z0-9!-]{2,}$/.test(x.trim()); })) {
         pair = parts.slice(1).map(function (x) { return x.trim().toUpperCase(); });
         tok = parts[0].trim();
       }
@@ -1715,12 +1723,12 @@
 
   function resolveItems(idx, items, allowGuess) {
     items.forEach(function (it) {
-      // DI / DO: a plain digital input or output on a master port; no part number, so it is drawn as a grey box.
-      // "DI+DO" is two signals on the same port (a port has two signal pins)
-      if (/^(DI|DO)(\+(DI|DO))*$/.test(it.token)) {
-        var sigs = it.token.split("+"), nDi = sigs.filter(function (s) { return s === "DI"; }).length, nDo = sigs.length - nDi;
+      // DI / DO / AI / AO: a plain digital or analog input or output on a port; no part number, so it is drawn as a grey box.
+      // "DI+DO" is two signals on the same port (a port has two signal pins; an analog input is on pin 2)
+      if (/^(DI|DO|AI|AO)(\+(DI|DO|AI|AO))*$/.test(it.token)) {
+        var sigs = it.token.split("+"), names = { DI: "digital input", DO: "digital output", AI: "analog input", AO: "analog output" };
         it.status = "exact"; it.via = ""; it.hit = null; it.guessHit = null; it.generic = true;
-        it.matched = (sigs.length === 1 ? (nDi ? "Digital input" : "Digital output") : "Two digital signals on one port (" + (nDi ? nDi + " in" : "") + (nDi && nDo ? ", " : "") + (nDo ? nDo + " out" : "") + ")") + " (standard device, no part number)";
+        it.matched = (sigs.length === 1 ? names[sigs[0]].charAt(0).toUpperCase() + names[sigs[0]].slice(1) : "Two signals on one port (" + sigs.join(" + ") + ")") + " (standard device, no part number)";
         return;
       }
       // an accessory (bracket, adapter, gasket ...) that is not in a library: drawn with its ifm.com picture
@@ -1801,7 +1809,7 @@
   }
 
   // masters and switches have two incoming cables (Ethernet, then 24 V); everything else has one
-  function linkNames(role) { return (role === "master" || role === "switch" || role === "cr") ? ["Ethernet cable", "24 V cable"] : ["Cable"]; }
+  function linkNames(role) { return (role === "master" || role === "switch" || role === "cr") ? ["Ethernet cable", "24 V cable"] : (role === "hub" ? ["IO-Link cable", "24 V cable (AUX socket)"] : ["Cable"]); }
 
   function cableLabelHtml(link) {
     return link.map(function (p) { return p.pn + (p.leg ? " (leg " + p.leg + ")" : "") + (p.meters ? " (" + fmtNum(p.meters) + " m)" : ""); }).join("<br>");
@@ -1965,8 +1973,89 @@
     return out;
   }
 
+  // ---- what the ports are (ports-table.json) and whether the cables fit them -----------------------------------
+  // connector codings of a cable part, from its description: "M12 Connector (plug 5p L, socket 5p L)" -> ["L"]
+  function cableCodings(rec) {
+    var out = [], re = /(plug|socket)\s*\d\s*p\s*([A-Z])/g, m;
+    while ((m = re.exec((rec && rec.d) || ""))) if (out.indexOf(m[2]) < 0) out.push(m[2]);
+    return out;
+  }
+  function portSummary(T) {
+    if (!T) return "";
+    var kind = { master: "IO-Link master", fbio: "Ethernet module with digital ports (no IO-Link)", hub: "IO-Link module", switch: "Ethernet switch", psu: "Power supply" }[T.t] || "";
+    var parts = [kind];
+    if (T.eth) parts.push((T.eth.fb ? T.eth.fb + " Ethernet" : "") + (T.eth.iot ? (T.eth.fb ? " + " : "") + T.eth.iot + " IoT" : "") + " (M12 " + (T.eth.c || "?") + ")");
+    if (T.inp) parts.push("IO-Link in (M12 " + T.inp.c + (T.need ? ", needs a Class " + T.need + " master port" : "") + ")");
+    if (T.pin) parts.push("24 V in (M12 " + T.pin.c + ")" + (T.pout ? ", out (M12 " + T.pout.c + ")" : ""));
+    if (T.aux) parts.push("AUX 24 V (M12 " + T.aux.c + ")");
+    if (T.outs) parts.push(T.outs.n + " output socket" + (T.outs.n === 1 ? "" : "s") + " (M12 " + T.outs.c + ")");
+    if (T.io) {
+      // the ports and what the pins of each carry, as the datasheet gives them
+      var gs = T.io.g || [], at = 0, segs = [], sg = [];
+      gs.forEach(function (g) {
+        var a1 = at + 1, b1 = at + g.n;
+        var pins = Object.keys(g.p).sort().map(function (k) { return "pin " + k + " " + g.p[k].map(function (x) { return x === "IOL" ? "IO-Link" : (x === "TEMP" ? "PT100 / PT1000 / J, K thermocouple" : x); }).join("/"); }).join(", ");
+        var cl = T.io.cls && T.io.cls[at] && T.io.cls[at] !== "?" && T.io.cls[at] !== "X" ? "Class " + T.io.cls[at] + ", " : "";
+        segs.push((g.n > 1 ? "X" + a1 + "-X" + b1 : "X" + a1) + " (" + cl + pins + ")");
+        at = b1;
+      });
+      if (T.cap && T.cap.di) sg.push(T.cap.di + " DI"); if (T.cap && T.cap.do) sg.push(T.cap.do + " DO");
+      if (T.cap && T.cap.ai) sg.push(T.cap.ai + " AI"); if (T.cap && T.cap.ao) sg.push(T.cap.ao + " AO");
+      parts.push(T.io.n + (T.t === "master" ? " IO-Link ports: " : " ports: ") + segs.join("; ") + (sg.length ? " [" + sg.join(", ") + "]" : ""));
+    }
+    return parts.filter(Boolean).join(" · ");
+  }
+
+  // the cables typed on a device against the sockets of its datasheet, and the supply against the power sockets
+  function wiringWarnings(items) {
+    var out = {};
+    function tableOf(it) { return portTableCache[String(it.token).toUpperCase()] || null; }
+    // sockets of a device, one per cable link (the order of the link list: first, second)
+    function sockets(T) {
+      if (!T) return [];
+      if (T.t === "hub") return [{ name: "IO-Link cable", c: T.inp && T.inp.c, sock: "IO-Link socket" }, { name: "24 V cable", c: T.aux && T.aux.c, sock: "AUX socket" }];
+      if (T.t === "master" || T.t === "fbio" || T.t === "switch") return [{ name: "Ethernet cable", c: T.eth && T.eth.c, sock: "Ethernet sockets" }, { name: "24 V cable", c: T.pin && T.pin.c, sock: "24 V input" }];
+      return [];
+    }
+    items.forEach(function (it) {
+      var T = tableOf(it);
+      if (!T || !it.cables) return;
+      sockets(T).forEach(function (sk, li) {
+        var link = it.cables[li];
+        if (!link || !sk.c || sk.c === "?") return;
+        link.forEach(function (p) {
+          var cod = cableCodings(p.rec);
+          if (cod.length && cod.indexOf(sk.c) < 0) out[p.pn + " has " + cod.join("/") + "-coded connectors, but the " + sk.sock + " of " + it.token + " " + (sk.sock === "Ethernet sockets" ? "are" : "is") + " " + sk.c + "-coded. Use a cable with " + sk.c + "-coded connectors."] = 1;
+        });
+      });
+    });
+    // supply against power sockets: a supply with A-coded outputs cannot feed an L-coded input without a cable that converts
+    var psus = items.filter(function (it) { return it.role === "psu"; }), codes = [], unknown = false;
+    psus.forEach(function (it) {
+      var T = tableOf(it);
+      if (T && T.outs && T.outs.c && T.outs.c !== "?") codes.push({ c: T.outs.c, token: it.token }); else unknown = true;
+    });
+    if (psus.length && !unknown && !items.some(function (it) { return it.role === "pwrsplit"; })) {
+      items.forEach(function (it) {
+        var T = tableOf(it);
+        if (!T) return;
+        [{ c: T.pin && T.pin.c, li: 1, sock: "24 V input" }, { c: T.aux && T.aux.c, li: 1, sock: "AUX socket" }].forEach(function (sk) {
+          if (!sk.c || sk.c === "?" || (sk.sock === "24 V input" && T.t === "hub")) return;
+          if (codes.some(function (x) { return x.c === sk.c; })) return;
+          var typed = (it.cables && it.cables[sk.li]) || [], cod = [];
+          typed.forEach(function (p) { cableCodings(p.rec).forEach(function (x) { if (cod.indexOf(x) < 0) cod.push(x); }); });
+          if (cod.indexOf(sk.c) >= 0 && codes.some(function (x) { return cod.indexOf(x.c) >= 0; })) return;
+          out[it.token + " has an " + sk.c + "-coded " + sk.sock + ", but " + codes.map(function (x) { return x.token + " has " + x.c + "-coded outputs"; }).filter(function (v, i, a) { return a.indexOf(v) === i; }).join(" and ") +
+            ". Use a cable with " + codes[0].c + "-coded plug and " + sk.c + "-coded socket" + (sk.c === "L" ? ", or an L-coded supply (e.g. DN4237)" : "") + "."] = 1;
+        });
+      });
+    }
+    return Object.keys(out);
+  }
+
   function cableWarnings(items) {
     var out = {};
+    wiringWarnings(items).forEach(function (w) { out[w] = 1; });
     items.forEach(function (it) {
       if (it.pwrNote) out[it.pwrNote] = 1;
       if (!it.cables) return;
@@ -2017,6 +2106,8 @@
               (p.leg === "B" ? " - second leg of the same Y cable, counted once" : (p.auto ? " (added automatically: the display cannot be powered without it)" : "") + (p.rec ? " - " + htmlEsc(p.rec.d) + (p.rec.price ? " - $" + p.rec.price.toFixed(2) : "") : ' - <span class="qbBadge bad">Not found</span>')) + "</div>";
           });
         });
+        var T0 = portTableCache[String(it.token).toUpperCase()];
+        if (T0 && (it.status === "exact" || it.status === "family")) cableHtml = '<div class="qbCable"><b>Datasheet:</b> ' + htmlEsc(portSummary(T0)) + "</div>" + cableHtml;
         html += '<tr><td>' + g.qty + '</td><td>' + htmlEsc(it.token) + (it.hubId ? ' <span class="qbDim">(on hub, standard sensor)</span>' : (it.viaId ? ' <span class="qbDim">(on ' + htmlEsc((items.filter(function (x) { return x.id === it.viaId; })[0] || {}).token || '') + ')</span>' : (it.portNo ? ' <span class="qbDim">(port X' + it.portNo + ')</span>' : ""))) + '</td><td>' + it.role + '</td><td><span class="qbBadge ' + badge[0] + '">' + badge[1] + "</span> " + detail + cableHtml + "</td></tr>";
       });
       html += "</table>";
@@ -2237,7 +2328,7 @@
           if (s && s.role === "gateway" && s.cables && s.cables[0]) return cableLabelHtml(s.cables[0]);
           var t = itemById[c.tgt];
           if (!t || !t.cables) return "";
-          var link = t.cables[(t.role === "master" || t.role === "switch" || t.role === "cr") && c.kind === "pwr" ? 1 : 0];
+          var link = t.cables[(t.role === "master" || t.role === "switch" || t.role === "cr" || t.role === "hub") && c.kind === "pwr" ? 1 : 0];
           return link ? cableLabelHtml(link) : "";
         }
         var cableLabels = plan.cables.map(cableLabelFor);
@@ -2439,7 +2530,7 @@
   document.getElementById("qbEx3").addEventListener("click", function () {
     fillExample({
       qbPlc: "CONTROLLOGIX", qbPsu: "DN4012",
-      qbMaster: "AL1422 @ E12283 | EVC354, AL1340 @ E12283 | EVC354",
+      qbMaster: "AL1422 @ E12283 | EVCA21, AL1340 @ E12283 | EVC354",
       qbSensors: "AL1422(PN2094 @ EVC354, DP2200(PA3509), -, O6D100 @ EVC810 + E11686 12 m, DI, DO, AL2301(4x IF6123)), " +
         "AL1340(TW2000, VVB306, X4: R1D102), AE2400 @ E12283, 2x SM6020",
       qbCustomer: "Acme Foods", qbDiscount: "10"
@@ -2450,8 +2541,8 @@
     { qbSensors: "PN2094, SM6020" },
     { qbSensors: "2x PN2094, SM6020" },
     { qbSensors: "2x PN2094, SM6020, AL2301(4x IF6123)" },
-    { qbMaster: "AL1422 @ E12283 | EVC354", qbSensors: "2x PN2094 @ EVC354, SM6020 @ EVC354, AL2301(4x IF6123) @ EVC354" },
-    { qbMaster: "AL1422 @ E12283 | EVC354", qbSensors: "2x PN2094 @ EVC354, SM6020 @ EVC354, AL2301(IF6123+IF6123 @ EBC113, 2x IF6123) @ EVC354" }
+    { qbMaster: "AL1422 @ E12283 | EVCA21", qbSensors: "2x PN2094 @ EVC354, SM6020 @ EVC354, AL2301(4x IF6123) @ EVC354" },
+    { qbMaster: "AL1422 @ E12283 | EVCA21", qbSensors: "2x PN2094 @ EVC354, SM6020 @ EVC354, AL2301(IF6123+IF6123 @ EBC113, 2x IF6123) @ EVC354" }
   ];
   Array.prototype.forEach.call(document.querySelectorAll("[data-step]"), function (b) {
     b.addEventListener("click", function () {
@@ -2471,7 +2562,7 @@
       var s = qbTouched[qbLastField] && el.selectionStart != null ? el.selectionStart : v.length;
       var e2 = qbTouched[qbLastField] && el.selectionEnd != null ? el.selectionEnd : s;
       var before = v.slice(0, s), t = txt;
-      if (["4x ", "DI", "DO", "-"].indexOf(txt) >= 0 && /[^\s,(|@+]\s*$/.test(before)) t = ", " + txt;
+      if (["4x ", "DI", "DO", "AI", "AO", "-"].indexOf(txt) >= 0 && /[^\s,(|@+]\s*$/.test(before)) t = ", " + txt;
       el.value = before + t + v.slice(e2);
       var caret = before.length + (txt === "()" ? t.length - 1 : t.length);
       el.focus();
@@ -2607,7 +2698,7 @@
     fillExample({ qbPlc: "CONTROLLOGIX", qbPsu: "DN4012", qbMaster: "AL1422", qbSensors: "PN2094, SM6020, O6D100, TW2000, 2x VVB306" });
   });
   document.getElementById("qbEx2").addEventListener("click", function () {
-    fillExample({ qbPlc: "CONTROLLOGIX", qbPsu: "DN4012", qbMaster: "AL1422 @ E12283 | EVC354",
+    fillExample({ qbPlc: "CONTROLLOGIX", qbPsu: "DN4012", qbMaster: "AL1422 @ E12283 | EVCA21",
       qbSensors: "PN2094 @ EVC354, 2x SM6020 @ EVC354, O6D100 @ EVC810 + E11686 12 m, TW2000, VVB306(E30448) @ EVC004" });
   });
 
