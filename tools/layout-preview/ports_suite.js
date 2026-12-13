@@ -155,6 +155,19 @@ const has = (r, re) => r.warnings.some((w) => re.test(w));
   const chain = r2.cables.filter((x) => x.kind === "pwr" && x.src === c.id && x.tgt === d.id).length;
   check("AL1422 to AL1422: power is chained (L out, L in)", chain === 1 && !has(r2, /power out, but the power in/), `chain cables: ${chain}`);
 }
+// two outputs on a Y cable or a splitter: they need a port with two output pins (Class B), whatever carries them
+{
+  const m = n("AL1422", "master"), a = Object.assign(dig("DO"), { masterId: m.id, portNo: 1 }), b = Object.assign(dig("DO"), { masterId: m.id, pairOf: a.id });
+  const r = plan([n("CONTROLLOGIX", "plc"), n("DN4012", "psu"), m, a, b]);
+  check("Y cable, two DO on X1 (Class B): accepted", !has(r, /cannot carry/), r.warnings.join(" | ").slice(0, 160));
+  const m2 = n("AL1422", "master"), a2 = Object.assign(dig("DO"), { masterId: m2.id, portNo: 6 }), b2 = Object.assign(dig("DO"), { masterId: m2.id, pairOf: a2.id });
+  const r2 = plan([n("CONTROLLOGIX", "plc"), n("DN4012", "psu"), m2, a2, b2]);
+  check("Y cable, two DO on X6 (Class A): refused", has(r2, /AL1422 X6 \(Class A port\) cannot carry a DO \+ a DO/), r2.warnings.join(" | ").slice(0, 160));
+  const m3 = n("AL1422", "master"), sp = n("EBC113", "sensor", { masterId: m3.id, portNo: 1 });
+  const d1 = Object.assign(dig("DO"), { viaId: sp.id }), d2 = Object.assign(dig("DO"), { viaId: sp.id });
+  const r3 = plan([n("CONTROLLOGIX", "plc"), n("DN4012", "psu"), m3, sp, d1, d2]);
+  check("splitter, two DO on X1 (Class B): accepted", !has(r3, /cannot carry/), r3.warnings.join(" | ").slice(0, 160));
+}
 // the plain system still wires as before
 {
   const r = plan([n("CONTROLLOGIX", "plc"), n("DN4012", "psu"), n("AL1422", "master"), n("PN2094", "sensor")]);

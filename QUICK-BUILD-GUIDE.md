@@ -64,7 +64,7 @@ By default the sensors are spread over the masters automatically. To choose, put
 | `AL5121(16x IFS213)` | An AL5121 hub with 16 inductive sensors, one per pin |
 | `AL2301(8x IFS213+IFS213)` | Two sensors on every port of an AL2301 (`+` = same port) |
 | `AL2301(IF6123+IF6123 @ EBC113)` | The two sensors hang on the sockets A and B of a splitter, which is drawn |
-| `AL2301(IF6123+IF6123 @ EVC682)` | A Y cable: two cables from one port, counted once in the quote |
+| `AL2301(IF6123+IF6123 @ EVC682)` | A Y cable: two cables from one port, counted once in the quote. `AL1422(DO+DO @ EVC682)` puts one output on each leg (needs a Class B port, X1-X4) |
 
 Good to know:
 

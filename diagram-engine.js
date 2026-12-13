@@ -473,12 +473,16 @@
     // the cable kind a device gets on a port (blue standard cable or black IO-Link) and the signals it needs from the port's pins
     function kindFor(k, dio) { return dio || k.splitInfo || (k.role === "sensor" && !(k.ports && k.ports.behind && k.ports.behind.length) && isStandardSensor(k.label)) ? "sio" : "io"; }
     function occSignals(k, kind) {
-      var g = sigOf(k);
-      if (g) return g.slice();
+      var g = sigOf(k), out = [];
       if (k.role === "hub") return ["IOL"];
-      var out = [];
-      if (k.splitInfo) { var nb = (k.behind || []).length || 2; for (var q = 0; q < nb; q++) out.push("IN"); }
+      if (g) out = g.slice();
+      else if (k.splitInfo) {
+        // what hangs on the splitter's sockets A and B: its own signals (a DO is a DO), a sensor is a standard input
+        (k.behind || []).forEach(function (b) { var bg = sigOf(b); if (bg) out = out.concat(bg); else out.push("IN"); });
+        while (out.length < 2 && !(k.behind || []).length) out.push("IN");
+      }
       else out.push(kind === "io" ? "IOL" : "IN");
+      // the devices that share the port (the second leg of a Y cable)
       (k.riders || []).forEach(function (r) { var rg = sigOf(r); if (rg) out = out.concat(rg); else out.push("IN"); });
       return out;
     }
