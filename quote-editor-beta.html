@@ -1761,9 +1761,10 @@
   // a display with a power cordset (idx.pwr) is always cabled: the cordset is added when the cable list is read
   function hasCables(items) { return items.some(function (it) { return !!it.cables || it.role === "cr"; }); }
 
-  // Displays with the 40-pole AMP connector (CR107x, CR110x, CR115x, CR120x, CR1213) cannot be powered without a cordset on it.
-  // idx.pwr is { cordset: [displays] } (survey_hmi_power.py). The cordset is the display's 24 V cable: added when none is typed.
-  var AMP_WIRABLE = ["EC0705", "EC0706"];
+  // Displays with the 40-pole AMP connector (CR107x, CR110x, CR115x, CR120x, CR1213) cannot be powered without a power cable.
+  // idx.pwr is { default cable: [displays] } (survey_hmi_power.py). The default is the display's 24 V cable: added when none is typed.
+  // E70450 / E70451 (M12 A 4p patchcord 0.6 m and 5 m cordset), EC0705 (AMP cordset) and EC0706 (wirable AMP connector) are accepted when typed.
+  var AMP_WIRABLE = ["E70450", "E70451", "EC0705", "EC0706"];
   function powerCordsetFor(idx, token) {
     var pwr = idx && idx.pwr, pn = null;
     if (pwr) Object.keys(pwr).forEach(function (c) { if (pwr[c].indexOf(token) >= 0) pn = c; });
@@ -1777,11 +1778,11 @@
       var typed = it.cables || [];
       if (typed.length > 1) {
         var has = typed[1].some(function (p) { return AMP_WIRABLE.indexOf(p.pn) >= 0; });
-        if (!has) it.pwrNote = it.token + " is powered through its 40-pole AMP connector: use " + pn + " (cordset) or EC0706 (wirable connector) as its 24 V cable.";
+        if (!has) it.pwrNote = it.token + " needs a power cable: use " + pn + " (default), E70451, EC0705 or EC0706 as its 24 V cable.";
         return;
       }
-      // "CR1204 @ EC0705": the cordset was typed on the first link, but it is the 24 V cable
-      if (typed.length === 1 && typed[0].some(function (p) { return p.pn === pn; })) { it.cables = [[], typed[0]]; return; }
+      // "CR1204 @ E70450": a power cable typed on the first link is the 24 V cable
+      if (typed.length === 1 && typed[0].some(function (p) { return AMP_WIRABLE.indexOf(p.pn) >= 0; })) { it.cables = [[], typed[0]]; return; }
       it.cables = [typed[0] || [], [{ pn: pn, meters: 0, auto: true }]];
     });
   }

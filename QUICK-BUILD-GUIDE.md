@@ -124,13 +124,13 @@ A **wirable connector** has no cable on it, so you need to add cable.
 - Bulk cable is sold on a reel. The quote adds up every length you used and tells you how many reels that is, for example "12 m needed = 1 reel(s)".
 - The preview warns you if a wirable connector has no bulk cable, or a bulk cable has no length.
 
-### Displays that cannot be powered without a cordset
+### Displays that cannot be powered without a power cable
 
-The Performance displays with the 40-pole AMP connector (CR1074-CR1079, CR1102, CR1103, CR1150-CR1152, CR1202-CR1204, CR1213) have no other power input. When one of them is in the diagram, Quick Build puts the 2.5 m cordset **EC0705** on its 24 V link and in the quote, and the preview says "added automatically". Auto-Wire does the same for an unlabeled 24 V cable to such a display.
+The Performance displays with the 40-pole AMP connector (CR1074-CR1079, CR1102, CR1103, CR1150-CR1152, CR1202-CR1204, CR1213) cannot be powered without a power cable. When one of them is in the diagram, Quick Build puts the 0.6 m power cable **E70450** on its 24 V link and in the quote, and the preview says "added automatically". Auto-Wire does the same for an unlabeled 24 V cable to such a display.
 
-- Type your own 24 V cable (`CR1204 @ EVC904 | EC0706`) to replace it. EC0706 is the wirable AMP connector. Any other part gets a warning, because the display cannot use it.
-- `CR1204 @ EC0705` is read as the 24 V cable.
-- The list comes from the accessory list of each display on ifm.com (`tools/library-rebuild/survey_hmi_power.py` reads it again).
+- Type your own 24 V cable to replace it, for example `CR1204 @ EVC904 | E70450 + E70451` (E70451 is the 5 m extension cordset), `| EC0705` (AMP cordset) or `| EC0706` (wirable AMP connector). Any other part gets a warning.
+- `CR1204 @ E70450` is read as the 24 V cable.
+- The list comes from the accessory list of each display on ifm.com (`tools/library-rebuild/survey_hmi_power.py` reads it again). E70450 is the default chosen here; ifm.com does not list it for the CR1213.
 
 ---
 
