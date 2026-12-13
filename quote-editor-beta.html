@@ -1700,6 +1700,8 @@
       it.status = r.status;
       it.via = r.via || "";
       it.hit = (r.status === "exact" || r.status === "family" || (r.status === "guess" && allowGuess)) ? r.hit : null;
+      // library parts that are accessories (magnetic mounts, mounting adapters): like the ifm.com accessories, never wired when typed on their own
+      it.libAcc = !!(it.hit && /\b(magnetic mount|mounting (adapter|bracket|clamp))\b/i.test(titleOfHit(idx, it.hit)));
       it.guessHit = r.status === "guess" ? r.hit : null;
       it.matched = titleOfHit(idx, r.hit);
     });
@@ -1866,7 +1868,7 @@
         if (t) np = t[1];
         var pts = []; for (var i = 0; i < np; i++) pts.push([i % 2 ? 0.75 : 0.25, 0.1 + i * 0.05]);
         if (it.role === "sensor") for (var j = 1; j < np; j++) pts[j] = [0.5, 0.98];
-        return { id: it.id, label: it.token, role: it.role, loose: !!(it.acc && !it.viaId), w: 60, h: 100, points: pts, hubId: it.hubId, viaId: it.viaId, accCable: !!(it.viaId && it.cables), masterId: it.masterId, portNo: it.portNo, pairOf: it.pairOf || null };
+        return { id: it.id, label: it.token, role: it.role, loose: !!((it.acc || it.libAcc) && !it.viaId), w: 60, h: 100, points: pts, hubId: it.hubId, viaId: it.viaId, accCable: !!(it.viaId && it.cables), masterId: it.masterId, portNo: it.portNo, pairOf: it.pairOf || null };
       });
       var unresolvedMaster = items.some(function (it) { return (it.role === "master" || it.role === "hub") && !it.hit; });
       var msgs = [];
@@ -1995,7 +1997,7 @@
           it.meta = meta;
           var isPh = !meta;
           return {
-            id: it.id, label: it.token, role: it.role, loose: !!(it.acc && !it.viaId), hubId: it.hubId, viaId: it.viaId, accCable: !!(it.viaId && it.cables), masterId: it.masterId, portNo: it.portNo, pairOf: it.pairOf || null,
+            id: it.id, label: it.token, role: it.role, loose: !!((it.acc || it.libAcc) && !it.viaId), hubId: it.hubId, viaId: it.viaId, accCable: !!(it.viaId && it.cables), masterId: it.masterId, portNo: it.portNo, pairOf: it.pairOf || null,
             w: meta ? meta.w : 90, h: meta ? meta.h : 64,
             points: meta ? meta.points : (it.role === "sensor" ? [[0.5, 0.0]] : []),
             placeholder: isPh
