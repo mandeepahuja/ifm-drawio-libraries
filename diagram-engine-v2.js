@@ -271,7 +271,7 @@
     // 0. devices the user put on a specific master (AL1422(PN2094, -, SM6020)): they go there, on their port number if given
     var taken = {};
     nodes.forEach(function (n) {
-      if (!n.masterId || n.pairOf || (n.role !== "sensor" && n.role !== "hub")) return;
+      if (!n.masterId || n.pairOf || (n.role !== "sensor" && n.role !== "hub") || (n.loose && !n.viaId)) return;
       var pm = byId[n.masterId];
       if (!pm || pm.role !== "master" || free(pm) <= 0) return;
       var ioList = pm.ports.io;
@@ -303,8 +303,10 @@
     });
 
     // 2. sensors: only explicitly tagged ones go on a hub (standard sensors); IO-Link sensors fill masters
-    var freeSensors = [], riderWarn = {};
+    var freeSensors = [], riderWarn = {}, looseAcc = [];
     R.sensor.slice().sort(byPos).forEach(function (s) {
+      // an accessory (bracket, mirror, adapter ...) typed on its own, not in the brackets of a sensor: it takes no port and gets no cable
+      if (s.loose && !(s.viaId && byId[s.viaId] && byId[s.viaId] !== s)) { looseAcc.push(s); return; }
       // a second sensor on the same port (IFS213+IFS213): it rides on its partner, next to it, and takes no port of its own
       if (s.pairOf && byId[s.pairOf] && byId[s.pairOf] !== s) {
         var pr = byId[s.pairOf], ph = pr.hubId && byId[pr.hubId], spp = ph && ph.role === "hub" ? signalsPerPort(ph.label) : 2;
@@ -341,6 +343,9 @@
       warnings.push((w.hub ? w.hub.label + " carries " + w.spp + " signal" + (w.spp === 1 ? "" : "s") + " per " + unit : "A port carries two signals at most") +
         ": " + w.n + " sensor" + (w.n === 1 ? "" : "s") + " typed as a pair (" + w.ex + ") take a " + unit + " of their own.");
     });
+    if (looseAcc.length) warnings.push(looseAcc.map(function (a) { return a.label; }).join(", ") + (looseAcc.length === 1 ? " is an accessory" : " are accessories") +
+      ", so " + (looseAcc.length === 1 ? "it has" : "they have") + " no port and no cable. To hang " + (looseAcc.length === 1 ? "it" : "them") +
+      " under a sensor, type it in that sensor's brackets, e.g. PN2094(" + looseAcc[0].label + ").");
     var placedHubs = hubs.filter(function (h) { return h.parent; });
     var unplaced = [];
     if (masters.length) {
@@ -710,7 +715,7 @@
 
     // devices that could not be placed
     var ux = Math.max(cursor, maxEnd + 50);
-    unplaced.forEach(function (u) {
+    unplaced.concat(looseAcc).forEach(function (u) {
       u.x = ux; u.y = L.masterY + 40; ux += Math.max(130, u.w + 30);
       (u.riders || []).forEach(function (r) { r.x = ux; r.y = u.y; ux += Math.max(130, r.w + 30); });
     });

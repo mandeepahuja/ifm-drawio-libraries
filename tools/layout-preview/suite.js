@@ -76,6 +76,22 @@ function placed(node, x, y) { return Object.assign({}, node, { x, y }); }
   }
 }
 
+// An accessory typed on its own (not in the brackets of a sensor) takes no port and gets no cable; in brackets it hangs under its sensor
+{
+  const clean = (r) => r.score.crossings === 0 && r.score.through === 0 && r.score.overlaps === 0;
+  const base = sc.build("basic");
+  const mkn = (label, extra) => Object.assign({ id: "x" + label, label, role: "sensor", w: 60, h: 80, points: [[0.5, 0.0]] }, extra || {});
+  const nodes = base.concat([mkn("EY1002", { loose: true }), mkn("EY1001", { loose: true, masterId: base.find((x) => x.role === "master").id, portNo: 3 })]);
+  const res = E.plan(nodes, { sequential: true });
+  const bad = res.nodes.filter((x) => x.loose && (x.parent || res.cables.some((c) => c.src === x.id || c.tgt === x.id)));
+  row("accessory: no port, no cable", `loose=${res.nodes.filter((x) => x.loose).length} wired=${bad.length} warnings=${res.warnings.filter((w) => /accessor/.test(w)).length}`,
+    bad.length === 0 && res.warnings.some((w) => /EY1002, EY1001 are accessories|EY1001, EY1002 are accessories/.test(w)) && clean(res));
+  const sens = base.find((x) => x.role === "sensor");
+  const inBr = E.plan(base.concat([mkn("EY1002", { loose: true, viaId: sens.id })]), { sequential: true });
+  const acc = inBr.nodes.find((x) => x.label === "EY1002");
+  row("accessory: in brackets", `parent=${acc.parent ? acc.parent.label : "none"}`, !acc.parent && inBr.warnings.every((w) => !/accessor/.test(w)));
+}
+
 // Explicit master / port assignment (Quick Build: AL1422(PN2094, -, SM6020)): every device sits on its master, on its port
 {
   const res = E.plan(sc.build("ports"), { sequential: true });
