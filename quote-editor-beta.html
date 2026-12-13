@@ -1763,7 +1763,7 @@
 
   // Displays with the 40-pole AMP connector (CR107x, CR110x, CR115x, CR120x, CR1213) cannot be powered without a power cable.
   // idx.pwr is { default cable: [displays] } (survey_hmi_power.py). The default is the display's 24 V cable: added when none is typed.
-  // E70450 / E70451 (M12 A 4p patchcord 0.6 m and 5 m cordset), EC0705 (AMP cordset) and EC0706 (wirable AMP connector) are accepted when typed.
+  // E70450 (0.6 m) and E70451 (5 m) are M12 A 4p power cables; EC0705 (AMP cordset) and EC0706 (wirable AMP connector) also fit. The display has one power socket, so only one is used.
   var AMP_WIRABLE = ["E70450", "E70451", "EC0705", "EC0706"];
   function powerCordsetFor(idx, token) {
     var pwr = idx && idx.pwr, pn = null;
@@ -1777,8 +1777,9 @@
       if (!pn) return;
       var typed = it.cables || [];
       if (typed.length > 1) {
-        var has = typed[1].some(function (p) { return AMP_WIRABLE.indexOf(p.pn) >= 0; });
-        if (!has) it.pwrNote = it.token + " needs a power cable: use " + pn + " (default), E70451, EC0705 or EC0706 as its 24 V cable.";
+        var used = typed[1].filter(function (p) { return AMP_WIRABLE.indexOf(p.pn) >= 0; }).length;
+        if (!used) it.pwrNote = it.token + " needs a power cable: use " + pn + " (default, 0.6 m), E70451 (5 m), EC0705 or EC0706 as its 24 V cable.";
+        else if (used > 1) it.pwrNote = it.token + " has one power socket: use only one of E70450, E70451, EC0705 or EC0706 as its 24 V cable.";
         return;
       }
       // "CR1204 @ E70450": a power cable typed on the first link is the 24 V cable

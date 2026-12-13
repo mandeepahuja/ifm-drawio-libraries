@@ -128,7 +128,7 @@ A **wirable connector** has no cable on it, so you need to add cable.
 
 The Performance displays with the 40-pole AMP connector (CR1074-CR1079, CR1102, CR1103, CR1150-CR1152, CR1202-CR1204, CR1213) cannot be powered without a power cable. When one of them is in the diagram, Quick Build puts the 0.6 m power cable **E70450** on its 24 V link and in the quote, and the preview says "added automatically". Auto-Wire does the same for an unlabeled 24 V cable to such a display.
 
-- Type your own 24 V cable to replace it, for example `CR1204 @ EVC904 | E70450 + E70451` (E70451 is the 5 m extension cordset), `| EC0705` (AMP cordset) or `| EC0706` (wirable AMP connector). Any other part gets a warning.
+- The display has one power socket, so use one power cable. Type it to replace the default: `CR1204 @ EVC904 | E70451` (5 m instead of 0.6 m), `| EC0705` (AMP cordset) or `| EC0706` (wirable AMP connector). Two of them, or any other part, gets a warning.
 - `CR1204 @ E70450` is read as the 24 V cable.
 - The list comes from the accessory list of each display on ifm.com (`tools/library-rebuild/survey_hmi_power.py` reads it again). E70450 is the default chosen here; ifm.com does not list it for the CR1213.
 
