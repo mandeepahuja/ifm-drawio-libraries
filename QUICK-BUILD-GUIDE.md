@@ -44,6 +44,7 @@ Not sure what to type? Open **How to type it** inside the window and click an ex
 ### Typing tips
 
 - **Several of one part:** `4x PN2094`.
+- **Build it up step by step.** You do not need the whole system first. Type a hub with its sensors (`AL2384(4x TSM201)`) and build: the sensors are wired to the hub, and the preview says the hub's IO-Link input is open. Add an IO-Link master and build again: the hub is wired to it. Then add the power supply and the controller the same way. At every step the tool wires what it can and tells you what is still missing. Auto-Wire works the same on a canvas that is only partly drawn.
 - **A hub with its own sensors:** `AL2301(4x IF6123)`. A hub is itself one IO-Link device that plugs into a master port. An IO-Link sensor also works on a hub port (as a digital or analog input), so you choose, and Quick Build keeps it where you typed it.
 - **A sensor behind an adapter, an accessory on a sensor, two sensors on one port, splitters and Y cables:** see the [advanced rules](QUICK-BUILD-ADVANCED.md).
 - **Which sensors go on which master, and on which port:** see *Several masters and ports* below.

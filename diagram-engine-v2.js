@@ -353,6 +353,9 @@
         if (best) warnings.push(h.label + " needs a Class B master port (it takes the supply from the port). " + best.label + " has no Class B port left. Use a master with Class B ports (AL14xx X1 to X4, AL15xx, AL16xx).");
       }
       if (best) { best.kids.push(h); h.parent = best; }
+      // no IO-Link master in the system yet (the user is building up step by step): the hub is drawn on its own with its sensors,
+      // and its IO-Link input stays open until a master arrives
+      else if (!masters.some(function (m) { return !m.ports.fbio; })) h._solo = true;
       else orphanHubs.push(h);
     });
 
@@ -388,7 +391,7 @@
       if (ad && ad !== s) warnings.push(s.label + " is specified behind " + ad.label + ", but that device cannot carry it. It is wired to a master instead.");
       if (s._fixed) return;
       var h = s.hubId && byId[s.hubId];
-      if (h && h.role === "hub" && h.parent && free(h) > 0) { h.kids.push(s); s.parent = h; }
+      if (h && h.role === "hub" && (h.parent || h._solo) && free(h) > 0) { h.kids.push(s); s.parent = h; }
       else freeSensors.push(s);
     });
 
@@ -400,7 +403,8 @@
     if (looseAcc.length) warnings.push(looseAcc.map(function (a) { return a.label; }).join(", ") + (looseAcc.length === 1 ? " is an accessory" : " are accessories") +
       ", so " + (looseAcc.length === 1 ? "it has" : "they have") + " no port and no cable. To hang " + (looseAcc.length === 1 ? "it" : "them") +
       " under a sensor, type it in that sensor's brackets, e.g. PN2094(" + looseAcc[0].label + ").");
-    var placedHubs = hubs.filter(function (h) { return h.parent; });
+    var placedHubs = hubs.filter(function (h) { return h.parent || h._solo; });
+    var soloHubs = hubs.filter(function (h) { return h._solo; });
     var unplaced = [];
     if (masters.length) {
       if (sequential) {
@@ -431,9 +435,16 @@
     }
     unplaced = unplaced.concat(orphanHubs);
     stats.unplaced = unplaced.length;
+    soloHubs.forEach(function (h) {
+      warnings.push(masters.length
+        ? h.label + " needs an IO-Link master: " + masters.map(function (m) { return m.label; }).join(", ") + " is an Ethernet module with digital ports, not an IO-Link master. The IO-Link input of the hub is open."
+        : h.label + " has no IO-Link master yet: its IO-Link input is open. Add an IO-Link master and the hub is wired to it.");
+    });
     if (unplaced.length) {
-      warnings.push(unplaced.length + " device(s) have no free IO-Link port (" +
-        unplaced.map(function (u) { return u.label; }).join(", ") + "). Add another IO-Link master.");
+      var names = unplaced.map(function (u) { return u.label; }).join(", ");
+      warnings.push(!masters.length
+        ? "No IO-Link master yet, so " + names + " " + (unplaced.length === 1 ? "is" : "are") + " not wired. Add an IO-Link master (or put the sensors on a hub)."
+        : unplaced.length + " device(s) have no free IO-Link port (" + names + "). Add another IO-Link master.");
     }
 
     // digital signals on master ports: DI, DO, or two on one port ("DI+DO"). Every port has two signal pins (MP1 / MP2).
@@ -689,7 +700,7 @@
     var maxX = 0, maxY = 0, topMin = L.topRowBottom - 100;
 
     // hub kids are split into a left and a right cluster that flank the hub
-    hubs.forEach(function (h) { if (h.parent) h._part = partition(h, false); });
+    hubs.forEach(function (h) { if (h.parent || h._solo) h._part = partition(h, false); });
     // v2 "side" layout: plain sensors beside the master (not below it) hang just under their own port instead of in one row below the master
     var sideY = null;
     function placeIn(d, slotStart, sw, rowY) {
@@ -764,6 +775,21 @@
       return b;
     }
 
+    function putHubKids(h) {
+      var kidY = h.y + h.h + L.kidGap, hp = h._part;
+      function putCluster(list, start, cl) {
+        list.forEach(function (k, i) {
+          var cy = kidY + (cl.tier[i] ? cl.tierH : 0), kwid = Math.max(k.w, labelW(k)), x0 = start + cl.c[i] - groupW(k) / 2;
+          k.x = Math.round(x0 + kwid / 2 - k.w / 2); k.y = cy;
+          var rx = x0 + kwid;
+          (k.riders || []).forEach(function (r) { var rw = Math.max(r.w, labelW(r)); r.x = Math.round(rx + 14 + rw / 2 - r.w / 2); r.y = cy; rx += rw + 14; });
+        });
+      }
+      var cL = hubCluster(hp.left, h), cR = hubCluster(hp.right, h);
+      putCluster(hp.left, h.x - 36 - cL.width, cL);
+      putCluster(hp.right, h.x + h.w + 36, cR);
+    }
+
     masters.forEach(function (m, mi) {
       var part = partition(m, true, true);
       // stacked layout: the masters wrap into a second row below the first, so the drawing is closer to a slide shape
@@ -820,18 +846,7 @@
       // hubs: sensors sit in two clusters on either side of the hub, one row below it
       part.left.concat(part.right).forEach(function (h) {
         if (h.role !== "hub" || !h._part) return;
-        var kidY = h.y + h.h + L.kidGap, hp = h._part;
-        function putCluster(list, start, cl) {
-          list.forEach(function (k, i) {
-            var cy = kidY + (cl.tier[i] ? cl.tierH : 0), kwid = Math.max(k.w, labelW(k)), x0 = start + cl.c[i] - groupW(k) / 2;
-            k.x = Math.round(x0 + kwid / 2 - k.w / 2); k.y = cy;
-            var rx = x0 + kwid;
-            (k.riders || []).forEach(function (r) { var rw = Math.max(r.w, labelW(r)); r.x = Math.round(rx + 14 + rw / 2 - r.w / 2); r.y = cy; rx += rw + 14; });
-          });
-        }
-        var cL = hubCluster(hp.left, h), cR = hubCluster(hp.right, h);
-        putCluster(hp.left, h.x - 36 - cL.width, cL);
-        putCluster(hp.right, h.x + h.w + 36, cR);
+        putHubKids(h);
       });
       blocks.push({ master: m, end: end });
       rowBottom = Math.max(rowBottom, bottomOf(m) + 30);
@@ -839,6 +854,17 @@
         rowBottom = Math.max(rowBottom, bottomOf(d) + 30);
         (d._part ? d._part.left.concat(d._part.right) : []).forEach(function (k) { rowBottom = Math.max(rowBottom, bottomOf(k) + 30); });
       });
+      maxEnd = Math.max(maxEnd, end);
+      cursor = end + 40;
+    });
+
+    // hubs with no IO-Link master in the system: each stands alone with its sensors in the master row
+    soloHubs.forEach(function (h) {
+      var hp = h._part, cL = hubCluster(hp.left, h), cR = hubCluster(hp.right, h);
+      h.x = Math.round(cursor + cL.width + 36); h.y = L.masterY;
+      putHubKids(h);
+      var end = h.x + h.w + 36 + cR.width;
+      (hp.left.concat(hp.right)).forEach(function (k) { rowBottom = Math.max(rowBottom, bottomOf(k) + 30); });
       maxEnd = Math.max(maxEnd, end);
       cursor = end + 40;
     });
@@ -1176,7 +1202,7 @@
     });
     // the AUX socket of an IO-Link module (UA: sensor supply and outputs of an AL2605, outputs of an AL2330 ...) is fed from the supply too
     hubs.forEach(function (h) {
-      if (!h.parent || !h.ports.aux) return;
+      if (!(h.parent || h._solo) || !h.ports.aux) return;
       if (!psus.length) { warnings.push(h.label + " has an AUX power socket (" + ((h.ports.table && h.ports.table.aux && h.ports.table.aux.c) || "?") + "-coded) that needs 24 V: there is no power supply."); return; }
       var psu = psuFor(psuUse), k = psuUse++, op = psuOut(psu, k);
       cable("pwr", psu, h, COLORS.pwr, op, h.ports.aux, []);
@@ -1278,6 +1304,9 @@
         }
       });
     });
+
+    // stand-alone hubs: their sensors are wired, the IO-Link input stays open
+    soloHubs.forEach(function (h) { if (h._part) ioCables(h, h._part, true); });
 
     // the signals on each port against the pins of that port (datasheet): one pin per signal, and only a pin that can carry it
     var SIGNAME = { IOL: "an IO-Link device", IN: "a sensor", DI: "a DI", DO: "a DO", AI: "an AI", AO: "an AO" };

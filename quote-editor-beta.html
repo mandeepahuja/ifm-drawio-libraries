@@ -6,7 +6,7 @@
 <title>BETA - ifm Architecture &amp; Quote Generator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
-<script src="diagram-engine-v2.js?v=22"></script>
+<script src="diagram-engine-v2.js?v=23"></script>
 <style>
   :root {
     --ifm-orange: #F28C28;
@@ -1432,8 +1432,8 @@
       function parented(n) { return !!n.masterId || !!n.hubId || (linkedTo[n.id] || []).some(function (x) { return x.role === "master" || x.role === "hub"; }); }
       if (parented(a) !== parented(b)) { var kid2 = parented(a) ? b : a, par = parented(a) ? a : b; kid2.viaId = par.id; kid2.accCable = true; }
     });
-    if (!nodes.some(function (n) { return n.role === "master" || n.role === "switch" || n.role === "psu" || n.role === "plc" || n.role === "cr"; })) {
-      toast("Place at least one controller, IO-Link master, switch, or power supply on the canvas first.", "error", 5000);
+    if (!nodes.some(function (n) { return n.role === "master" || n.role === "hub" || n.role === "switch" || n.role === "psu" || n.role === "plc" || n.role === "cr"; })) {
+      toast("Place at least one controller, IO-Link master, hub, switch, or power supply on the canvas first.", "error", 5000);
       return;
     }
 

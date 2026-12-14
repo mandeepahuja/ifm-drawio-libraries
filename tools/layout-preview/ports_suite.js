@@ -73,7 +73,7 @@ const has = (r, re) => r.warnings.some((w) => re.test(w));
   check("AL4102: a sensor gets the standard (blue) cable", io && io.kind === "sio", io ? io.kind : "no cable");
   const hub = n("AL2605", "hub");
   const r2 = plan([n("CONTROLLOGIX", "plc"), n("DN4012", "psu"), n("AL4102", "master"), hub]);
-  check("AL4102: an IO-Link hub is not placed on it", has(r2, /no free IO-Link port|not an IO-Link master/), r2.warnings.join(" | ").slice(0, 120));
+  check("AL4102: an IO-Link hub is not placed on it", has(r2, /not an IO-Link master/), r2.warnings.join(" | ").slice(0, 120));
 }
 {
   const m = n("AL4202", "master"), l = [n("CONTROLLOGIX", "plc"), n("DN4012", "psu"), m];
