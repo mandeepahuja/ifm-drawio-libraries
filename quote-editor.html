@@ -5,7 +5,7 @@
 <title>ifm Architecture &amp; Quote Generator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
-<script src="diagram-engine.js?v=42"></script>
+<script src="diagram-engine.js?v=43"></script>
 <style>
   :root {
     --ifm-orange: #F28C28;
@@ -117,6 +117,7 @@
   .qbHelpTable { width: 100%; border-collapse: collapse; margin: 6px 0; }
   .qbHelpTable th { text-align: left; color: #94A3B8; font-weight: 600; padding: 3px 6px; border-bottom: 1px solid #323B4D; }
   .qbHelpTable td { padding: 4px 6px; border-bottom: 1px solid #28303F; }
+  .qbHelpTable tr.qbGroup th { background: #2A313D; color: #F1F5F9; padding: 5px 6px; border-left: 3px solid #F28C28; }
   .qbHelp code { background: #2A313D; padding: 1px 5px; border-radius: 3px; color: #FFE9B8; }
   .qbHelpList { margin: 6px 0; padding-left: 18px; }
   .qbHelpList li { margin: 2px 0; }
@@ -167,7 +168,7 @@
       </div>
       <div id="qbScenarioDesc"></div>
       <details class="qbHelp" id="qbHelp">
-        <summary>How to type it - cheat sheet, five steps and examples</summary>
+        <summary>How to type it - cheat sheet, five steps and what each part is</summary>
         <div class="qbOneRule"><b>The one rule:</b> outside the brackets plugs into the master. Inside the brackets hangs off the part before it. <code>@</code> is the cable that part is connected with, going toward the master.<br>
           <code>AL2301(IF6123 @ EVC013) @ EVC108</code> = a hub connected to the master with EVC108, with an IF6123 on it, connected to the hub with EVC013.</div>
         <table class="qbHelpTable">
@@ -191,36 +192,57 @@
           </table>
         </div>
         <details class="qbMore">
-          <summary>More patterns (adapters, accessories, ports, digital signals, splitters)</summary>
-        <table class="qbHelpTable">
-          <tr><th>You want</th><th>Type</th></tr>
-          <tr><td>Several of the same part</td><td><code>4x PN2094</code></td></tr>
-          <tr><td>Label the cable to a sensor (also goes in the quote)</td><td><code>PN2094 @ EVC108</code></td></tr>
-          <tr><td>Wirable connector, bulk cable (length in metres) and a second wirable connector: a cable you build yourself, with a connector on both ends</td><td><code>O6D100 @ EVC810 + E11686 12 m + EVC812</code></td></tr>
-          <tr><td><b>Cable check:</b> a cordset (one end flying leads) cannot connect a port to a sensor. The Preview warns "EVC004 is a cordset ... so it cannot connect PN2094 to a port"</td><td><code>PN2094 @ EVC004</code> (warns)</td></tr>
-          <tr><td>The fix: a patchcord with a connector on both ends. No warning</td><td><code>PN2094 @ EVC013</code></td></tr>
-          <tr><td>One wirable connector only warns "has a wirable connector on one end only". Add the connector for the other end and it clears</td><td><code>O6D100 @ EVC810 + E11686 12 m</code> (warns), then <code>O6D100 @ EVC810 + E11686 12 m + EVC812</code></td></tr>
-          <tr><td>The same check applies to the cable of a hub (port to hub). The 24 V cable after <code>|</code> is not checked</td><td><code>AL2301(PN2094) @ EVC004</code> (warns)</td></tr>
-          <tr><td>Master: Ethernet cable, then 24 V cable</td><td><code>AL1422 @ E12283 | EVCA21</code></td></tr>
-          <tr><td>Sensors on a hub (an IO-Link sensor may go here too: it works as a digital or analog input)</td><td><code>AL2301(4x IF6123)</code></td></tr>
-          <tr><td>A sensor behind an IO-Link adapter (e.g. analog sensor)</td><td><code>DP2200(PN2094)</code></td></tr>
-          <tr><td>An accessory on a sensor (mounting clamp, adapter, gasket ...): inside the brackets of the sensor, cable optional. About 1,100 mounting and process-connection accessories are drawn with their ifm.com picture (needs an internet connection when you build)</td><td><code>PN2094(E10014) @ EVC108</code></td></tr>
-          <tr><td>Choose what goes on a master's ports, in order X1, X2 ... (<code>-</code> = leave free, <code>DI</code> / <code>DO</code> / <code>AI</code> / <code>AO</code> = plain digital / analog input / output)</td><td><code>AL1422(PN2094, SM6020, -, O6D100, DI, DO)</code></td></tr>
-          <tr><td>Two plain signals on one port (<code>+</code> = same port). A Class A port (AL11 / AL13, AL14 / AL15 X5-X8) takes one DO; DO+DO needs Class B (AL14 / AL15 X1-X4)</td><td><code>AL1422(DI+DI, DI+DO, DO+DO)</code></td></tr>
-          <tr><td>Two sensors on one hub port (the AL2301 and similar modules have two input pins per port). The AL5121 has 16 pins, one signal each</td><td><code>AL2301(8x IFS213+IFS213)</code>, <code>AL5121(16x IFS213)</code></td></tr>
-          <tr><td>Splitter (A-coded Y / T): the two sensors hang on its sockets A and B, and the splitter is drawn. A cable after <code>@</code> goes on the port-to-splitter link</td><td><code>AL2301(IF6123+IF6123 @ EBC113)</code>, <code>AL1422(EBC113(IF6123 @ EVC013, IF6123 @ EVC014) @ EVC108)</code></td></tr>
-          <tr><td>Y cable: two cables from one port, counted once in the quote (the second leg is labelled <code>(leg B)</code>)</td><td><code>AL2301(IF6123+IF6123 @ EVC682)</code></td></tr>
-          <tr><td>Power splitter (L-coded Y or H, E12787 / E12788 / E12789): type it in the power supply box; it feeds the first devices the supply powers directly</td><td><code>DN4012, E12788</code></td></tr>
-          <tr><td>Two masters with different sensors</td><td><code>AL1422(PN2094, SM6020), AL1422(O6D100, X5: TW2000)</code></td></tr>
-        </table>
-        <ul class="qbHelpList">
-          <li>After <code>@</code>, start typing a cable part number or words like <code>ethernet</code> or <code>5m</code> and pick from the list.</li>
-          <li>A hub is itself one IO-Link device on a master port. Whatever you type in its brackets stays on it, IO-Link or not. A sensor with no IO-Link (for example SU7000) is wired with the blue standard cable wherever it goes, on a hub or on a master port (used as a digital input).</li>
-          <li><b><code>+</code> has two jobs, by position.</b> Before <code>@</code>: two sensors or signals on one port (<code>IF6123+IF6123</code>). After <code>@</code>: parts joined into one cable (<code>EVC810 + E11686 12 m + EVC812</code>). It never adds an accessory: use brackets, <code>PN2094(E10014)</code>.</li>
-          <li><b>Both ends matter.</b> A cable between a port and a sensor needs a connector on both ends: a patchcord (<code>EVC013</code>, <code>EVC014</code>, <code>EVC108</code>), not a cordset (<code>EVC004</code>: one end has flying leads). A cordset is for a device wired to a terminal block, such as the 24 V cable from a power supply with terminals.</li>
-          <li>Wirable connectors need bulk cable and a connector on the other end too. Bulk cable is sold per reel, so the quote shows how many reels the metres add up to.</li>
-          <li>Red <b>Not found</b> in the preview means the part is not in the catalog; it still appears as an orange box or a label.</li>
-        </ul>
+          <summary>What is this part? Cables, wirable cables, adapters, accessories, splitters, ports, power</summary>
+          <div class="qbOneRule"><b>Does the signal pass through the part?</b> Yes: it is a cable, adapter, splitter or hub. No: it is an <b>accessory</b>, and it goes in the brackets of the part it is mounted on.</div>
+          <table class="qbHelpTable">
+            <tr><th>You want</th><th>Type</th></tr>
+
+            <tr class="qbGroup"><th colspan="2">Cables (use a patchcord: a connector on both ends)</th></tr>
+            <tr><td>Name the cable to a sensor (labelled on the diagram, counted in the quote). The same cable on four sensors: <code>4x</code></td><td><code>PN2094 @ EVC013</code><br><code>4x PN2094 @ EVC013</code></td></tr>
+            <tr><td>A cordset has flying leads on one end, so it cannot connect a port to a sensor. The Preview warns "EVC004 is a cordset ... cannot connect PN2094 to a port"</td><td><code>PN2094 @ EVC004</code> (warns)</td></tr>
+            <tr><td>The same check covers a hub's cable (port to hub)</td><td><code>AL2301(PN2094) @ EVC004</code> (warns)</td></tr>
+            <tr><td>A master: Ethernet cable, then 24 V cable. The 24 V cable is not checked for ends: a cordset is right from a supply with terminals</td><td><code>AL1422 @ E12283 | EVCA21</code></td></tr>
+
+            <tr class="qbGroup"><th colspan="2">Wirable cables (you build the cable: connector + bulk cable + connector)</th></tr>
+            <tr><td>Wirable socket for the sensor, 12 m of bulk cable (length in metres), wirable plug for the port. The quote counts the bulk cable in reels</td><td><code>O6D100 @ EVC810 + E11686 12 m + EVC812</code></td></tr>
+            <tr><td>One wirable connector only leaves flying leads on the other end. The Preview warns "has a wirable connector on one end only". Add the second connector and it clears</td><td><code>O6D100 @ EVC810 + E11686 12 m</code> (warns)</td></tr>
+
+            <tr class="qbGroup"><th colspan="2">Adapters (an inline device with a second connector; the sensor plugs into it)</th></tr>
+            <tr><td>A sensor behind an IO-Link adapter (<code>DP2xxx</code>, <code>SR/SN</code> flow monitors, <code>TP/TR</code> evaluation units, <code>JN</code>, <code>MVQ</code>). The adapter sits on the master port, the sensor on the adapter</td><td><code>DP2200(PN2094)</code><br><code>4x DP2200(PN2094)</code></td></tr>
+            <tr><td>With cable part numbers: <code>@</code> after the adapter is its cable to the master, <code>@</code> inside the brackets is the sensor's cable to the adapter</td><td><code>DP2200(PN2094 @ EVC013) @ EVC108</code></td></tr>
+
+            <tr class="qbGroup"><th colspan="2">Accessories (mounted on a sensor, nothing electrical: clamp, bracket, gasket, thermowell, magnetic mount)</th></tr>
+            <tr><td>In the brackets of the sensor: hangs below it, takes no port and no cable, goes in the quote. About 1,100 are drawn with their ifm.com picture (needs an internet connection when you build)</td><td><code>PN2094(E10014) @ EVC013</code><br><code>VVB306(E30448) @ EVC013</code></td></tr>
+            <tr><td>Only if the accessory really has a cable of its own</td><td><code>PN2094(E10014 @ EVC013) @ EVC108</code></td></tr>
+            <tr><td><b>Never use <code>+</code> for an accessory.</b> <code>PN2094+E10014</code> is refused with a hint. Typed on its own, an accessory is drawn beside the diagram and not wired</td><td><code>PN2094(E10014)</code></td></tr>
+
+            <tr class="qbGroup"><th colspan="2">Splitters and Y cables (one port, two sensors A and B)</th></tr>
+            <tr><td>Splitter: a small device with sockets A and B, drawn between the port and the sensors. A cable after <code>@</code> on the pair goes on the port-to-splitter link</td><td><code>AL2301(IF6123+IF6123 @ EBC113)</code></td></tr>
+            <tr><td>Splitter typed as a device, so every cable can be named (<code>EVC108</code> port to splitter, then one cable to each sensor)</td><td><code>AL1422(X5: EBC113(IF6123 @ EVC013, IF6123 @ EVC014) @ EVC108)</code></td></tr>
+            <tr><td>Y cable: a cable with two legs, drawn as two cables from the port, labelled <code>(leg A)</code> and <code>(leg B)</code>, counted once in the quote</td><td><code>AL2301(IF6123+IF6123 @ EVC682)</code></td></tr>
+            <tr><td>Every signal needs a pin on its port. On an AL14xx X1-X4 (Class B) pin 2 is an output, X5-X8 (Class A) pin 2 is an input: <b>two outputs</b> go on X1-X4, <b>two inputs</b> on X5-X8 (<code>X5:</code> jumps to port 5). A hub port takes either</td><td><code>AL1422(DO+DO @ EVC682)</code><br><code>AL1422(X5: IF6123+IF6123 @ EVC682)</code></td></tr>
+
+            <tr class="qbGroup"><th colspan="2">Hubs, masters and ports</th></tr>
+            <tr><td>Sensors on a hub (an IO-Link sensor may go here too: it works as a digital or analog input). A hub with no master yet still wires its sensors</td><td><code>AL2301(4x IF6123)</code></td></tr>
+            <tr><td>Two sensors on one hub port (the AL2301 and similar modules have two input pins per port). The AL5121 has 16 pins, one signal each</td><td><code>AL2301(8x IFS213+IFS213)</code><br><code>AL5121(16x IFS213)</code></td></tr>
+            <tr><td>Choose what goes on a master's ports, in order X1, X2 ... (<code>-</code> = leave free, <code>X5:</code> = jump to port 5)</td><td><code>AL1422(PN2094, SM6020, -, O6D100, DI, DO)</code></td></tr>
+            <tr><td>Two masters with different sensors</td><td><code>AL1422(PN2094, SM6020), AL1422(O6D100, X5: TW2000)</code></td></tr>
+
+            <tr class="qbGroup"><th colspan="2">Plain signals (<code>DI</code> <code>DO</code> <code>AI</code> <code>AO</code>: grey boxes, no part number)</th></tr>
+            <tr><td>Two signals on one port (<code>+</code> before <code>@</code> = same port). On an AL14xx X5-X8 (Class A) a port takes one DO; <code>DO+DO</code> needs Class B (X1-X4). Each port is checked against its datasheet pins (an AL2350 takes one AI and one AO per port)</td><td><code>AL1422(DO+DO, X5: DI+DI, DI+DO)</code></td></tr>
+
+            <tr class="qbGroup"><th colspan="2">Power</th></tr>
+            <tr><td>Power splitter (L-coded Y or H, E12787 / E12788 / E12789): type it in the power supply box; it feeds the first devices the supply powers directly</td><td><code>DN4012, E12788</code></td></tr>
+            <tr><td>A hub with an AUX socket (AL2605 ...) gets its own 24 V cable: first cable = IO-Link to the master, second = AUX</td><td><code>AL2605 @ EVC013 | EVCA21</code></td></tr>
+            <tr><td>A display with a 40-pole AMP connector (CR1204 ...) gets its power cable E70450 added automatically. Name another one after <code>|</code>; use one only</td><td><code>CR1204 @ EVC904 | E70451</code></td></tr>
+          </table>
+          <ul class="qbHelpList">
+            <li>After <code>@</code>, start typing a cable part number or words like <code>ethernet</code>, <code>patchcord</code> or <code>5m</code> and pick from the list.</li>
+            <li><b><code>+</code> has two jobs, by position.</b> Before <code>@</code>: two sensors or signals on one port (<code>IF6123+IF6123</code>). After <code>@</code>: parts joined into one cable (<code>EVC810 + E11686 12 m + EVC812</code>).</li>
+            <li>A sensor with no IO-Link (for example SU7000) is wired with the blue standard cable wherever it goes, on a hub or on a master port (used as a digital input).</li>
+            <li>Red <b>Not found</b> in the preview means the part is not in the catalog; it still appears as an orange box or a label.</li>
+            <li>The full guide explains each of these in turn: cables, wirable cables, adapters, accessories and splitters are in section 2.</li>
+          </ul>
         </details>
         <div class="qbHelpBtns">
           <span class="qbDim">Try an example:</span>
@@ -233,7 +255,6 @@
         <div class="qbLinks">
           <a href="https://github.com/mandeepahuja/ifm-drawio-libraries/blob/main/QUICK-BUILD-CHEATSHEET.md" target="_blank" rel="noopener">One-page cheat sheet</a>
           <a href="https://github.com/mandeepahuja/ifm-drawio-libraries/blob/main/QUICK-BUILD-GUIDE.md" target="_blank" rel="noopener">Full guide</a>
-          <a href="https://github.com/mandeepahuja/ifm-drawio-libraries/blob/main/QUICK-BUILD-ADVANCED.md" target="_blank" rel="noopener">Advanced rules</a>
         </div>
       </details>
       <div class="qbSyms">
