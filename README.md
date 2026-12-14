@@ -26,7 +26,7 @@ architectures and turning them straight into a quote: a **Generate Quote
 your diagram and exports a BOM with a Discount % column and a direct ifm.com
 link for each line, and a **Bring Cables to Front** button fixes any M12
 cable that ended up visually hidden behind a device.
-**Quick Build** turns a list of part numbers (with optional cable part numbers) into a finished, wired diagram, and **Auto-Wire** arranges and wires a diagram you drew by hand. Both handle IO-Link masters and hubs with their ports (including two sensors on one hub port, Y/T splitters, Y cables and L-coded power splitters), digital I/O, adapters and accessories, IoT gateways and several masters. Start with the one-page **[Quick Build cheat sheet](QUICK-BUILD-CHEATSHEET.md)**, then the **[guide](QUICK-BUILD-GUIDE.md)**. Adapters, splitters, port classes and gateways are in the **[advanced rules](QUICK-BUILD-ADVANCED.md)**.
+**Quick Build** turns a list of part numbers (with optional cable part numbers) into a finished, wired diagram, and **Auto-Wire** arranges and wires a diagram you drew by hand. Both handle IO-Link masters and hubs with their ports (including two sensors on one hub port, Y/T splitters, Y cables and L-coded power splitters), digital I/O, adapters and accessories, IoT gateways and several masters. Start with the one-page **[Quick Build cheat sheet](QUICK-BUILD-CHEATSHEET.md)**, then the **[guide](QUICK-BUILD-GUIDE.md)**: cables, wirable cables, adapters, accessories and splitters are in section 2, masters, hubs, ports and signals in section 3, power in section 4.
 See [Generating a Quote from a Diagram](#generating-a-quote-from-a-diagram) below.
 
 ## Team scenarios and Quick Build files
@@ -34,6 +34,8 @@ See [Generating a Quote from a Diagram](#generating-a-quote-from-a-diagram) belo
 Sales engineers save their own Quick Build text with **Save to file** (a small `.qb.json` file) and open a colleague's with **Open file...** in the Quick Build window. The *Scenarios* list in the same window comes from [`scenarios.json`](scenarios.json) in this repo.
 
 To add or change a team scenario, edit `scenarios.json` (each entry has `group`, `name`, `description`, `plc`, `psu`, `master`, `sensors` and `title`; the boxes use exactly the text you would type in Quick Build). Then run `python tools/scenarios/check_scenarios.py` (or add `quote-editor-beta.html` to test the beta page): it loads every scenario, reports parts that are not found, warnings, and any cable crossing, and exits with an error if something is wrong. Commit and push; the list updates on the live page after about 10 minutes.
+
+**Documentation examples.** `python tools/scenarios/check_doc_examples.py` (or add `quote-editor-beta.html`) types every example written in the guide, the cheat sheet and the in-app help into the page and reports any that is Not found or gives a warning, except the ones the text shows as warnings on purpose. Run it after you change the documentation or a rule, so no document shows an example that does not work.
 
 ## Port table (what each master, hub, module, switch and power supply port does)
 
