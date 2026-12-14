@@ -34,12 +34,15 @@ Not sure what to type? Open **How to type it** inside the window and click an ex
 | `,` | "and" | `PN2094, SM6020` |
 | `4x` | "four of" | `4x PN2094` |
 | `( )` | "with ... on it" | `AL2301(4x IF6123)` |
-| `@` | "using cable ..." | `PN2094 @ EVC354` |
+| `@` | "using cable ..." | `PN2094 @ EVC108` |
 | `\|` | "and 24 V cable ..." | `AL1422 @ E12283 \| EVCA21` |
-| `+` | "on the same port" | `IF6123+IF6123` |
+| `+` before `@` | "on the same port" | `IF6123+IF6123` |
+| `+` after `@` | "joined into one cable" | `O6D100 @ EVC810 + E11686 12 m + EVC812` |
 | `-`, `X5:` | "empty port", "port 5" | `AL1422(PN2094, -, X5: SM6020)` |
 
 **Outside the brackets plugs into the master. Inside the brackets hangs off the part before it. `@` is the cable that part is connected with, going toward the master.**
+
+**`+` has two jobs, and the position decides.** Before `@` it puts two sensors or signals on one port (`IF6123+IF6123`, `DI+DO`). After `@` it joins parts into one cable (a wirable connector, bulk cable with a length, a second wirable connector). It never adds an accessory: a mounting clamp, adapter or gasket goes in the sensor's brackets, `PN2094(E10014)`. If you type `PN2094+E10014`, Quick Build tells you so.
 
 ### Typing tips
 
@@ -102,10 +105,23 @@ Add `@` and the cable's part number after any device. The cable is labeled on th
 
 | You want | Type | What you get |
 |---|---|---|
-| A cable to one sensor | `PN2094 @ EVC354` | The cable from the master to that sensor is labeled `EVC354` |
-| The same cable on 4 sensors | `4x PN2094 @ EVC354` | Four cables labeled `EVC354` |
+| A cable to one sensor | `PN2094 @ EVC108` | The cable from the master to that sensor is labeled `EVC108` |
+| The same cable on 4 sensors | `4x PN2094 @ EVC108` | Four cables labeled `EVC108` |
 | A master's two cables | `AL1422 @ E12283 \| EVCA21` | First part number = **Ethernet** cable, second = **24 V power** cable |
-| A cable you will wire yourself | `O6D100 @ EVC810 + E11686 12 m` | Wirable connector `EVC810` plus 12 m of bulk cable `E11686` |
+| A cable you will wire yourself | `O6D100 @ EVC810 + E11686 12 m + EVC812` | A wirable socket `EVC810` at the sensor, 12 m of bulk cable `E11686`, and a wirable plug `EVC812` at the master end |
+
+### Which cable fits? Both ends matter
+
+The first cable of a device (a sensor's cable, a hub's IO-Link cable, a master's Ethernet cable) runs between two ports, so it needs a **connector on both ends**. The ifm catalog names the types:
+
+| Catalog type | Ends | Between two M12 devices? |
+|---|---|---|
+| **Patchcord / connection cable** (`EVC013` 2 m, `EVC014` 5 m, `EVC108` 10 m; Ethernet: `EVC905`, `E12283`) | M12 plug and M12 socket (or RJ45) | **Yes**: master port to sensor, hub port to sensor, Ethernet |
+| **Y cable** (`EVC682`) | one plug, two sockets | Yes (`IF6123+IF6123 @ EVC682`) |
+| **Cordset** (`EVC004`, `EVC354`, `EVCA21`) | M12 connector on one end, **flying leads** on the other | **No.** A cordset is for a device wired to a terminal block, a controller or a junction box |
+| **Wirable connector + bulk cable** | you assemble it | Only with a connector on **both** ends: `EVC810 + E11686 12 m + EVC812` |
+
+Quick Build warns when the first cable is a cordset ("EVC004 is a cordset: an M12 connector on one end and flying leads on the other, so it cannot connect SM6020 to a port") or a wirable connector with one end only. The 24 V cable is not checked this way: a cordset such as `EVCA21` is the right cable from a power supply with terminals (DN4012) to a master. If your sensor really has flying leads or a fixed cable, leave the cable off or ignore the warning.
 
 ### Finding the right cable part number
 
@@ -119,9 +135,10 @@ Each suggestion shows the description, the length, the connector, and the US lis
 
 ### Wirable connectors
 
-A **wirable connector** has no cable on it, so you need to add cable.
+A **wirable connector** has no cable on it, so you build the cable yourself: a connector on each end and bulk cable between them.
 
-- Type the connector, then `+`, then the **bulk cable** part number and the length in metres.
+- Type the connector, then `+`, then the **bulk cable** part number and the length in metres, then `+` and the connector for the other end: `O6D100 @ EVC810 + E11686 12 m + EVC812` (`EVC810` is the wirable M12 socket for the sensor, `EVC812` the wirable M12 plug for the master port).
+- A single wirable connector with bulk cable has flying leads on the other end. That is only right for a device wired to a terminal block, so Quick Build warns when the first cable has a wirable connector on one end only.
 - Bulk cable is sold on a reel. The quote adds up every length you used and tells you how many reels that is, for example "12 m needed = 1 reel(s)".
 - The preview warns you if a wirable connector has no bulk cable, or a bulk cable has no length.
 
@@ -156,12 +173,12 @@ What Quick Build and Auto-Wire do with it:
 
 | Rule | What you get |
 |---|---|
-| **AUX power** | A hub or module with an AUX / second power socket (AL2605, AL2330, AL2537 ...) gets a 24 V cable from the power supply to that socket. Without it the module does not power its sensors or outputs. Type the cable after `\|`: `AL2605 @ EVC004 \| EVCA21` (first = IO-Link cable to the master, second = AUX cable) |
+| **AUX power** | A hub or module with an AUX / second power socket (AL2605, AL2330, AL2537 ...) gets a 24 V cable from the power supply to that socket. Without it the module does not power its sensors or outputs. Type the cable after `\|`: `AL2605 @ EVC013 \| EVCA21` (first = IO-Link cable to the master, second = AUX cable) |
 | **Ethernet modules** | AL4xxx are Ethernet modules with digital ports, not IO-Link masters. Their sensors get the blue standard cable, and an IO-Link hub is not placed on them. Some have output ports and input ports (AL4202: X1-X4 outputs, X5-X8 inputs): sensors go to the input ports, a `DO` to an output port |
 | **Input and output modules** | A sensor on an output module (AL2330) or a `DO` on an input module (AL2240) is flagged |
 | **Class B** | A hub that needs a Class B master port (AL2303, AL2323) goes on X1-X4 of an AL14xx. A Class A-only master (AL13xx) gets a warning |
 | **Analog** | `AI` and `AO` are plain analog input and output (like `DI` and `DO`). Only a module with analog inputs or outputs takes them (AL2605: 8 AI, on pin 2) |
-| **Coding** | A cable whose connectors are not the socket's coding (for example the A-coded `EVC354` as the 24 V cable of an L-coded AL1422) is flagged. A supply with A-coded outputs on an L-coded input is flagged too |
+| **Coding** | A cable whose connectors are not the socket's coding (for example the A-coded `EVC108` as the 24 V cable of an L-coded AL1422) is flagged. A supply with A-coded outputs on an L-coded input is flagged too |
 
 A part for which the datasheet gives no coding for a socket (a few AL13xx) is not checked for it; the preview shows "?" and never guesses.
 
@@ -202,7 +219,7 @@ Click **Generate Quote (.xlsx)** at the top. The Excel file has one line per par
 | Cost, Total | Calculated automatically once a List Price is entered |
 | ifm.com Link | Opens the product page |
 
-Cables are also counted once for each cable label on the diagram. If the diagram shows `EVC354` on four cables, the quote shows quantity 4.
+Cables are also counted once for each cable label on the diagram. If the diagram shows `EVC108` on four cables, the quote shows quantity 4.
 
 ---
 

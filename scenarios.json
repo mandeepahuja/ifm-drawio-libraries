@@ -8,7 +8,7 @@
       "plc": "CONTROLLOGIX",
       "psu": "DN4012",
       "master": "AL1422 @ E12283 | EVCA21",
-      "sensors": "2x PN2094 @ EVC354, SM6020 @ EVC354, TN2105 @ EVC354",
+      "sensors": "2x PN2094 @ EVC108, SM6020 @ EVC108, TN2105 @ EVC108",
       "title": "Pump skid"
     },
     {
@@ -18,7 +18,7 @@
       "plc": "CONTROLLOGIX",
       "psu": "DN4012",
       "master": "AL1422",
-      "sensors": "PN2094(E10014), SM6020(E30124 @ EVC001), O6D100(E10015), 2x PN2515(E20717)",
+      "sensors": "PN2094(E10014), SM6020(E30124 @ EVC013), O6D100(E10015), 2x PN2515(E20717)",
       "title": "Sensors with accessories"
     },
     {
@@ -48,7 +48,7 @@
       "plc": "CONTROLLOGIX",
       "psu": "DN4012",
       "master": "AL1422",
-      "sensors": "AL1422(AL2301(8x EBC113(IF6123 @ EVC001, IF6123 @ EBC001) @ EVC001))",
+      "sensors": "AL1422(AL2301(8x EBC113(IF6123 @ EVC013, IF6123 @ EVC012) @ EVC013))",
       "title": "Hub with splitters"
     },
     {
@@ -58,7 +58,7 @@
       "plc": "CONTROLLOGIX, AL3050",
       "psu": "DN4012, E12788",
       "master": "AL1422",
-      "sensors": "AL1422(AL2301(2x IF6123+IF6123 @ EBC113, IF6123+IF6123 @ EBF007, IF6123+IF6123 @ EVC682, EBT006(IF6123, IF6123) @ EVC003), PN2094)",
+      "sensors": "AL1422(AL2301(2x IF6123+IF6123 @ EBC113, IF6123+IF6123 @ EBF007, IF6123+IF6123 @ EVC682, EBT006(IF6123, IF6123) @ EVC108), PN2094)",
       "title": "Splitters and Y cables"
     },
     {

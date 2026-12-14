@@ -6,7 +6,7 @@
 <title>BETA - ifm Architecture &amp; Quote Generator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
-<script src="diagram-engine-v2.js?v=23"></script>
+<script src="diagram-engine-v2.js?v=24"></script>
 <style>
   :root {
     --ifm-orange: #F28C28;
@@ -170,15 +170,16 @@
       <details class="qbHelp" id="qbHelp">
         <summary>How to type it - cheat sheet, five steps and examples</summary>
         <div class="qbOneRule"><b>The one rule:</b> outside the brackets plugs into the master. Inside the brackets hangs off the part before it. <code>@</code> is the cable that part is connected with, going toward the master.<br>
-          <code>AL2301(IF6123 @ EVC001) @ EVC354</code> = a hub connected to the master with EVC354, with an IF6123 on it, connected to the hub with EVC001.</div>
+          <code>AL2301(IF6123 @ EVC013) @ EVC108</code> = a hub connected to the master with EVC108, with an IF6123 on it, connected to the hub with EVC013.</div>
         <table class="qbHelpTable">
           <tr><th>Type</th><th>Say it as</th><th>Example</th></tr>
           <tr><td><code>,</code></td><td>and</td><td><code>PN2094, SM6020</code></td></tr>
           <tr><td><code>4x</code></td><td>four of</td><td><code>4x PN2094</code></td></tr>
           <tr><td><code>( )</code></td><td>with ... on it</td><td><code>AL2301(4x IF6123)</code></td></tr>
-          <tr><td><code>@</code></td><td>using cable ...</td><td><code>PN2094 @ EVC354</code></td></tr>
+          <tr><td><code>@</code></td><td>using cable ...</td><td><code>PN2094 @ EVC108</code></td></tr>
           <tr><td><code>|</code></td><td>and 24 V cable ...</td><td><code>AL1422 @ E12283 | EVCA21</code></td></tr>
-          <tr><td><code>+</code></td><td>on the same port</td><td><code>IF6123+IF6123</code></td></tr>
+          <tr><td><code>+</code> before <code>@</code></td><td>on the same port</td><td><code>IF6123+IF6123</code></td></tr>
+          <tr><td><code>+</code> after <code>@</code></td><td>joined into one cable</td><td><code>O6D100 @ EVC810 + E11686 12 m + EVC812</code></td></tr>
           <tr><td><code>-</code>, <code>X5:</code>, <code>DI</code>, <code>DO</code></td><td>empty port, port 5, a switch signal</td><td><code>AL1422(PN2094, -, X5: SM6020)</code></td></tr>
         </table>
         <div class="qbSteps"><b>Learn it in five steps.</b> Click a step to fill the boxes, then watch the Preview.
@@ -195,16 +196,16 @@
         <table class="qbHelpTable">
           <tr><th>You want</th><th>Type</th></tr>
           <tr><td>Several of the same part</td><td><code>4x PN2094</code></td></tr>
-          <tr><td>Label the cable to a sensor (also goes in the quote)</td><td><code>PN2094 @ EVC354</code></td></tr>
-          <tr><td>Wirable connector plus bulk cable (length in metres)</td><td><code>O6D100 @ EVC810 + E11686 12 m</code></td></tr>
+          <tr><td>Label the cable to a sensor (also goes in the quote)</td><td><code>PN2094 @ EVC108</code></td></tr>
+          <tr><td>Wirable connector, bulk cable (length in metres) and a second wirable connector: a cable you build yourself, with a connector on both ends</td><td><code>O6D100 @ EVC810 + E11686 12 m + EVC812</code></td></tr>
           <tr><td>Master: Ethernet cable, then 24 V cable</td><td><code>AL1422 @ E12283 | EVCA21</code></td></tr>
           <tr><td>Sensors on a hub (an IO-Link sensor may go here too: it works as a digital or analog input)</td><td><code>AL2301(4x IF6123)</code></td></tr>
           <tr><td>A sensor behind an IO-Link adapter (e.g. analog sensor)</td><td><code>DP2200(PN2094)</code></td></tr>
-          <tr><td>An accessory on a sensor (mounting clamp, adapter, gasket ...): inside the brackets of the sensor, cable optional. About 1,100 mounting and process-connection accessories are drawn with their ifm.com picture (needs an internet connection when you build)</td><td><code>PN2094(E10014) @ EVC354</code></td></tr>
+          <tr><td>An accessory on a sensor (mounting clamp, adapter, gasket ...): inside the brackets of the sensor, cable optional. About 1,100 mounting and process-connection accessories are drawn with their ifm.com picture (needs an internet connection when you build)</td><td><code>PN2094(E10014) @ EVC108</code></td></tr>
           <tr><td>Choose what goes on a master's ports, in order X1, X2 ... (<code>-</code> = leave free, <code>DI</code> / <code>DO</code> / <code>AI</code> / <code>AO</code> = plain digital / analog input / output)</td><td><code>AL1422(PN2094, SM6020, -, O6D100, DI, DO)</code></td></tr>
           <tr><td>Two plain signals on one port (<code>+</code> = same port). A Class A port (AL11 / AL13, AL14 / AL15 X5-X8) takes one DO; DO+DO needs Class B (AL14 / AL15 X1-X4)</td><td><code>AL1422(DI+DI, DI+DO, DO+DO)</code></td></tr>
           <tr><td>Two sensors on one hub port (the AL2301 and similar modules have two input pins per port). The AL5121 has 16 pins, one signal each</td><td><code>AL2301(8x IFS213+IFS213)</code>, <code>AL5121(16x IFS213)</code></td></tr>
-          <tr><td>Splitter (A-coded Y / T): the two sensors hang on its sockets A and B, and the splitter is drawn. A cable after <code>@</code> goes on the port-to-splitter link</td><td><code>AL2301(IF6123+IF6123 @ EBC113)</code>, <code>AL1422(EBC113(IF6123 @ EVC001, IF6123 @ EVC002) @ EVC003)</code></td></tr>
+          <tr><td>Splitter (A-coded Y / T): the two sensors hang on its sockets A and B, and the splitter is drawn. A cable after <code>@</code> goes on the port-to-splitter link</td><td><code>AL2301(IF6123+IF6123 @ EBC113)</code>, <code>AL1422(EBC113(IF6123 @ EVC013, IF6123 @ EVC014) @ EVC108)</code></td></tr>
           <tr><td>Y cable: two cables from one port, counted once in the quote (the second leg is labelled <code>(leg B)</code>)</td><td><code>AL2301(IF6123+IF6123 @ EVC682)</code></td></tr>
           <tr><td>Power splitter (L-coded Y or H, E12787 / E12788 / E12789): type it in the power supply box; it feeds the first devices the supply powers directly</td><td><code>DN4012, E12788</code></td></tr>
           <tr><td>Two masters with different sensors</td><td><code>AL1422(PN2094, SM6020), AL1422(O6D100, X5: TW2000)</code></td></tr>
@@ -212,7 +213,9 @@
         <ul class="qbHelpList">
           <li>After <code>@</code>, start typing a cable part number or words like <code>ethernet</code> or <code>5m</code> and pick from the list.</li>
           <li>A hub is itself one IO-Link device on a master port. Whatever you type in its brackets stays on it, IO-Link or not. A sensor with no IO-Link (for example SU7000) is wired with the blue standard cable wherever it goes, on a hub or on a master port (used as a digital input).</li>
-          <li>Wirable connectors need bulk cable. It is sold per reel, so the quote shows how many reels the metres add up to.</li>
+          <li><b><code>+</code> has two jobs, by position.</b> Before <code>@</code>: two sensors or signals on one port (<code>IF6123+IF6123</code>). After <code>@</code>: parts joined into one cable (<code>EVC810 + E11686 12 m + EVC812</code>). It never adds an accessory: use brackets, <code>PN2094(E10014)</code>.</li>
+          <li><b>Both ends matter.</b> A cable between a port and a sensor needs a connector on both ends: a patchcord (<code>EVC013</code>, <code>EVC014</code>, <code>EVC108</code>), not a cordset (<code>EVC004</code>: one end has flying leads). A cordset is for a device wired to a terminal block, such as the 24 V cable from a power supply with terminals.</li>
+          <li>Wirable connectors need bulk cable and a connector on the other end too. Bulk cable is sold per reel, so the quote shows how many reels the metres add up to.</li>
           <li>Red <b>Not found</b> in the preview means the part is not in the catalog; it still appears as an orange box or a label.</li>
         </ul>
         </details>
@@ -275,7 +278,7 @@
           </div>
         </div>
         <label for="qbSensors">Sensors / Hubs / Devices</label>
-        <textarea id="qbSensors" placeholder="PN2094 @ EVC354, SM6020, VVB306, O6D100, AL2301(4x IF6123)"></textarea>
+        <textarea id="qbSensors" placeholder="PN2094 @ EVC108, SM6020, VVB306, O6D100, AL2301(4x IF6123)"></textarea>
         <div class="qbDim" style="margin-top:3px;font-size:11.5px;">A plain list is placed on free ports automatically. <code style="background:#2A313D;padding:1px 5px;border-radius:3px;color:#FFE9B8;">( )</code> = what hangs off a part, <code style="background:#2A313D;padding:1px 5px;border-radius:3px;color:#FFE9B8;">@</code> = its cable. Open <b>How to type it</b> above.</div>
       </div>
       <div class="section">
@@ -1000,7 +1003,7 @@
     kinds.forEach(function (k) { if (!by[k]) { by[k] = 0; order.push(k); } by[k]++; });
     var parts = order.map(function (k) { return by[k] + " " + k; });
     return kinds.length + (kinds.length === 1 ? " cable has" : " cables have") + " no part number (" + parts.join(", ") +
-      "), so " + (kinds.length === 1 ? "it is" : "they are") + " not in the quote. Label each cable with its part number, e.g. EVC354, and generate again.";
+      "), so " + (kinds.length === 1 ? "it is" : "they are") + " not in the quote. Label each cable with its part number, e.g. EVC108, and generate again.";
   }
 
   // description and US list price per line: cable catalog first, then the parts index, then the shape title
@@ -2020,9 +2023,39 @@
     return parts.filter(Boolean).join(" · ");
   }
 
+  // Does the cable on a link have a connector on BOTH ends? The catalog types say it: a cordset ("c") has one connector and flying leads on the other end,
+  // a patchcord ("p"), Y cable ("y"), wiring block or adapter ("s", "a") has connectors on both ends. A wirable connector ("w") + bulk cable builds a cable with
+  // one connector, so it needs a second wirable connector for the other end. Returns "cordset", "wirable" or "" (fine or unknown).
+  function cableEnds(link) {
+    var k = link.map(function (p) { return p.rec && p.rec.kind; });
+    if (!k.length || k.some(function (x) { return !x; })) return "";
+    var two = k.some(function (x) { return x === "p" || x === "y" || x === "s" || x === "a" || x === "d" || x === "g"; });
+    if (two) return "";
+    var nc = k.filter(function (x) { return x === "c"; }).length, nw = k.filter(function (x) { return x === "w"; }).length;
+    if (nc === 1 && nw === 0) return "cordset";
+    if (nw === 1 && nc === 0 && k.indexOf("b") >= 0) return "wirable";
+    return "";
+  }
+
   // the cables typed on a device against the sockets of its datasheet, and the supply against the power sockets
   function wiringWarnings(items) {
     var out = {};
+    // the first cable of a device runs between two ports (master port to sensor, hub port to sensor, Ethernet to Ethernet): both ends must be connectors.
+    // (The 24 V cable is not checked: a cordset with flying leads is right for a power supply with terminals.)
+    items.forEach(function (it) {
+      if (!it.cables || !it.cables[0] || it.role === "psu" || it.role === "pwrsplit" || it.acc || it.libAcc) return;
+      var link = it.cables[0], e = cableEnds(link);
+      if (!e) return;
+      var eth = it.role === "master" || it.role === "switch" || it.role === "cr" || it.role === "plc" || it.role === "gateway";
+      var ex = eth ? "e.g. EVC905 (M12 to M12, D-coded) or E12283 (M12 to RJ45)" : "e.g. EVC013 (2 m), EVC014 (5 m) or EVC108 (10 m)";
+      if (e === "cordset") {
+        var pn = link.filter(function (p) { return p.rec && p.rec.kind === "c"; })[0].pn;
+        out[pn + " is a cordset: an M12 connector on one end and flying leads on the other, so it cannot connect " + it.token + " to a port. Use a patchcord with a connector on both ends, " + ex + "."] = 1;
+      } else {
+        out["The cable built for " + it.token + " has a wirable connector on one end only; the other end has flying leads. Add a second wirable connector after the bulk cable, e.g. " +
+          link.map(function (p) { return p.pn + (p.meters ? " " + fmtNum(p.meters) + " m" : ""); }).join(" + ") + " + EVC812 (plug), or use a patchcord."] = 1;
+      }
+    });
     function tableOf(it) { return portTableCache[String(it.token).toUpperCase()] || null; }
     // sockets of a device, one per cable link (the order of the link list: first, second)
     function sockets(T) {
@@ -2545,7 +2578,7 @@
     fillExample({
       qbPlc: "CONTROLLOGIX", qbPsu: "DN4012",
       qbMaster: "AL1422 @ E12283 | EVCA21, AL1340 @ E12283 | EVC354",
-      qbSensors: "AL1422(PN2094 @ EVC354, DP2200(PA3509), -, O6D100 @ EVC810 + E11686 12 m, DI, DO, AL2301(4x IF6123)), " +
+      qbSensors: "AL1422(PN2094 @ EVC108, DP2200(PA3509), -, O6D100 @ EVC810 + E11686 12 m + EVC812, DI, DO, AL2301(4x IF6123)), " +
         "AL1340(TW2000, VVB306, X4: R1D102), AE2400 @ E12283, 2x SM6020",
       qbCustomer: "Acme Foods", qbDiscount: "10"
     });
@@ -2555,8 +2588,8 @@
     { qbSensors: "PN2094, SM6020" },
     { qbSensors: "2x PN2094, SM6020" },
     { qbSensors: "2x PN2094, SM6020, AL2301(4x IF6123)" },
-    { qbMaster: "AL1422 @ E12283 | EVCA21", qbSensors: "2x PN2094 @ EVC354, SM6020 @ EVC354, AL2301(4x IF6123) @ EVC354" },
-    { qbMaster: "AL1422 @ E12283 | EVCA21", qbSensors: "2x PN2094 @ EVC354, SM6020 @ EVC354, AL2301(IF6123+IF6123 @ EBC113, 2x IF6123) @ EVC354" }
+    { qbMaster: "AL1422 @ E12283 | EVCA21", qbSensors: "2x PN2094 @ EVC108, SM6020 @ EVC108, AL2301(4x IF6123) @ EVC108" },
+    { qbMaster: "AL1422 @ E12283 | EVCA21", qbSensors: "2x PN2094 @ EVC108, SM6020 @ EVC108, AL2301(IF6123+IF6123 @ EBC113, 2x IF6123) @ EVC108" }
   ];
   Array.prototype.forEach.call(document.querySelectorAll("[data-step]"), function (b) {
     b.addEventListener("click", function () {
@@ -2696,7 +2729,7 @@
     fillExample({
       qbPlc: "CONTROLLOGIX, AL3050", qbPsu: "DN4012, E12788", qbMaster: "AL1422",
       qbSensors: "AL1422(AL2301(2x IF6123+IF6123 @ EBC113, IF6123+IF6123 @ EBF007, IF6123+IF6123 @ EVC682, " +
-        "EBT006(IF6123, IF6123) @ EVC003), PN2094)",
+        "EBT006(IF6123, IF6123) @ EVC108), PN2094)",
       qbCustomer: "Acme Foods"
     });
   });
@@ -2704,7 +2737,7 @@
   document.getElementById("qbEx5").addEventListener("click", function () {
     fillExample({
       qbPlc: "CONTROLLOGIX", qbPsu: "DN4012", qbMaster: "AL1422",
-      qbSensors: "AL1422(AL2301(8x EBC113(IF6123 @ EVC001, IF6123 @ EBC001) @ EVC001))",
+      qbSensors: "AL1422(AL2301(8x EBC113(IF6123 @ EVC013, IF6123 @ EVC012) @ EVC013))",
       qbCustomer: "Acme Foods"
     });
   });
@@ -2713,7 +2746,7 @@
   });
   document.getElementById("qbEx2").addEventListener("click", function () {
     fillExample({ qbPlc: "CONTROLLOGIX", qbPsu: "DN4012", qbMaster: "AL1422 @ E12283 | EVCA21",
-      qbSensors: "PN2094 @ EVC354, 2x SM6020 @ EVC354, O6D100 @ EVC810 + E11686 12 m, TW2000, VVB306(E30448) @ EVC004" });
+      qbSensors: "PN2094 @ EVC108, 2x SM6020 @ EVC108, O6D100 @ EVC810 + E11686 12 m + EVC812, TW2000, VVB306(E30448) @ EVC013" });
   });
 
   document.getElementById("qbBuild").addEventListener("click", function () {
