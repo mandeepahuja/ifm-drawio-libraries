@@ -6,7 +6,7 @@
 <title>BETA - ifm Architecture &amp; Quote Generator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
-<script src="diagram-engine-v2.js?v=24"></script>
+<script src="diagram-engine-v2.js?v=25"></script>
 <style>
   :root {
     --ifm-orange: #F28C28;
@@ -198,6 +198,10 @@
           <tr><td>Several of the same part</td><td><code>4x PN2094</code></td></tr>
           <tr><td>Label the cable to a sensor (also goes in the quote)</td><td><code>PN2094 @ EVC108</code></td></tr>
           <tr><td>Wirable connector, bulk cable (length in metres) and a second wirable connector: a cable you build yourself, with a connector on both ends</td><td><code>O6D100 @ EVC810 + E11686 12 m + EVC812</code></td></tr>
+          <tr><td><b>Cable check:</b> a cordset (one end flying leads) cannot connect a port to a sensor. The Preview warns "EVC004 is a cordset ... so it cannot connect PN2094 to a port"</td><td><code>PN2094 @ EVC004</code> (warns)</td></tr>
+          <tr><td>The fix: a patchcord with a connector on both ends. No warning</td><td><code>PN2094 @ EVC013</code></td></tr>
+          <tr><td>One wirable connector only warns "has a wirable connector on one end only". Add the connector for the other end and it clears</td><td><code>O6D100 @ EVC810 + E11686 12 m</code> (warns), then <code>O6D100 @ EVC810 + E11686 12 m + EVC812</code></td></tr>
+          <tr><td>The same check applies to the cable of a hub (port to hub). The 24 V cable after <code>|</code> is not checked</td><td><code>AL2301(PN2094) @ EVC004</code> (warns)</td></tr>
           <tr><td>Master: Ethernet cable, then 24 V cable</td><td><code>AL1422 @ E12283 | EVCA21</code></td></tr>
           <tr><td>Sensors on a hub (an IO-Link sensor may go here too: it works as a digital or analog input)</td><td><code>AL2301(4x IF6123)</code></td></tr>
           <tr><td>A sensor behind an IO-Link adapter (e.g. analog sensor)</td><td><code>DP2200(PN2094)</code></td></tr>

@@ -123,6 +123,19 @@ The first cable of a device (a sensor's cable, a hub's IO-Link cable, a master's
 
 Quick Build warns when the first cable is a cordset ("EVC004 is a cordset: an M12 connector on one end and flying leads on the other, so it cannot connect SM6020 to a port") or a wirable connector with one end only. The 24 V cable is not checked this way: a cordset such as `EVCA21` is the right cable from a power supply with terminals (DN4012) to a master. If your sensor really has flying leads or a fixed cable, leave the cable off or ignore the warning.
 
+#### Try it: three cable checks
+
+Fill the boxes once: **PLC** `CONTROLLOGIX`, **Power supply** `DN4012`, **IO-Link Master(s)** `AL1422`. Then type this in the **Sensors** box and look at the Preview:
+
+| Sensors box | What you see |
+|---|---|
+| `PN2094 @ EVC004` | **Warning:** "EVC004 is a cordset: an M12 connector on one end and flying leads on the other, so it cannot connect PN2094 to a port. Use a patchcord with a connector on both ends, e.g. EVC013 (2 m), EVC014 (5 m) or EVC108 (10 m)." |
+| `PN2094 @ EVC013` | **Clean.** `EVC013` is a patchcord (M12 plug and socket). The cable is labelled `EVC013` and counted in the quote |
+| `O6D100 @ EVC810 + E11686 12 m` | **Warning:** "The cable built for O6D100 has a wirable connector on one end only; the other end has flying leads. Add a second wirable connector after the bulk cable, e.g. EVC810 + E11686 12 m + EVC812 (plug), or use a patchcord." |
+| `O6D100 @ EVC810 + E11686 12 m + EVC812` | **Clean.** The quote has `EVC810` x1, `E11686` 12 m (1 reel) and `EVC812` x1 |
+| `AL2301(PN2094) @ EVC004` | **Warning** for the hub's cable too: "EVC004 ... cannot connect AL2301 to a port". The check covers every cable that runs from a port to a device |
+| `AL1422 @ E12283 \| EVCA21` in the *Master* box | **Clean**, although `EVCA21` is a cordset: the 24 V cable (after `\|`) is not checked |
+
 ### Finding the right cable part number
 
 After typing `@`, just start typing. The list searches the whole ifm US connection-technology catalog (about 2,400 parts):
