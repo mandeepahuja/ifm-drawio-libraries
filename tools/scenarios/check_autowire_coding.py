@@ -5,6 +5,7 @@ message Auto-Wire shows: the cable problems must be in it (or, for the clean cas
 usage: python check_autowire_coding.py [page.html]      default quote-editor.html
 exit 1 when a case does not give what it should.
 """
+import re
 import sys
 from pathlib import Path
 from urllib.parse import unquote, urlparse
@@ -63,11 +64,23 @@ def main():
             pg.wait_for_function("window.__loaded", timeout=30000)
             pg.wait_for_timeout(300)
             toast = pg.locator("#toast").inner_text().replace("\n", " | ")
-            ok = all(t in toast for t in need) and not any(f in toast for f in forbid)
+            out = pg.evaluate("window.__loaded")
+            legend = all(('id="lg%d"' % i) in out for i in range(4))      # the colour samples of the legend survive Auto-Wire
+            ok = all(t in toast for t in need) and not any(f in toast for f in forbid) and legend
             bad += not ok
             print(("OK   " if ok else "FAIL ") + name)
             if not ok:
-                print("      ", toast[:400])
+                print("      legend kept:", legend, "|", toast[:400])
+            if name == CASES[0][0]:
+                # a diagram that already lost its legend lines (made before this was fixed) gets them back
+                damaged = re.sub(r'<mxCell id="lg\d"[^>]*>.*?</mxCell>', "", xml, flags=re.S)
+                assert 'id="lg0"' not in damaged
+                pg.evaluate("window.__loaded = null")
+                pg.evaluate("x => previewAW(x)", damaged)
+                pg.wait_for_function("window.__loaded", timeout=30000)
+                back = all(('id="lg%d"' % i) in pg.evaluate("window.__loaded") for i in range(4))
+                bad += not back
+                print(("OK   " if back else "FAIL ") + "a diagram without its legend lines gets them back")
             pg.close()
         br.close()
     print("\n%d cases, %d problems" % (len(CASES), bad))

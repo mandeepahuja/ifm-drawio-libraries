@@ -5,7 +5,7 @@
 <title>ifm Architecture &amp; Quote Generator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
-<script src="diagram-engine.js?v=45"></script>
+<script src="diagram-engine.js?v=46"></script>
 <style>
   :root {
     --ifm-orange: #F28C28;
@@ -1392,6 +1392,23 @@
     return wiringWarnings(items);
   }
 
+  // The legend of a diagram made by Quick Build: a colour sample (a line, id lg0 ... lg3) left of each text. Auto-Wire used to delete the lines with the cables;
+  // a diagram that lost them gets them back, next to the legend text that is still there.
+  var LEGEND_SAMPLES = [["Ethernet (M12)", "#5FB98E"], ["24V DC Power", "#FF0000"], ["IO-Link (M12)", "#2E2E2E"], ["Standard sensor (M12)", "#1F6FD1"]];
+  function restoreLegendLines(doc, root) {
+    var cells = Array.from(root.querySelectorAll("mxCell")), have = {};
+    cells.forEach(function (c) { have[c.getAttribute("id") || ""] = true; });
+    LEGEND_SAMPLES.forEach(function (lg, i) {
+      if (have["lg" + i]) return;
+      var t = cells.filter(function (c) { return c.getAttribute("vertex") === "1" && stripHtmlText(c.getAttribute("value") || "") === lg[0] && /^text;/.test(c.getAttribute("style") || ""); })[0];
+      var g = t && t.querySelector("mxGeometry");
+      if (!g) return;
+      var x = parseFloat(g.getAttribute("x") || "0"), y = parseFloat(g.getAttribute("y") || "0") + parseFloat(g.getAttribute("height") || "20") / 2;
+      var f = new DOMParser().parseFromString('<wrap><mxCell id="lg' + i + '" value="" style="endArrow=none;startArrow=none;html=1;strokeColor=' + lg[1] + ';strokeWidth=4;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="' + (x - 70) + '" y="' + y + '" as="sourcePoint"/><mxPoint x="' + (x - 8) + '" y="' + y + '" as="targetPoint"/></mxGeometry></mxCell></wrap>', "text/xml");
+      root.appendChild(doc.importNode(f.documentElement.firstChild, true));
+    });
+  }
+
   function autoWireDiagramXml(xml) {
     var doc = new DOMParser().parseFromString(xml, "text/xml");
     var model = doc.querySelector("mxGraphModel");
@@ -1414,6 +1431,8 @@
     var autoEdgeId = /^(?:aw[0-9a-z]+_\d+|(?:qb[0-9a-z]+_)?c\d+)$/;
     all.forEach(function (c) {
       if (c.getAttribute("edge") !== "1") return;
+      // a line attached to nothing at either end is not a cable (the colour samples of the legend, an annotation): it stays
+      if (!c.getAttribute("source") && !c.getAttribute("target")) return;
       edgeIds[c.getAttribute("id") || ""] = true;
       var lbl = c.getAttribute("value");
       if (lbl && c.getAttribute("source") && c.getAttribute("target")) {
@@ -1573,6 +1592,7 @@
       return cableToXml(c, prefix + i, 0, 0);
     }).join("");
     var cableChecks = autoWireCableChecks(plan);
+    restoreLegendLines(doc, root);
     var frag = new DOMParser().parseFromString("<wrap>" + xmlCables + "</wrap>", "text/xml");
     Array.from(frag.documentElement.children).forEach(function (n) { root.appendChild(doc.importNode(n, true)); });
     placeCablePictures(plan, plan.cables.map(function (c) { return c.label || ""; }), null, function (k) { return oldCabPics[k] || cabPicMeta[k] || null; }).forEach(function (pc, i) {
