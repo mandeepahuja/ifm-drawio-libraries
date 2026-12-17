@@ -1169,7 +1169,7 @@
       var clash = !!(cp && cm && cp !== "?" && cm !== "?" && cp !== cm);
       var canChain = !!(mi > 0 && prev && prev.ports.pwrOut && powered[prev.id]);
       if (canChain && clash) {
-        warnings.push(prev.label + " has an " + cp + "-coded power out, but the power in of " + m.label + " is " + cm + "-coded, and ifm has no cable or adapter between the two. " +
+        warnings.push(prev.label + " has " + (/^[AEFHILMNORSX]$/.test(cp) ? "an " : "a ") + cp + "-coded power out, but the power in of " + m.label + " is " + cm + "-coded, and ifm has no cable or adapter between the two. " +
           m.label + " is powered from the supply on its own " + cm + "-coded cable instead.");
       }
       if (canChain && !clash) {
