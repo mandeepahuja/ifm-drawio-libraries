@@ -6,7 +6,7 @@
 <title>BETA - ifm Architecture &amp; Quote Generator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
-<script src="diagram-engine-v2.js?v=26"></script>
+<script src="diagram-engine-v2.js?v=27"></script>
 <style>
   :root {
     --ifm-orange: #F28C28;
@@ -1287,7 +1287,8 @@
   document.getElementById("btnAutoWire").addEventListener("click", function () {
     if (!ready) { toast("Editor still loading, try again in a moment.", "error"); return; }
     pendingExportMode = "autowire";
-    post({ action: "export", format: "xml" });
+    // the cable part numbers on the drawing are checked against the sockets (coding, ends): the catalog has to be loaded first
+    fetchCablesIndex().catch(function () { return null; }).then(function () { post({ action: "export", format: "xml" }); });
   });
 
   // ---------------------------------------------------------------------
@@ -1358,6 +1359,40 @@
   // Auto-Wire: reads the devices already on the canvas, arranges them and
   // wires every port with the same engine Quick Build uses.
   // ---------------------------------------------------------------------
+  // Cable part numbers the user wrote on the cables ("EVC013 (2 m)", one per line) as a cable link: [{pn, meters, rec}], only those that are in the catalog
+  function cablesFromLabel(label, cidx) {
+    var out = [];
+    String(label || "").replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]+>/g, " ").split(/\n/).forEach(function (ln) {
+      var m = ln.trim().toUpperCase().match(/^([A-Z0-9-]{3,12})\b(?:.*?\(?\s*(\d+(?:\.\d+)?)\s*M\b)?/);
+      if (m && cidx && cidx.map[m[1]]) out.push({ pn: m[1], meters: m[2] ? parseFloat(m[2]) : 0, rec: cidx.map[m[1]] });
+    });
+    return out;
+  }
+
+  // The checks Quick Build makes on the cables it was given, for a drawing: every cable that carries a part number is checked against the sockets
+  // it plugs into (coding, a connector on both ends, RJ45, push-in terminals), and the supply against the power sockets of every device.
+  // plan.cables run from the upstream device (src) to the device they feed (tgt), which is the device the cable belongs to.
+  function autoWireCableChecks(plan) {
+    var items = [], byId = {};
+    plan.nodes.forEach(function (n) {
+      var it = { id: n.id, token: String(n.label || "").toUpperCase(), role: n.role, hubId: null, viaId: null, masterId: null, cables: [[], []] };
+      items.push(it); byId[n.id] = it;
+    });
+    plan.cables.forEach(function (c) {
+      var child = byId[c.tgt], parent = byId[c.src];
+      if (!child) return;
+      if (c.kind !== "pwr" && parent) {
+        if (parent.role === "master" && (child.role === "sensor" || child.role === "hub")) child.masterId = parent.id;
+        else if (parent.role === "hub" && child.role === "sensor") child.hubId = parent.id;
+        else if (parent.role === "sensor" && child.role === "sensor") child.viaId = parent.id;
+      }
+      var link = cablesFromLabel(c.label, cablesCache);
+      if (link.length) child.cables[c.kind === "pwr" ? 1 : 0] = child.cables[c.kind === "pwr" ? 1 : 0].concat(link);
+    });
+    items.forEach(function (it) { if (!it.cables[0].length && !it.cables[1].length) it.cables = null; });
+    return wiringWarnings(items);
+  }
+
   function autoWireDiagramXml(xml) {
     var doc = new DOMParser().parseFromString(xml, "text/xml");
     var model = doc.querySelector("mxGraphModel");
@@ -1538,6 +1573,7 @@
       if (lbl) c.label = lbl;
       return cableToXml(c, prefix + i, 0, 0);
     }).join("");
+    var cableChecks = autoWireCableChecks(plan);
     var frag = new DOMParser().parseFromString("<wrap>" + xmlCables + "</wrap>", "text/xml");
     Array.from(frag.documentElement.children).forEach(function (n) { root.appendChild(doc.importNode(n, true)); });
     placeCablePictures(plan, plan.cables.map(function (c) { return c.label || ""; }), null, function (k) { return oldCabPics[k] || cabPicMeta[k] || null; }).forEach(function (pc, i) {
@@ -1552,7 +1588,8 @@
     loadDiagramIntoEditor(new XMLSerializer().serializeToString(doc), currentDocTitle);
 
     var msg = "Auto-arranged. " + planSummary(plan);
-    if (plan.warnings.length) toast(msg + "\n" + plan.warnings.join("\n"), "error", 9000);
+    var allWarn = plan.warnings.concat(cableChecks);
+    if (allWarn.length) toast(msg + "\n" + allWarn.join("\n"), "error", 12000);
     else toast(msg, "success", 5000);
   }
 
@@ -2065,9 +2102,12 @@
     if (!T) return "";
     var kind = { master: "IO-Link master", fbio: "Ethernet module with digital ports (no IO-Link)", hub: "IO-Link module", switch: "Ethernet switch", psu: "Power supply" }[T.t] || "";
     var parts = [kind];
-    if (T.eth) parts.push((T.eth.fb ? T.eth.fb + " Ethernet" : "") + (T.eth.iot ? (T.eth.fb ? " + " : "") + T.eth.iot + " IoT" : "") + " (M12 " + (T.eth.c || "?") + ")");
+    // a socket is an M12 with a coding, an RJ45, or a push-in terminal (cabinet masters)
+    function sock(c) { return c === "RJ45" ? "RJ45" : (c === "terminal" ? "push-in terminals" : "M12 " + (c || "?")); }
+    if (T.eth) parts.push((T.eth.fb ? T.eth.fb + " Ethernet" : "") + (T.eth.iot ? (T.eth.fb ? " + " : "") + T.eth.iot + " IoT" : "") + " (" + sock(T.eth.c) + ")");
+    if (T.pb) parts.push("PROFIBUS in / out (M12 " + T.pb.c + "), no Ethernet");
     if (T.inp) parts.push("IO-Link in (M12 " + T.inp.c + (T.need ? ", needs a Class " + T.need + " master port" : "") + ")");
-    if (T.pin) parts.push("24 V in (M12 " + T.pin.c + ")" + (T.pout ? ", out (M12 " + T.pout.c + ")" : ""));
+    if (T.pin) parts.push("24 V in (" + sock(T.pin.c) + ")" + (T.pout ? ", out (" + sock(T.pout.c) + ")" : ""));
     if (T.aux) parts.push("AUX 24 V (M12 " + T.aux.c + ")");
     if (T.outs) parts.push(T.outs.n + " output socket" + (T.outs.n === 1 ? "" : "s") + " (M12 " + T.outs.c + ")");
     if (T.io) {
@@ -2082,7 +2122,7 @@
       });
       if (T.cap && T.cap.di) sg.push(T.cap.di + " DI"); if (T.cap && T.cap.do) sg.push(T.cap.do + " DO");
       if (T.cap && T.cap.ai) sg.push(T.cap.ai + " AI"); if (T.cap && T.cap.ao) sg.push(T.cap.ao + " AO");
-      parts.push(T.io.n + (T.t === "master" ? " IO-Link ports: " : " ports: ") + segs.join("; ") + (sg.length ? " [" + sg.join(", ") + "]" : ""));
+      parts.push(T.io.n + (T.t === "master" ? " IO-Link ports" + (T.io.c === "terminal" ? " (push-in terminals)" : "") + ": " : " ports: ") + segs.join("; ") + (sg.length ? " [" + sg.join(", ") + "]" : ""));
     }
     return parts.filter(Boolean).join(" · ");
   }
@@ -2106,8 +2146,26 @@
     var out = {};
     // the first cable of a device runs between two ports (master port to sensor, hub port to sensor, Ethernet to Ethernet): both ends must be connectors.
     // (The 24 V cable is not checked: a cordset with flying leads is right for a power supply with terminals.)
+    // a cabinet master (AL19xx) has push-in terminals instead of M12 sockets: what plugs into it needs a cordset (M12 on the device, flying leads into the
+    // terminal), so the rule turns round: a cable with a connector on both ends is the wrong one
+    function onTerminals(it) {
+      if (it.role !== "sensor" && it.role !== "hub") return null;
+      var m = it.masterId ? items.filter(function (x) { return x.id === it.masterId; })[0] : null;
+      if (!m && !it.hubId && !it.viaId) {
+        var ms = items.filter(function (x) { return x.role === "master"; });
+        if (ms.length && ms.every(function (x) { var T = tableOf(x); return T && T.terminals; })) m = ms[0];
+      }
+      var Tm = m && tableOf(m);
+      return Tm && Tm.terminals ? m : null;
+    }
     items.forEach(function (it) {
       if (!it.cables || !it.cables[0] || it.role === "psu" || it.role === "pwrsplit" || it.acc || it.libAcc) return;
+      var tm = onTerminals(it);
+      if (tm) {
+        var both = it.cables[0].filter(function (p) { var k = p.rec && p.rec.kind; return k === "p" || k === "y" || k === "s" || k === "a" || k === "d" || k === "g"; })[0];
+        if (both) out[it.token + " plugs into the push-in terminals of " + tm.token + ", not an M12 socket, but " + both.pn + " has a connector on both ends. Use a cordset (M12 connector on the device, flying leads into the terminal), e.g. EVC001 (2 m), EVC002 (5 m) or EVC003 (10 m)."] = 1;
+        return;
+      }
       var link = it.cables[0], e = cableEnds(link);
       if (!e) return;
       var eth = it.role === "master" || it.role === "switch" || it.role === "cr" || it.role === "plc" || it.role === "gateway";
@@ -2131,9 +2189,17 @@
     items.forEach(function (it) {
       var T = tableOf(it);
       if (!T || !it.cables) return;
+      if (T.pb && it.cables[0] && it.cables[0].length)
+        out[it.token + " is a PROFIBUS master: it has no Ethernet port, so " + it.cables[0].map(function (p) { return p.pn; }).join(" + ") + " is not used on it. The PROFIBUS cable (M12, B-coded) goes to X21 / X22."] = 1;
       sockets(T).forEach(function (sk, li) {
         var link = it.cables[li];
-        if (!link || !sk.c || sk.c === "?") return;
+        if (!link || !sk.c || sk.c === "?" || sk.c === "terminal") return;
+        if (sk.c === "RJ45") {
+          // an RJ45 socket takes a cable with an RJ45 connector (the catalog description says so)
+          if (link.length && link.every(function (p) { return p.rec; }) && !link.some(function (p) { return /RJ45/i.test(p.rec.d); }))
+            out[link.map(function (p) { return p.pn; }).join(" + ") + " has no RJ45 connector, but the Ethernet sockets of " + it.token + " are RJ45. Use a cable with an RJ45 connector, e.g. E12283 (M12 to RJ45)."] = 1;
+          return;
+        }
         link.forEach(function (p) {
           var cod = cableCodings(p.rec);
           if (cod.length && cod.indexOf(sk.c) < 0) out[p.pn + " has " + cod.join("/") + "-coded connectors, but the " + sk.sock + " of " + it.token + " " + (sk.sock === "Ethernet sockets" ? "are" : "is") + " " + sk.c + "-coded. Use a cable with " + sk.c + "-coded connectors."] = 1;
@@ -2151,12 +2217,12 @@
         var T = tableOf(it);
         if (!T) return;
         [{ c: T.pin && T.pin.c, li: 1, sock: "24 V input" }, { c: T.aux && T.aux.c, li: 1, sock: "AUX socket" }].forEach(function (sk) {
-          if (!sk.c || sk.c === "?" || (sk.sock === "24 V input" && T.t === "hub")) return;
+          if (!sk.c || sk.c === "?" || sk.c === "terminal" || (sk.sock === "24 V input" && T.t === "hub")) return;
           if (codes.some(function (x) { return x.c === sk.c; })) return;
           var typed = (it.cables && it.cables[sk.li]) || [], cod = [];
           typed.forEach(function (p) { cableCodings(p.rec).forEach(function (x) { if (cod.indexOf(x) < 0) cod.push(x); }); });
           if (cod.indexOf(sk.c) >= 0 && codes.some(function (x) { return cod.indexOf(x.c) >= 0; })) return;
-          out[it.token + " has an " + sk.c + "-coded " + sk.sock + ", but " + codes.map(function (x) { return x.token + " has " + x.c + "-coded outputs"; }).filter(function (v, i, a) { return a.indexOf(v) === i; }).join(" and ") +
+          out[it.token + " has " + (/^[AEFHILMNORSX]$/.test(sk.c) ? "an " : "a ") + sk.c + "-coded " + sk.sock + ", but " + codes.map(function (x) { return x.token + " has " + x.c + "-coded outputs"; }).filter(function (v, i, a) { return a.indexOf(v) === i; }).join(" and ") +
             ". Use a cable with " + codes[0].c + "-coded plug and " + sk.c + "-coded socket" + (sk.c === "L" ? ", or an L-coded supply (e.g. DN4237)" : "") + "."] = 1;
         });
       });

@@ -106,7 +106,7 @@
         /^CR(7\d\d|4\d\d|0\d{3}|25\d\d)S?$/.test(s) || /^AE(31|34)\w\w$|^QHA2\w\w$/.test(s)) return "plc";
     // AE21xx / AE24xx are IoT gateways: they connect to the IoT port of an IO-Link master, not to the fieldbus
     if (/^AE(21|24)\w\w$/.test(s)) return "gateway";
-    if (/^AL(11|13|14|15|16|19|4[0-3])\w\w$/.test(s)) return "master";
+    if (/^AL(10[0-3]|11|13|14|15|16|19|4[0-3])\w\w$/.test(s)) return "master";
     if (/^AL(2\d|5\d)\w\w$/.test(s)) return "hub";
     if (/^(DN4\w{3}|DN1\w{3}|E84\w{3}|E801\w\w)$/.test(s) || /POWER SUPPLY/.test(s)) return "psu";
     return null;
@@ -131,19 +131,23 @@
         // 2 Ethernet (fieldbus), power in (+ power out on AL14/AL15/AL16 style shapes), IoT Ethernet ports, rest IO-Link.
         // AL159x: 2 fieldbus, power in/out, 2 IoT (OPC UA / MQTT) Ethernet, 8 IO-Link.
         // AL13xx: 2 fieldbus, power in, 1 IoT port (no power out), then IO-Link.
-        var isAl159 = /^AL159\d$/.test(label), isAl13 = /^AL13/.test(label);
-        var pwrCount = isAl13 ? 1 : ((len >= 12 || (len === 8 && /^AL14/.test(label))) ? 2 : 1);
-        var iotCount = isAl159 ? 2 : (isAl13 ? 1 : 0);
+        // AL19xx: cabinet masters (IP20): RJ45 sockets, one supply terminal and 8 push-in terminals for the IO-Link ports, no power out
+        var isAl159 = /^AL159\d$/.test(label), isAl13 = /^AL13/.test(label), isAl19 = /^AL19\d\d$/.test(label);
+        var tm = tableFor(label);
+        var pwrCount = (isAl13 || isAl19) ? 1 : ((len >= 12 || (len === 8 && /^AL14/.test(label))) ? 2 : 1);
         // AL1352 / AL1353 are IoT-only: no fieldbus. Both top Ethernet ports are IoT ports (in / out, so the masters daisy-chain)
         // and the fourth socket is not used.
-        var tm = tableFor(label);
         var iotOnly = tm && (tm.t === "master" || tm.t === "fbio") && tm.eth ? tm.eth.fb === 0 : /^AL135[23]$/.test(label);
+        var iotCount = isAl159 ? 2 : (isAl13 ? 1 : (isAl19 && tm && tm.eth && !iotOnly ? tm.eth.iot : 0));
+        // a PROFIBUS master (AL1010) has no Ethernet: the controller cannot be wired to it with an Ethernet cable
+        var profibus = !!(tm && tm.pb);
         out.iotOnly = iotOnly;
+        out.profibus = profibus;
         // an Ethernet module (AL4xxx) has digital ports, no IO-Link: its sensors are standard sensors on plain M12 cables
         out.fbio = !!(tm && tm.t === "fbio");
         out.table = tm;
-        out.ethIn = iotOnly ? null : sidePort(pts[0]);
-        out.ethOut = iotOnly ? null : sidePort(pts[1]);
+        out.ethIn = (iotOnly || profibus) ? null : sidePort(pts[0]);
+        out.ethOut = (iotOnly || profibus) ? null : sidePort(pts[1]);
         out.pwrIn = sidePort(pts[2]);
         out.pwrOut = pwrCount === 2 ? sidePort(pts[3]) : null;
         out.iot = [];
@@ -151,6 +155,11 @@
         else for (i = 2 + pwrCount; i < 2 + pwrCount + iotCount; i++) out.iot.push(sidePort(pts[i]));
         out.io = [];
         for (i = 2 + pwrCount + iotCount; i < len; i++) out.io.push(sidePort(pts[i]));
+        // RJ45 sockets and push-in terminals take no M12 plug
+        if (isAl19) {
+          [out.ethIn, out.ethOut, out.pwrIn].concat(out.iot, out.io).forEach(function (q) { if (q) q.m12 = false; });
+          out.terminals = true;
+        }
       } else {
         out.ethIn = len ? sidePort(pts[0]) : { x: 0, y: 0.5, dir: "west", m12: false };
         out.ethOut = null; out.pwrIn = null; out.pwrOut = null; out.io = [];
@@ -1064,6 +1073,9 @@
     // IoT-only masters: daisy chain between their IoT ports, and a warning when nothing connects them to a network
     iotChain.forEach(function (ch) {
       cable("eth", ch.from, ch.to, COLORS.eth, ch.fp, ch.tp, []);
+    });
+    masters.filter(function (m) { return m.ports.profibus; }).forEach(function (m) {
+      warnings.push(m.label + " is a PROFIBUS master: it has no Ethernet port, so the " + (plcs.length || switches.length ? "controller or switch is not wired to it. Connect it with a PROFIBUS cable (M12, B-coded)." : "fieldbus is a PROFIBUS cable (M12, B-coded)."));
     });
     var iotOnlyMasters = masters.filter(function (m) { return m.ports.iotOnly; });
     if (iotOnlyMasters.length && !gateways.length) {

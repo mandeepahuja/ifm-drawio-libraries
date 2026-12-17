@@ -10,6 +10,7 @@ usage:  python survey_ports.py [regex of parts]      default: AL masters, hubs, 
 needs:  playwright (Edge channel)
 """
 import json
+import os
 import re
 import sys
 from datetime import date
@@ -67,12 +68,16 @@ def main():
     skus = [s for s in idx["skus"] if pat.fullmatch(s) and any(k in idx["libs"][idx["skus"][s][0]] for k in LIBS)]
     print(len(skus), "parts")
     with sync_playwright() as pw:
-        br = pw.chromium.launch(channel="msedge")
+        # ifm.com answers 403 to a hidden browser; set HEADED=1 to open a visible Edge window
+        br = pw.chromium.launch(channel="msedge", headless=not os.environ.get("HEADED"))
         pg = br.new_page()
         pg.goto("https://www.ifm.com/us/en/product/AL2605", wait_until="domcontentloaded", timeout=60000)
         raw = pg.evaluate(JS, {"list": skus, "attrs": ATTRS})
         br.close()
     res = {s: v for s, v in raw.items() if isinstance(v, dict)}
+    # a pattern on the command line surveys just those parts and keeps the rest of the map
+    if len(sys.argv) > 1 and OUT.exists():
+        res = {**json.loads(OUT.read_text(encoding="utf-8"))["p"], **res}
     OUT.write_text(json.dumps({"asof": date.today().isoformat(), "p": res}, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     print(len(res), "read,", len(raw) - len(res), "without data ->", OUT)
     for s, v in raw.items():

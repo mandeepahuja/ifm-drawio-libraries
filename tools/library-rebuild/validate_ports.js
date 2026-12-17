@@ -19,7 +19,7 @@ Object.keys(tbl).sort().forEach((p) => {
   const t = idx.t[hit[0] + "," + hit[1]]; if (!t) return;
   let want = 0;
   const n = (o) => (o ? 1 : 0);
-  if (e.t === "master" || e.t === "fbio") want = (e.eth ? e.eth.fb + e.eth.iot : 0) + n(e.pin) + n(e.pout) + (e.io ? e.io.n : 0);
+  if (e.t === "master" || e.t === "fbio") want = (e.eth ? e.eth.fb + e.eth.iot : 0) + (e.pb ? 2 : 0) + n(e.pin) + n(e.pout) + (e.io ? e.io.n : 0);
   else if (e.t === "hub") want = n(e.inp) + n(e.aux) + (e.io ? e.io.n : 0);
   else if (e.t === "switch") want = n(e.pin) + n(e.pout) + (e.eth ? e.eth.fb : 0);
   else return;

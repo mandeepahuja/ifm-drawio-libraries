@@ -7,6 +7,8 @@ right cable; the picture only tells where the sockets are drawn.
   eth   {"fb": fieldbus / switch ports, "iot": IoT ports, "c": coding}
   pin   {"c": coding}      power in           pout {"c": coding}    power out (daisy chain)
   aux   {"c": coding}      auxiliary power socket of a hub (UA)
+  pb    {"c": coding}      PROFIBUS ports (M12 B) of a PROFIBUS master: it has no Ethernet
+  terminals true           push-in terminals instead of M12 sockets (cabinet masters AL19xx); the coding of those sockets is "terminal"
   inp   {"c": coding}      IO-Link socket of a hub (towards the master)
   io    {"n": ports, "c": coding, "cls": "BBBBAAAA" (master; X = either, set per port), "spp": signal pins per port,
          "fn": "IIIIOOOO" (I = input port, O = output port, B = both), "ai": pin carrying the analog input, "pins": {pin: text}}
@@ -161,6 +163,10 @@ def build(part, v):
             continue
         if "ethernet" in s or "profinet" in s:
             eth["c"] = p["c"] or eth["c"]
+            if "RJ45" in pl: eth["c"] = "RJ45"
+            # a cabinet master with an IoT interface lists its two RJ45 sockets without a name
+            if not subs and e["t"] == "master" and "RJ45" in pl:
+                eth["iot" if "iot interface" in title.lower() else "fb"] += 2
             for sub, rows in subs:
                 if e["t"] == "switch":
                     eth["fb"] += rng(sub) or len(re.findall(r"X[A-Z]?\d+", sub))
@@ -175,6 +181,8 @@ def build(part, v):
                         else: eth["fb"] += 1
             if not subs and e["t"] == "switch":
                 eth["fb"] += p["n"]
+        elif "profibus" in s:
+            e["pb"] = {"c": p["c"] or "B"}
         elif re.search(r"voltage supply in$|supply in$", s):
             if rows_of(subs) or p["c"]: e["pin"] = {"c": p["c"] or "?", "k": p["k"]}
         elif s.endswith("voltage supply out"):
@@ -194,6 +202,14 @@ def build(part, v):
             ios.append((p, subs, sec, "io"))
         elif s == "electrical connection":
             if "terminals" in pl: e["terminals"] = True
+            # a cabinet master lists its supply and its IO-Link ports as named groups under this one heading: they are push-in terminals
+            for sub, rows in subs:
+                if re.search(r"voltage supply", sub, re.I):
+                    vs = {"c": "terminal", "k": len(rows), "n": sub}
+                    e["terminals"] = True
+                elif re.search(r"io-link port", sub, re.I):
+                    ios.append(({"n": 0, "c": "terminal", "k": 4}, [(sub, rows)], sec, "master" if e["t"] == "master" else "io"))
+                    e["terminals"] = True
         elif "usb" in s:
             e["usb"] = {"c": p["c"], "k": p["k"]}
         else:

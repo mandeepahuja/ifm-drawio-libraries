@@ -121,6 +121,53 @@ const has = (r, re) => r.warnings.some((w) => re.test(w));
   const bad = plan([n("CONTROLLOGIX", "plc"), n("DN4237", "psu"), n("AL1422", "master"), hub, Object.assign(dig("AI+AI"), { hubId: hub.id })]);
   check("AL2605: AI + AI on one port is refused", has(bad, /AL2605 X\d cannot carry an AI \+ an AI/), bad.warnings.join(" | ").slice(0, 160));
 }
+// AL1921 / AL1950 / AL1010 / AL1000 / AL1322: the masters added from the datasheets (survey_ports.py, add_new_masters.py)
+{
+  // cabinet master: RJ45 sockets and push-in terminals take no M12 plug; 8 IO-Link ports, no power out
+  const m = n("AL1921", "master"), s = [1, 2, 3].map(() => n("PN2094", "sensor", { masterId: m.id }));
+  const r = plan([n("CONTROLLOGIX", "plc"), n("DN4012", "psu"), m].concat(s));
+  const cap = r.capacity.filter((x) => x.label === "AL1921")[0];
+  const io = r.cables.filter((c) => c.src === m.id && c.kind === "io"), eth = r.cables.filter((c) => c.kind === "eth" && c.tgt === m.id)[0];
+  const pw = r.cables.filter((c) => c.kind === "pwr" && c.tgt === m.id)[0];
+  check("AL1921: 8 IO-Link ports, 3 sensors wired", cap && cap.total === 8 && io.length === 3, cap ? `${cap.used} of ${cap.total}, io cables ${io.length}` : "no master");
+  check("AL1921: no M12 plug on the terminals", io.every((c) => c.plugStart === false) && !!pw && pw.plugEnd === false);
+  check("AL1921: Ethernet cable ends at an RJ45 (no plug)", !!eth && eth.plugEnd === false);
+  const two = plan([n("CONTROLLOGIX", "plc"), n("DN4012", "psu"), n("AL1921", "master"), n("AL1921", "master")]);
+  check("AL1921: no power out, so two masters are fed from the supply", two.cables.filter((c) => c.kind === "pwr").length === 2);
+}
+{
+  // AL1950: IoT only, like the AL1352: no fieldbus cable, a warning that says why
+  const m = n("AL1950", "master"), r = plan([n("CONTROLLOGIX", "plc"), n("DN4012", "psu"), m, n("PN2094", "sensor", { masterId: m.id })]);
+  check("AL1950: no Ethernet cable from the controller", r.cables.filter((c) => c.kind === "eth").length === 0);
+  check("AL1950: says it is IoT only", has(r, /AL1950 has no fieldbus port \(IoT only\)/), r.warnings.join(" | ").slice(0, 100));
+  check("AL1950: 8 IO-Link ports", r.capacity.filter((x) => x.label === "AL1950")[0].total === 8);
+}
+{
+  // AL1010: PROFIBUS, no Ethernet
+  const m = n("AL1010", "master"), r = plan([n("CONTROLLOGIX", "plc"), n("DN4237", "psu"), m, n("PN2094", "sensor", { masterId: m.id })]);
+  check("AL1010: the controller is not wired to it with Ethernet", r.cables.filter((c) => c.kind === "eth").length === 0);
+  check("AL1010: says it is a PROFIBUS master", has(r, /AL1010 is a PROFIBUS master: it has no Ethernet port/), r.warnings.join(" | ").slice(0, 100));
+  check("AL1010: its sensor is still wired and 24 V comes from the supply", r.cables.filter((c) => c.kind === "io").length === 1 && r.cables.filter((c) => c.kind === "pwr").length === 1);
+}
+{
+  // AL1000 family: 4 Class A + 4 Class B ports, T-coded power in and out (chained)
+  const hub = n("AL2303", "hub"), r = plan([n("CONTROLLOGIX", "plc"), n("DN4237", "psu"), n("AL1000", "master"), hub]);
+  const h = r.nodes.filter((x) => x.id === hub.id)[0];
+  check("AL1000: a hub that needs Class B goes on X5 to X8", h.portNo >= 5 && h.portNo <= 8, `X${h.portNo}`);
+  // two masters: the second takes the power of the first (T out to T in) and its Ethernet from the first (in / out), so each cable type is drawn once per master
+  const two = plan([n("CONTROLLOGIX", "plc"), n("DN4237", "psu"), n("AL1000", "master"), n("AL1000", "master")]);
+  const chain = two.cables.filter((c) => c.kind === "pwr" && c.src !== two.cables.filter((x) => x.kind === "pwr")[0].src);
+  check("AL1000 to AL1000: Ethernet and T-coded power are chained", two.cables.filter((c) => c.kind === "eth").length === 2 && chain.length === 1 && two.cables.filter((c) => c.kind === "pwr").length === 2, `pwr ${two.cables.filter((c) => c.kind === "pwr").length}, eth ${two.cables.filter((c) => c.kind === "eth").length}`);
+  const m = n("AL1000", "master"), onB = plan([n("CONTROLLOGIX", "plc"), n("DN4237", "psu"), m, Object.assign(dig("DI+DI"), { masterId: m.id, portNo: 5 })]);
+  check("AL1000 X5 (Class B): DI + DI is refused (no second input)", has(onB, /AL1000 X5 \(Class B port\) cannot carry a DI \+ a DI/), onB.warnings.join(" | ").slice(0, 140));
+}
+{
+  // AL1322: the AL13x2 housing, A-coded power in only
+  const m = n("AL1322", "master"), r = plan([n("CONTROLLOGIX", "plc"), n("DN4012", "psu"), m, n("PN2094", "sensor", { masterId: m.id })]);
+  check("AL1322: 8 IO-Link ports, Ethernet to the controller", r.capacity.filter((x) => x.label === "AL1322")[0].total === 8 && r.cables.filter((c) => c.kind === "eth").length === 1);
+  const two = plan([n("CONTROLLOGIX", "plc"), n("DN4012", "psu"), n("AL1322", "master"), n("AL1322", "master")]);
+  check("AL1322: no power out, two masters are fed from the supply", two.cables.filter((c) => c.kind === "pwr").length === 2);
+}
 // a Class B port has an output on pin 2 (no second input), a Class A port an input
 {
   const m = n("AL1422", "master");

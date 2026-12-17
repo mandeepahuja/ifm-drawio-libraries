@@ -20,7 +20,7 @@ REPO = Path(__file__).resolve().parents[2]
 PAGE = sys.argv[1] if len(sys.argv) > 1 else "quote-editor.html"
 
 # examples the documentation shows as warnings on purpose
-NEGATIVE = [r"@ EVC004", r"EVC810 \+ E11686 12 m$", r"PN2094\+E10014"]
+NEGATIVE = [r"@ EVC004", r"EVC810 \+ E11686 12 m$", r"PN2094\+E10014", r"AL1921 \(PN2094 @ EVC013\)"]
 # warnings every partial example gets because the system is not complete
 IGNORE = re.compile(r"No 24 V DC power supply|No PLC or switch|has no IO-Link master yet|No IO-Link master yet")
 PART = re.compile(r"^(\d+x\s*)?(AL1\d{3}|AL2\d{3}|AL5\d{3}|PN\d|DP\d|O6D|IF\d|IFS|SM\d|VVB|TW\d|TSM|JN\d|SR\d|SN\d|PA\d|E1\d{4}|AE\d|CR1)")
