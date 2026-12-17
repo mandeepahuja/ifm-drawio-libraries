@@ -42,6 +42,39 @@
   #topbar button.primary { background: var(--ifm-orange); border-color: var(--ifm-orange); color: #fff; }
   #topbar button.primary:hover { background: #ff9c3f; }
   #topbar button:disabled { opacity: 0.45; cursor: not-allowed; }
+  /* "something new here": a pulsing ring on the button, a NEW tag, and a bubble with an arrow (shown once per release, see WHATS_NEW) */
+  #topbar button.qbNudge { position: relative; border-color: var(--ifm-orange); animation: qbPulse 1.7s ease-out infinite; }
+  #topbar button.qbNudge::after {
+    content: "NEW"; position: absolute; top: -7px; right: -6px; background: var(--ifm-orange); color: #fff;
+    font-size: 9px; font-weight: 700; letter-spacing: .04em; padding: 1px 5px; border-radius: 8px; line-height: 1.3;
+  }
+  @keyframes qbPulse {
+    0%   { box-shadow: 0 0 0 0 rgba(242,140,40,.75); }
+    70%  { box-shadow: 0 0 0 11px rgba(242,140,40,0); }
+    100% { box-shadow: 0 0 0 0 rgba(242,140,40,0); }
+  }
+  #qbTip {
+    position: fixed; z-index: 2147483000; width: 300px; box-sizing: border-box; display: none;
+    background: #1F2530; color: #F1F5F9; border: 2px solid var(--ifm-orange); border-radius: 10px;
+    padding: 11px 13px 12px; font-size: 13px; line-height: 1.45; box-shadow: 0 10px 28px rgba(0,0,0,.45);
+  }
+  #qbTip .qbTipArrow {
+    animation: qbBob 1.2s ease-in-out infinite;
+    position: absolute; top: -9px; width: 14px; height: 14px; background: #1F2530; transform: rotate(45deg);
+    border-left: 2px solid var(--ifm-orange); border-top: 2px solid var(--ifm-orange);
+  }
+  #qbTip b { color: var(--ifm-orange); }
+  #qbTip .qbTipX { position: absolute; top: 4px; right: 8px; background: none; border: 0; color: #94A3B8; font-size: 18px; cursor: pointer; padding: 0 2px; line-height: 1; }
+  #qbTip .qbTipX:hover { color: #fff; }
+  #qbTip .qbTipBtns { margin-top: 9px; display: flex; gap: 8px; align-items: center; }
+  #qbTip .qbTipGo { background: var(--ifm-orange); color: #fff; border: 0; border-radius: 5px; padding: 6px 12px; font-weight: 700; font-size: 12.5px; cursor: pointer; }
+  #qbTip .qbTipGo:hover { background: #ff9c3f; }
+  #qbTip .qbTipLater { background: none; border: 0; color: #94A3B8; font-size: 12px; cursor: pointer; text-decoration: underline; padding: 0; }
+  @keyframes qbBob { 0%, 100% { top: -9px; } 50% { top: -15px; } }
+  @media (prefers-reduced-motion: reduce) {
+    #topbar button.qbNudge { animation: none; box-shadow: 0 0 0 4px rgba(242,140,40,.45); }
+    #qbTip .qbTipArrow { animation: none; }
+  }
   #frameWrap { position: absolute; top: 52px; left: 0; right: 0; bottom: 0; }
   #editorFrame { width: 100%; height: 100%; border: 0; }
   #notifications {
@@ -152,6 +185,12 @@
     <button id="btnExportPng">Export Diagram (.png)</button>
     <button id="btnRequestPart">Request Missing Part</button>
     <button id="btnQuote" class="primary">Generate Quote (.xlsx)</button>
+  </div>
+  <div id="qbTip" role="dialog" aria-label="What is new in Quick Build">
+    <span class="qbTipArrow" id="qbTipArrow"></span>
+    <button type="button" class="qbTipX" id="qbTipX" title="Close" aria-label="Close">&times;</button>
+    <div id="qbTipText"></div>
+    <div class="qbTipBtns"><button type="button" class="qbTipGo" id="qbTipGo">Show me</button><button type="button" class="qbTipLater" id="qbTipLater">Got it</button></div>
   </div>
   <div id="qbBackdrop">
     <div id="qbModal">
@@ -2448,6 +2487,43 @@
   // ---------------------------------------------------------------------
   // Quick Build modal wiring
   // ---------------------------------------------------------------------
+  // "What is new" pointer. Change WHATS_NEW.id and text for each release that deserves attention: everyone sees it once more.
+  // Open the page with ?tour=1 to see it again.
+  var WHATS_NEW = {
+    id: "2026-12-quickbuild-datasheet",
+    html: "<b>New in Quick Build.</b> Type part numbers and get a wired diagram, checked against each part's datasheet: the right ports, power and cables. You can build it up one step at a time."
+  };
+  (function () {
+    var tip = document.getElementById("qbTip"), btn = document.getElementById("btnQuickBuild"), seen = "";
+    try { seen = localStorage.getItem("ifm_whatsnew_seen") || ""; } catch (e) { /* storage blocked: show it every time */ }
+    var forced = /[?&]tour=1\b/.test(location.search);
+    if (seen === WHATS_NEW.id && !forced) return;
+    document.getElementById("qbTipText").innerHTML = WHATS_NEW.html;
+    function place() {
+      var r = btn.getBoundingClientRect(), vw = document.documentElement.clientWidth, w = 300;
+      var left = Math.max(8, Math.min(vw - w - 8, r.left + r.width / 2 - w / 2));
+      tip.style.left = left + "px";
+      tip.style.top = (r.bottom + 14) + "px";
+      document.getElementById("qbTipArrow").style.left = Math.max(12, Math.min(w - 26, r.left + r.width / 2 - left - 7)) + "px";
+    }
+    function hide(remember) {
+      tip.style.display = "none"; btn.classList.remove("qbNudge");
+      window.removeEventListener("resize", place);
+      document.getElementById("topbar").removeEventListener("scroll", place);
+      if (remember) { try { localStorage.setItem("ifm_whatsnew_seen", WHATS_NEW.id); } catch (e) { /* ignore */ } }
+    }
+    setTimeout(function () {
+      btn.classList.add("qbNudge"); place(); tip.style.display = "block";
+      window.addEventListener("resize", place);
+      document.getElementById("topbar").addEventListener("scroll", place);
+    }, 700);
+    // using Quick Build, or closing the bubble, ends the nudge for good
+    btn.addEventListener("click", function () { hide(true); });
+    document.getElementById("qbTipX").addEventListener("click", function () { hide(true); });
+    document.getElementById("qbTipLater").addEventListener("click", function () { hide(true); });
+    document.getElementById("qbTipGo").addEventListener("click", function () { hide(true); btn.click(); });
+  })();
+
   var qbBackdrop = document.getElementById("qbBackdrop");
   var QB_FIELDS = ["qbPlc", "qbPsu", "qbMaster", "qbSensors", "qbTitle", "qbCustomer", "qbDiscount"];
 
