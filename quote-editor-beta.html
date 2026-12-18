@@ -6,7 +6,7 @@
 <title>BETA - ifm Architecture &amp; Quote Generator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
-<script src="diagram-engine-v2.js?v=35"></script>
+<script src="diagram-engine-v2.js?v=36"></script>
 <style>
   :root {
     --ifm-orange: #F28C28;
@@ -2420,6 +2420,7 @@
     return s;
   }
 
+  var FLIP_BOTTOM = /[?&]flip=1\b/.test(location.search);
   function buildQuickDiagram(spec, existingXmlToAppend) {
     var items = specToItems(spec);
     var titleText = (spec.title || "IO-Link System Architecture").trim();
@@ -2449,18 +2450,34 @@
         var byLib = {};
         loaded.forEach(function (l) { if (l && l.arr) byLib[l.li] = l.arr; });
 
+        // PROTOTYPE (?flip=1): a sensor whose single connector is at the bottom of its picture is drawn flipped (flipV), so the connector faces up and its cable
+        // arrives from above like a top-connector sensor's. The library points stay as they are: draw.io flips the connection points with the picture, so the cable
+        // is written with the unflipped coordinate (see flippedEnd).
+        var flipped = {};
         var nodes = items.map(function (it) {
           var meta = it.hit && byLib[it.hit[0]] && byLib[it.hit[0]][it.hit[1]] ? extractShapeMeta(byLib[it.hit[0]][it.hit[1]]) : (it.accMeta || null);
           it.meta = meta;
           var isPh = !meta;
+          var npts = meta ? meta.points : (it.role === "sensor" ? [[0.5, 0.0]] : []);
+          if (FLIP_BOTTOM && meta && it.role === "sensor" && !it.acc && !it.libAcc && npts.length === 1 && npts[0][1] > 0.7) {
+            flipped[it.id] = true;
+            npts = [[npts[0][0], 1 - npts[0][1]]];
+          }
           return {
             id: it.id, label: it.token, role: it.role, loose: !!((it.acc || it.libAcc) && !it.viaId), hubId: it.hubId, viaId: it.viaId, accCable: !!(it.viaId && it.cables), masterId: it.masterId, portNo: it.portNo, pairOf: it.pairOf || null, pwrVia: it.pwrVia || null,
             w: meta ? meta.w : 90, h: meta ? meta.h : 64,
-            points: meta ? meta.points : (it.role === "sensor" ? [[0.5, 0.0]] : []),
+            points: npts,
             placeholder: isPh
           };
         });
         var plan = Engine.plan(nodes, { sequential: true });
+        // the cable end on a flipped picture: draw.io mirrors the stored point, so write the unflipped y
+        function flippedEnd(c) {
+          var o = { ey: c.ey, eny: c.eny };
+          if (flipped[c.src]) o.ey = 1 - c.ey;
+          if (flipped[c.tgt]) o.eny = 1 - c.eny;
+          return o;
+        }
 
         var offsetX = 0, existingDoc = null, existingRoot = null, existingModel = null;
         var idPrefix = wantAppend ? ("qb" + Date.now().toString(36) + "_") : "";
@@ -2522,6 +2539,7 @@
             : (it.generic
               ? "rounded=1;whiteSpace=wrap;html=1;fillColor=#EEF2F6;strokeColor=#64748B;strokeWidth=2;fontSize=14;fontStyle=1;fontColor=#1A1A1A;"
               : "rounded=1;whiteSpace=wrap;html=1;fillColor=#FFF3E0;strokeColor=#F28C28;strokeWidth=2;fontSize=14;fontStyle=1;fontColor=#1A1A1A;") + relTags(it, idPrefix);
+          if (flipped[n.id]) style += "flipV=1;";
           vtx(n.id, n.label, style, n.x, n.y, n.w, n.h);
         });
         var itemById = {};
@@ -2539,7 +2557,8 @@
         var cabPics = placeCablePictures(plan, cableLabels, null, function (k) { return cabPicMeta[k] || null; }, true);
         var labelPos = placeCableLabels(plan, cableLabels, cabPics.filter(Boolean));
         plan.cables.forEach(function (c, i) {
-          var cc = { src: idPrefix + c.src, tgt: idPrefix + c.tgt, color: c.color, ex: c.ex, ey: c.ey, enx: c.enx, eny: c.eny,
+          var fe = flippedEnd(c);
+          var cc = { src: idPrefix + c.src, tgt: idPrefix + c.tgt, color: c.color, ex: c.ex, ey: fe.ey, enx: c.enx, eny: fe.eny,
             srcDir: c.srcDir, tgtDir: c.tgtDir, plugStart: c.plugStart, plugEnd: c.plugEnd, wps: c.wps, label: cableLabels[i], labelX: labelPos[i] };
           cells.push(cableToXml(cc, idPrefix + "c" + i, offsetX, 0));
         });

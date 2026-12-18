@@ -14,7 +14,9 @@ let seed = parseInt(process.argv[3] || "777", 10);
 const rnd = () => { seed = (seed * 1664525 + 1013904223) % 4294967296; return seed / 4294967296; };
 const pick = (a) => a[Math.floor(rnd() * a.length)];
 let q = 0;
-const N = (l, r, o) => { const s = shapes[(o && o.shape) || l]; if (!s) throw new Error("no shape " + l); return Object.assign({ id: "n" + q++, label: l, role: r, w: s.w, h: s.h, points: s.points }, o || {}); };
+// FLIP=1 simulates a sensor drawn upside down when its connector is at the bottom (the connector then faces up, the way a top-connector sensor does)
+const flipPts = (r, pts) => (process.env.FLIP === "1" && r === "sensor" && pts.length === 1 && pts[0][1] > 0.5 ? [[pts[0][0], 1 - pts[0][1]]] : pts);
+const N = (l, r, o) => { let s = shapes[(o && o.shape) || l]; if (!s) throw new Error("no shape " + l); s = Object.assign({}, s, { points: flipPts(r, s.points) }); return Object.assign({ id: "n" + q++, label: l, role: r, w: s.w, h: s.h, points: s.points }, o || {}); };
 
 function simplify(pl) {
   const out = [];
