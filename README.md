@@ -50,6 +50,14 @@ To refresh it, or to add a part:
 
 A part is never given a coding or a port the datasheet does not list.
 
+## Wiring quality (loops, hops)
+
+A cable that has to cross another is drawn with a small **hop** (`jumpStyle=arc` on every cable), so one crossing is a small blemish, not a fault; what makes a diagram look untidy is a cable that goes round a device, back over itself or round the whole drawing. The layout planner scores both: a crossing costs 900, a **loop** (how far a cable strays more than 40 px outside the box between its two ends) 20 per pixel, a **detour** (length beyond the straight rectilinear distance) 2 per pixel and every bend beyond three 40, and the final pick between layouts may only prefer a more compact drawing over a tidier one when it is as tidy (`score` in `diagram-engine-v2.js`; the weights are `setTune`).
+
+`node tools/layout-preview/loops_report.js [systems]` is an independent judge of this (it does not use the engine's own score): it plans random systems (a controller or display, a switch, a supply, a power distribution module, 1 to 3 masters, hubs, sensors) plus a few named ones, and reports loops, detour, bends, hops and "ugly cables" (a loop, a detour over 120 px or more than 4 bends) per system, by cable kind. `ENGINE=path` tests another engine file; `DUMP=folder` writes the ugliest systems as JSON for `tools/layout-preview/render.py`; `TUNE_CROSS`, `TUNE_COST`, `TUNE_LOOP`, `TUNE_DETOUR`, `TUNE_BEND` sweep the weights. `node tools/layout-preview/explain_case.js` lists the candidate layouts the planner compared for one system and why the winner won. Run the judge before and after any change to the layout or the router; it found, for example, that the final pick used to prefer the most compact layout whatever its loops.
+
+On 80 random systems, live v48 averaged 448 px of loops per system, 1463 px of detour and 2.99 ugly cables; with these weights 22 px of loops, 405 px of detour and 1.67 ugly cables, at the same slide fit.
+
 ## Updates
 New sensors and devices added to existing `.xml` libraries sync automatically — no need to repeat setup.
 

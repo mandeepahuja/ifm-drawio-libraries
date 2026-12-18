@@ -3,7 +3,8 @@
 For each scenario it loads it through the Quick Build window of the page, reads the Preview, builds the diagram and reports
   - parts that were not found in the catalog (placeholder boxes),
   - the warnings Quick Build shows,
-  - cable crossings, cables through devices and overlapping devices in the drawing.
+  - cables through devices, overlapping devices, cables that loop (wander far outside the box between their two ends) and more than 3 crossings. A crossing is
+    drawn as a hop (jumpStyle=arc), so a few are fine; a loop is not.
 Run it after you add or change a scenario. Exit code 1 when a scenario has a part that is not found or a layout problem.
 
 usage:  python check_scenarios.py [page.html]          default: quote-editor.html (the live page)
@@ -61,9 +62,9 @@ def main():
             pg.click("#qbBuild")
             pg.wait_for_function("window.__built", timeout=60000)
             sc = pg.evaluate("window.__plan.s")
-            ok = not not_found and not (sc["crossings"] or sc["through"] or sc["overlaps"])
+            ok = not not_found and not (sc["crossings"] > 3 or sc["through"] or sc["overlaps"] or sc.get("loops", 0) > 150)
             bad += not ok
-            print(f"{'OK  ' if ok else 'FAIL'} {s['name'][:56]:56s} crossings={sc['crossings']} through={sc['through']} overlaps={sc['overlaps']}"
+            print(f"{'OK  ' if ok else 'FAIL'} {s['name'][:56]:56s} hops={sc['crossings']} loops={sc.get('loops', 0)} through={sc['through']} overlaps={sc['overlaps']}"
                   + (f" NOT FOUND: {', '.join(not_found)}" if not_found else ""))
             for w in warns:
                 print("       warning:", w[:140])

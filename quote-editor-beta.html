@@ -6,7 +6,7 @@
 <title>BETA - ifm Architecture &amp; Quote Generator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
-<script src="diagram-engine-v2.js?v=32"></script>
+<script src="diagram-engine-v2.js?v=33"></script>
 <style>
   :root {
     --ifm-orange: #F28C28;
@@ -1333,7 +1333,7 @@
   function cableToXml(c, id, dx, dy) {
     var dirStyle = (c.srcDir ? "sourcePortConstraint=" + c.srcDir + ";" : "") + (c.tgtDir ? "targetPortConstraint=" + c.tgtDir + ";" : "");
     var style =
-      "edgeStyle=orthogonalEdgeStyle;rounded=1;arcSize=20;jettySize=10;html=1;endArrow=none;startArrow=none;strokeWidth=4;strokeColor=" + c.color + ";" +
+      "edgeStyle=orthogonalEdgeStyle;rounded=1;arcSize=20;jettySize=10;jumpStyle=arc;jumpSize=9;html=1;endArrow=none;startArrow=none;strokeWidth=4;strokeColor=" + c.color + ";" +
       "exitX=" + c.ex.toFixed(3) + ";exitY=" + c.ey.toFixed(3) + ";exitDx=0;exitDy=0;exitPerimeter=0;" +
       "entryX=" + c.enx.toFixed(3) + ";entryY=" + c.eny.toFixed(3) + ";entryDx=0;entryDy=0;entryPerimeter=0;" + dirStyle;
     var pts = "";

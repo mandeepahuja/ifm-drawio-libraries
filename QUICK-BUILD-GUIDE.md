@@ -300,6 +300,8 @@ A part for which the datasheet gives no coding for a socket (a few AL13xx) is no
 
 The tool never guesses a picture. A part it does not know is shown as an orange box, not a lookalike.
 
+Where two cables have to cross, the one drawn later hops over the other with a small arc. The tool prefers a hop to a cable that circles a device, so you will see an occasional hop, but few long detours.
+
 ---
 
 ## 7. Auto-Wire

@@ -1,0 +1,105 @@
+// Loopiness report: how far do cables wander outside the box between their two ends?   usage: node loops_report.js [fuzzCases] [seed]
+// ENGINE=path tests another engine file (default: the beta engine). This judge is independent of the engine's own score.
+// A cable that runs from A to B inside (or just outside, by the stub) the box spanned by A and B is clean. Anything beyond MARGIN px on a side is a
+// loop: the cable goes round a device, back over itself, or round the whole diagram. loops = the sum of those overshoots over all cables.
+const fs = require("fs"), path = require("path");
+const E = require(process.env.ENGINE || path.join(__dirname, "..", "..", "diagram-engine-v2.js"));
+E.setPortTable(JSON.parse(fs.readFileSync(path.join(__dirname, "..", "..", "ports-table.json"), "utf8")).p);
+if (E.setTune && (process.env.TUNE_CROSS || process.env.TUNE_COST || process.env.TUNE_LOOP || process.env.TUNE_DETOUR || process.env.TUNE_BEND)) E.setTune({ cross: +process.env.TUNE_CROSS || undefined, crossCost: +process.env.TUNE_COST || undefined, detourCost: process.env.TUNE_DETOUR != null ? +process.env.TUNE_DETOUR : undefined, bendCost: process.env.TUNE_BEND != null ? +process.env.TUNE_BEND : undefined, loopCost: process.env.TUNE_LOOP != null ? +process.env.TUNE_LOOP : undefined });
+const shapes = JSON.parse(fs.readFileSync(path.join(__dirname, "shapes.json"), "utf8"));
+const MARGIN = 40;
+const total = parseInt(process.argv[2] || "120", 10);
+let seed = parseInt(process.argv[3] || "777", 10);
+const rnd = () => { seed = (seed * 1664525 + 1013904223) % 4294967296; return seed / 4294967296; };
+const pick = (a) => a[Math.floor(rnd() * a.length)];
+let q = 0;
+const N = (l, r, o) => { const s = shapes[(o && o.shape) || l]; if (!s) throw new Error("no shape " + l); return Object.assign({ id: "n" + q++, label: l, role: r, w: s.w, h: s.h, points: s.points }, o || {}); };
+
+function simplify(pl) {
+  const out = [];
+  pl.forEach((p) => {
+    const n = out.length;
+    if (n && Math.abs(out[n - 1].x - p.x) < 0.5 && Math.abs(out[n - 1].y - p.y) < 0.5) return;
+    if (n > 1) { const a = out[n - 2], b = out[n - 1]; if ((Math.abs(a.x - b.x) < 0.5 && Math.abs(b.x - p.x) < 0.5) || (Math.abs(a.y - b.y) < 0.5 && Math.abs(b.y - p.y) < 0.5)) { out[n - 1] = p; return; } }
+    out.push(p);
+  });
+  return out;
+}
+const KIND = {};
+function loopsOf(res) {
+  let sum = 0, cnt = 0, worst = 0, bends = 0, len = 0, excess = 0, ugly = 0;
+  E.routes(res).map(simplify).forEach((pl, ci) => {
+    const a = pl[0], b = pl[pl.length - 1];
+    const x0 = Math.min(a.x, b.x), x1 = Math.max(a.x, b.x), y0 = Math.min(a.y, b.y), y1 = Math.max(a.y, b.y);
+    const ex = [x0 - Math.min(...pl.map((p) => p.x)), Math.max(...pl.map((p) => p.x)) - x1, y0 - Math.min(...pl.map((p) => p.y)), Math.max(...pl.map((p) => p.y)) - y1];
+    const o = ex.reduce((s, e) => s + Math.max(0, e - MARGIN), 0);
+    let l = 0; for (let i = 0; i < pl.length - 1; i++) l += Math.abs(pl[i].x - pl[i + 1].x) + Math.abs(pl[i].y - pl[i + 1].y);
+    const k = res.cables[ci].kind; KIND[k] = KIND[k] || { n: 0, loops: 0, looping: 0 }; KIND[k].n++; KIND[k].loops += o; if (o > 0) KIND[k].looping++;
+    const exc = Math.max(0, l - (Math.abs(a.x - b.x) + Math.abs(a.y - b.y)));
+    if (o > 0 || exc > 120 || pl.length - 2 > 4) ugly++;
+    sum += o; if (o > 0) cnt++; worst = Math.max(worst, o); bends += Math.max(0, pl.length - 2); len += l; excess += Math.max(0, l - (Math.abs(a.x - b.x) + Math.abs(a.y - b.y)));
+  });
+  return { ugly, loops: Math.round(sum), loopCables: cnt, worst: Math.round(worst), bends, excess: Math.round(excess), cables: res.cables.length };
+}
+
+// ---- systems ------------------------------------------------------------------------------------------------------
+const MODS = ["AC2951", "AC2950", "EBF017"];
+function gen() {
+  q = 0;
+  const nodes = [];
+  const ctl = pick(["plc", "plc", "plc", "cr", "none"]);
+  if (ctl === "plc") nodes.push(N("CONTROLLOGIX", "plc")); else if (ctl === "cr") nodes.push(N("CR1203", "cr", { shape: "AE2400" }));
+  if (rnd() < 0.3) nodes.push(N("AL3050", "switch"));
+  const psu = N(pick(["DN4012", "DN4218", "DN4237"]), "psu"); if (rnd() < 0.95) nodes.push(psu);
+  const mod = rnd() < 0.4 ? N(pick(MODS), "pwrsplit") : null; if (mod) nodes.push(mod);
+  const nm = 1 + Math.floor(rnd() * 3), ms = [];
+  for (let i = 0; i < nm; i++) { const m = N(pick(["AL1422", "AL1590", "AL1402", "AL1322", "AL1422"]), "master"); ms.push(m); nodes.push(m); }
+  // some systems list devices under the module
+  if (mod && rnd() < 0.5) ms.forEach((m) => { m.pwrVia = mod.id; });
+  const nh = Math.floor(rnd() * 3);
+  for (let i = 0; i < nh; i++) {
+    const h = N(pick(["AL2301", "AL2605", "AL2305", "AL2330"]), "hub"); nodes.push(h);
+    const k = 1 + Math.floor(rnd() * 4);
+    for (let j = 0; j < k; j++) nodes.push(N(pick(["IF6123", "TSM201"]), "sensor", { hubId: h.id }));
+  }
+  const ns = 3 + Math.floor(rnd() * 12);
+  for (let i = 0; i < ns; i++) nodes.push(N(pick(["PN2094", "SM6020", "O6D100", "TW7000", "VVB306"]), "sensor"));
+  return nodes;
+}
+function named() {
+  const list = [];
+  const sys = (name, f) => { q = 0; list.push([name, f()]); };
+  const sensorsOn = (m, ls) => ls.map((l) => N(l, "sensor", { masterId: m.id }));
+  sys("your case 1: AC2951 -> 2 AL1322 + AL2305", () => { const sp = N("AC2951", "pwrsplit"), a = N("AL1322", "master", { pwrVia: sp.id }), b = N("AL1322", "master", { pwrVia: sp.id }), h = N("AL2305", "hub", { pwrVia: sp.id });
+    return [N("CONTROLLOGIX", "plc"), N("DN4218", "psu"), sp, a, b, h].concat(sensorsOn(a, ["PN2094", "SM6020"]), sensorsOn(b, ["O6D100", "TW7000"]), [N("PN2094", "sensor", { hubId: h.id }), N("PN2094", "sensor", { hubId: h.id })]); });
+  sys("your case 2: EBF017 -> 4 AL1422", () => { const sp = N("EBF017", "pwrsplit"), ms = [1, 2, 3, 4].map(() => N("AL1422", "master", { pwrVia: sp.id }));
+    return [N("CONTROLLOGIX", "plc"), N("DN4237", "psu"), sp].concat(ms, sensorsOn(ms[0], ["PN2094", "SM6020"]), sensorsOn(ms[1], ["O6D100"]), sensorsOn(ms[2], ["TW7000"]), sensorsOn(ms[3], ["PN2094"])); });
+  sys("AC2951 automatic, 1 master + hub", () => { const m = N("AL1322", "master"), h = N("AL2305", "hub");
+    return [N("CONTROLLOGIX", "plc"), N("DN4218", "psu"), N("AC2951", "pwrsplit"), m, h].concat(sensorsOn(m, ["PN2094", "SM6020"]), [N("PN2094", "sensor", { hubId: h.id })]); });
+  sys("plain: PLC, PSU, 2 masters (no module)", () => { const a = N("AL1422", "master"), b = N("AL1422", "master"); return [N("CONTROLLOGIX", "plc"), N("DN4237", "psu"), a, b].concat(sensorsOn(a, ["PN2094", "SM6020"]), sensorsOn(b, ["O6D100", "TW7000"])); });
+  sys("switch + CR display + 2 masters + hub", () => { const a = N("AL1422", "master"), b = N("AL1422", "master"), h = N("AL2605", "hub");
+    return [N("CONTROLLOGIX", "plc"), N("AL3050", "switch"), N("CR1203", "cr", { shape: "AE2400" }), N("DN4237", "psu"), a, b, h].concat(sensorsOn(a, ["PN2094", "SM6020"]), sensorsOn(b, ["O6D100"]), [N("PN2094", "sensor", { hubId: h.id })]); });
+  return list;
+}
+
+const pad = (s, n) => String(s).padEnd(n);
+console.log(pad("case", 46), pad("ugly", 5), pad("loops", 7), pad("loopCbl", 8), pad("worst", 6), pad("excess", 7), pad("bends", 6), "cross  ms");
+named().forEach(([name, nodes]) => {
+  const t0 = Date.now(); const res = E.plan(nodes, { sequential: true }); const m = loopsOf(res);
+  console.log(pad(name, 46), pad(m.ugly, 5), pad(m.loops, 7), pad(m.loopCables + "/" + m.cables, 8), pad(m.worst, 6), pad(m.excess, 7), pad(m.bends, 6), res.score.crossings + "+" + res.score.junctions + "   " + (Date.now() - t0));
+});
+let S = { fit: 0, ugly: 0, loops: 0, loopCables: 0, worst: 0, excess: 0, bends: 0, cables: 0, cross: 0, junc: 0, ms: 0, bad: 0, withLoops: 0 };
+for (let i = 0; i < total; i++) {
+  const nodes = gen(), t0 = Date.now();
+  let res; try { res = E.plan(nodes, { sequential: true }); } catch (e) { S.bad++; continue; }
+  const m = loopsOf(res);
+  if (process.env.DUMP && m.ugly >= 3 && (global.__dumped = (global.__dumped || 0) + 1) <= 8) {
+    fs.writeFileSync(path.join(process.env.DUMP, "ugly" + i + ".json"), JSON.stringify({ bounds: res.bounds, nodes: res.nodes.map((n) => ({ x: n.x, y: n.y, w: n.w, h: n.h, label: n.label, role: n.role })), cables: res.cables.map((c) => ({ kind: c.kind })), routes: E.routes(res), score: res.score, variant: res.variant, routing: res.routing }));
+    console.log("dumped ugly" + i + " ugly=" + m.ugly + " loops=" + m.loops);
+  }
+  S.fit += res.score.fit; S.ugly += m.ugly; S.loops += m.loops; S.loopCables += m.loopCables; S.worst = Math.max(S.worst, m.worst); S.excess += m.excess; S.bends += m.bends; S.cables += m.cables;
+  S.cross += res.score.crossings; S.junc += res.score.junctions; S.ms += Date.now() - t0; if (m.loops > 0) S.withLoops++;
+}
+console.log("\nfuzz " + total + " systems: UGLY cables/system=" + (S.ugly / total).toFixed(2) + "  loops/system=" + (S.loops / total).toFixed(0) + "  systems with a loop=" + S.withLoops + " (" + Math.round(100 * S.withLoops / total) + "%)  looping cables=" + S.loopCables + " of " + S.cables +
+  "  worst=" + S.worst + "  detour px/system=" + (S.excess / total).toFixed(0) + "  bends/cable=" + (S.bends / S.cables).toFixed(2) + "  fit=" + (S.fit / total).toFixed(3) + "  hard crossings=" + S.cross + "  junctions=" + S.junc + "  avg ms=" + Math.round(S.ms / total) + (S.bad ? "  THROWN " + S.bad : ""));
+console.log("by kind (fuzz + named): " + Object.keys(KIND).map((k) => k + " " + KIND[k].looping + "/" + KIND[k].n + " looping, " + Math.round(KIND[k].loops) + " px").join("   |   "));
