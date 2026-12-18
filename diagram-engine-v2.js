@@ -613,6 +613,27 @@
     });
     var cursor = switches.length ? swRight + 40 : L.startNoSwitch;
 
+    // v2 "tiers" (the reading order of a drawing, top-down): row 1 the controller with the switches next to it (and the IoT gateway at the top right of the last
+    // master); row 2 the power supply with the power distribution modules next to it; row 3 the IO-Link masters, to the right of the power column so the Ethernet
+    // cable can run down beside it; then the hubs and sensors. A candidate like any other: it has to be at least as clean as the others (it gets TIER_BONUS).
+    var tierOff = 0, tierApplied = false;
+    if (V.srcOrder === "tiers" && plcs.length && !plcs.some(function (p) { return p.isCr; }) && masters.length) {
+      tierApplied = true;
+      var rx1 = L.leftX, r1b = 0;
+      plcs.forEach(function (n) { n.x = rx1; n.y = L.plcY; rx1 += n.w + 70; r1b = Math.max(r1b, n.y + n.h); });
+      var p0 = plcs[0], ethY = p0.ports.eth ? p0.y + p0.h * p0.ports.eth.y : p0.y + p0.h / 2;
+      switches.forEach(function (n) {
+        var wp = (n.ports.eth || []).filter(function (p) { return p.dir === "west"; })[0];
+        n.x = rx1; n.y = Math.max(L.plcY - 20, Math.round(ethY - (wp ? n.h * wp.y : n.h / 2)));
+        rx1 += n.w + 70; r1b = Math.max(r1b, n.y + n.h);
+      });
+      var r2y = r1b + 60, r2x = L.leftX + 14, r2b = r1b, hasRow2 = false;
+      psus.forEach(function (n) { n.x = r2x; n.y = r2y; r2x += n.w + 60; r2b = Math.max(r2b, n.y + n.h); hasRow2 = true; });
+      pwrsplits.forEach(function (n) { n._tx = r2x; n._ty = r2y; r2x += n.w + 60; r2b = Math.max(r2b, r2y + n.h); hasRow2 = true; });
+      tierOff = Math.max(0, r2b + 70 - L.masterY);
+      cursor = hasRow2 ? r2x - 20 : L.leftX;
+    }
+
     function entrySouth(k) { return k.ports.entry && k.ports.entry.y > 0.5; }
     // a 14 pt bold part number is about 9.5 px per character; a slot never needs to be narrower than its label
     function labelW(d) { return String(d.label || "").length * 9.5 + 16; }
@@ -789,7 +810,7 @@
 
     var stackRows = !!V.stack && masters.length > 1;
     var perRow = stackRows ? Math.ceil(masters.length / 2) : masters.length;
-    var startCursor = cursor, rowOff = 0, rowBottom = 0, maxEnd = 0;
+    var startCursor = cursor, rowOff = tierOff, rowBottom = 0, maxEnd = 0;
     function bottomOf(d) {
       var b = d.y + d.h;
       if (d.behind && d.behind.length) { var bh = 0; d.behind.forEach(function (k) { bh = Math.max(bh, k.h); }); b += 70 + bh; }
@@ -891,7 +912,7 @@
     // hubs with no IO-Link master in the system: each stands alone with its sensors in the master row
     soloHubs.forEach(function (h) {
       var hp = h._part, cL = hubCluster(hp.left, h), cR = hubCluster(hp.right, h);
-      h.x = Math.round(cursor + cL.width + 36); h.y = L.masterY;
+      h.x = Math.round(cursor + cL.width + 36); h.y = L.masterY + tierOff;
       putHubKids(h);
       var end = h.x + h.w + 36 + cR.width;
       (hp.left.concat(hp.right)).forEach(function (k) { rowBottom = Math.max(rowBottom, bottomOf(k) + 30); });
@@ -902,7 +923,7 @@
     // devices that could not be placed
     var ux = Math.max(cursor, maxEnd + 50);
     unplaced.concat(looseAcc).forEach(function (u) {
-      u.x = ux; u.y = L.masterY + 40; ux += Math.max(130, u.w + 30);
+      u.x = ux; u.y = L.masterY + tierOff + 40; ux += Math.max(130, u.w + 30);
       (u.riders || []).forEach(function (r) { r.x = ux; r.y = u.y; ux += Math.max(130, r.w + 30); });
     });
     if (!masters.length && !unplaced.length) { /* nothing to place */ }
@@ -961,14 +982,14 @@
       if (!g._tm && lastM && lastM.ports.ethOut && !iotUsed[lastM.id + ":out"]) {
         g._tm = lastM; g._tp = lastM.ports.ethOut; iotUsed[lastM.id + ":out"] = true;
       }
-      g.x = gx; g.y = L.masterY;
+      g.x = gx; g.y = tierApplied ? L.plcY : L.masterY;
       gx += g.w + 60;
     });
 
     // 3b. bring the controllers, switches and power supplies next to the first master instead of leaving
     // them in a far-left column (the master is pushed right by everything hanging below-left of it)
     var srcShift = 0;
-    if (masters.length && V.sources !== "column") {
+    if (masters.length && V.sources !== "column" && !tierApplied) {
       var m0 = masters.filter(function (m) { return m.ports.ethIn; })[0] || masters[0];
       var srcNodes = plcs.concat(psus, switches);
       var lead = V.srcOrder !== "row" && V.srcOrder !== "ctl-top" && !switches.length && plcs[0] && !plcs[0].isCr && plcs[0].ports.eth && plcs[0].ports.eth.dir === "east" ? plcs[0] : null;
@@ -1036,6 +1057,7 @@
 
     // power splitters sit where the cable from the supply and the cables to the devices it will feed are shortest
     pwrsplits.forEach(function (sp, si) {
+      if (tierApplied && sp._tx != null) { sp.x = sp._tx; sp.y = sp._ty; return; }
       var psu = psus.length ? psus[si % psus.length] : null;
       if (!psu) { sp.x = 40; sp.y = 40; return; }
       // the devices the supply powers directly, in the order the cables are made: the masters that are not chained from the one before, switches, controllers /
@@ -1480,7 +1502,7 @@
 
     // page bounds (include lanes margin)
     return {
-      nodes: nodes, cables: cables, warnings: warnings, stats: stats, capacity: capacity,
+      nodes: nodes, cables: cables, warnings: warnings, stats: stats, capacity: capacity, tiered: tierApplied,
       bounds: { w: Math.round(Math.max(900, maxX + 60)), h: Math.round(Math.max(560, maxY + 70)) }
     };
   }
@@ -1654,7 +1676,7 @@
     var fit = Math.min(1, 1280 / res.bounds.w, 720 / res.bounds.h);
     return {
       length: Math.round(length), detour: Math.round(detour), wiggle: wiggle, loops: Math.round(loops), loopCables: loopCables, crossings: crossings, junctions: soft + mixed, through: through, overlaps: overlaps, labels: labels, order: order, area: Math.round(area), fit: Math.round(fit * 100) / 100,
-      cost: CROSS_COST * crossings + 6000 * (through + overlaps) + 1800 * labels + ORDER_COST * order + 600 * soft + 150 * mixed + LOOP_COST * loops + DETOUR_COST * detour + BEND_COST * wiggle + length + 0.0004 * area + 6000 * (1 - fit)
+      cost: CROSS_COST * crossings + 6000 * (through + overlaps) + 1800 * labels + ORDER_COST * order - (res.tiered ? TIER_BONUS : 0) + 600 * soft + 150 * mixed + LOOP_COST * loops + DETOUR_COST * detour + BEND_COST * wiggle + length + 0.0004 * area + 6000 * (1 - fit)
     };
   }
 
@@ -1671,6 +1693,7 @@
     var orders = (hasCtl && hasPsu) ? ["default", "psu-first"] : ["default"];
     if (hasSw && nodes.some(function (n) { return n.role === "plc"; })) orders.push("ctl-top");
     if (hasCtl && hasPsu) orders.push("row");
+    if (nodes.some(function (n) { return n.role === "plc"; }) && nodes.some(function (n) { return n.role === "master"; })) orders.push("tiers");
     var list = [];
     var stacks = nodes.filter(function (n) { return n.role === "master"; }).length > 1 ? [false, true] : [false];
     var staggers = sensors.length >= 5 ? [false, 3, 2] : [false];
@@ -1683,6 +1706,7 @@
       orders.forEach(function (order) {
         // the staggered layouts are only tried with the default source placement, to keep the number of candidates down
         if (stagger && src !== "aligned") return;
+        if (order === "tiers" && src !== "column") return;
         sides.forEach(function (side) {
         if (side && (stagger || src !== "aligned")) return;
         tops.forEach(function (top) {
@@ -1705,7 +1729,7 @@
   var GRID = 10, TURN = 40, CROSS = 400, SOFT_CROSS = 20, OVERLAP = 1500, STUB = 14, NEAR = 22, CLEAR = 8;
   // cost of one crossing of two cables in the layout score (the router's own CROSS is the same idea, in grid steps). A crossing is drawn as a hop (the page
   // gives every cable jumpStyle=arc), so it is a small blemish, not a fault: what it must be worth is the detour a cable would otherwise make round a device.
-  var CROSS_COST = 900, LOOP_COST = 20, LOOP_MARGIN = 40, DETOUR_COST = 2, BEND_COST = 40, DETOUR_FREE = 80, BENDS_FREE = 3, ORDER_COST = 500, FORCE_TOP = null;
+  var CROSS_COST = 900, LOOP_COST = 20, LOOP_MARGIN = 40, DETOUR_COST = 2, BEND_COST = 40, DETOUR_FREE = 80, BENDS_FREE = 3, ORDER_COST = 500, TIER_BONUS = 3500, FORCE_TOP = null;
   function setTune(o) {
     if (o.cross != null) CROSS = o.cross;
     if (o.crossCost != null) CROSS_COST = o.crossCost;
@@ -1955,7 +1979,7 @@
     }
     var base = best, pick = best;
     all.forEach(function (c) {
-      if (c.score.order > base.score.order || c.score.crossings > base.score.crossings || c.score.through > base.score.through || c.score.overlaps > base.score.overlaps || c.score.labels > base.score.labels) return;
+      if ((base.tiered && !c.tiered) || c.score.order > base.score.order || c.score.crossings > base.score.crossings || c.score.through > base.score.through || c.score.overlaps > base.score.overlaps || c.score.labels > base.score.labels) return;
       // a more compact drawing must not be a loopier one: slide fit decides only between drawings that are as tidy
       if (c.score.loops > base.score.loops || c.score.detour > base.score.detour + 60) return;
       if (c.score.fit < base.score.fit + 0.03) return;
