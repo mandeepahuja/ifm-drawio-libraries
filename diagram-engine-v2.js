@@ -838,6 +838,14 @@
       var lastL = part.left[part.left.length - 1], firstR = part.right[0];
       var overL = lastL && lastL.role === "hub" && lastL._part ? Math.min(hubCluster(lastL._part.right, lastL).width, m.w + 30) : 0;
       var overR = firstR && firstR.role === "hub" && firstR._part ? Math.min(hubCluster(firstR._part.left, firstR).width, m.w + 30) : 0;
+      // v2: a hub that is the last item left of the master (nothing on the master's right side to collide with) sits right under the master, the master centred over
+      // the hub, instead of the master standing to the right of the hub's whole width, sensors and all
+      var overHub = null;
+      if (lastL && lastL.role === "hub" && lastL._part && !part.right.length && !V.side && !shareHub) {
+        var hcR = hubCluster(lastL._part.right, lastL).width;
+        overHub = lastL;
+        overL = Math.round(m.w / 2 + lastL.w / 2 + 76 + hcR);
+      }
       m.x = cursor + leftW + 70 - overL;
       m.y = L.masterY + rowOff;
       var rowY = m.y + m.h + L.rowGap;
@@ -861,7 +869,7 @@
       });
       placeList(part.left, m.x - 40 + overL - leftW, rowY);
       var rx = placeList(part.right, m.x + m.w + 30 - overR, rowY);
-      var end = Math.max(m.x + m.w + 60, rx,
+      var end = Math.max(m.x + m.w + 60, rx, overHub ? overHub.x + overHub.w + 36 + hubCluster(overHub._part.right, overHub).width : 0,
         part.top.length ? m.x + m.w + 100 + part.top.length * L.sensorGap : 0);
       m._part = part;
 
