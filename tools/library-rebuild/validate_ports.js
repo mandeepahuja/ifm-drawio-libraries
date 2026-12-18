@@ -22,6 +22,7 @@ Object.keys(tbl).sort().forEach((p) => {
   if (e.t === "master" || e.t === "fbio") want = (e.eth ? e.eth.fb + e.eth.iot : 0) + (e.pb ? 2 : 0) + n(e.pin) + n(e.pout) + (e.io ? e.io.n : 0);
   else if (e.t === "hub") want = n(e.inp) + n(e.aux) + (e.io ? e.io.n : 0);
   else if (e.t === "switch") want = n(e.pin) + n(e.pout) + (e.eth ? e.eth.fb : 0);
+  else if (e.t === "pdm") want = n(e.pin) + (e.outs ? e.outs.n : 0);
   else return;
   want += EXTRA[p] || 0;
   if (POUT_NOT_DRAWN.test(p) && e.pout) want -= 1;

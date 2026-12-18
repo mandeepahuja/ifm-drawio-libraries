@@ -168,6 +168,59 @@ const has = (r, re) => r.warnings.some((w) => re.test(w));
   const two = plan([n("CONTROLLOGIX", "plc"), n("DN4012", "psu"), n("AL1322", "master"), n("AL1322", "master")]);
   check("AL1322: no power out, two masters are fed from the supply", two.cables.filter((c) => c.kind === "pwr").length === 2);
 }
+// AC2950 / AC2951 / AC5050 / AC5051: passive power distribution modules (1 in, 4 or 8 out, all A-coded M12)
+{
+  const pwrOf = (r, id) => r.cables.filter((c) => c.kind === "pwr" && c.tgt === id)[0];
+  // automatic: the supply feeds the module, the module feeds the devices that need 24 V (an A-coded master and the A-coded AUX socket of a hub)
+  const sp = n("AC2951", "pwrsplit"), m = n("AL1340", "master"), hub = n("AL2305", "hub"), psu = n("DN4218", "psu");
+  const r = plan([n("CONTROLLOGIX", "plc"), psu, sp, m, hub, Object.assign(n("PN2094", "sensor"), { hubId: hub.id })]);
+  const toSp = pwrOf(r, sp.id), toM = pwrOf(r, m.id), toH = pwrOf(r, hub.id);
+  check("AC2951: the supply feeds the module", !!toSp && toSp.src === psu.id);
+  check("AC2951: the module feeds the master and the hub AUX socket", !!toM && toM.src === sp.id && !!toH && toH.src === sp.id, `master from ${toM && toM.src}, hub from ${toH && toH.src}`);
+  check("AC2951: A-coded everywhere, no coding warning", !has(r, /-coded/), r.warnings.join(" | ").slice(0, 120));
+  check("AC2951: the module is drawn with M12 plugs (it has M12 sockets)", toSp && toSp.plugEnd !== false);
+}
+{
+  // coding: the module's outputs are A-coded, an AL14xx input is L-coded; the supply must be A-coded for the module's input
+  const sp = n("AC2951", "pwrsplit"), m = n("AL1422", "master");
+  const r = plan([n("CONTROLLOGIX", "plc"), n("DN4218", "psu"), sp, m]);
+  check("AC2951 on an L-coded master: warned", has(r, /AC2951 has A-coded outputs, but the 24 V input of AL1422 is L-coded/), r.warnings.join(" | ").slice(0, 160));
+  const r2 = plan([n("CONTROLLOGIX", "plc"), n("DN4237", "psu"), n("AC2951", "pwrsplit"), n("AL1340", "master")]);
+  check("AC2951 on an L-coded supply: warned", has(r2, /DN4237 has L-coded outputs, but the power input of AC2951 is A-coded/), r2.warnings.join(" | ").slice(0, 160));
+}
+{
+  // explicit: only the devices listed under the module are fed from it, the others come straight from the supply
+  const sp = n("AC2951", "pwrsplit"), m1 = n("AL1340", "master"), m2 = n("AL1340", "master", { pwrVia: sp.id }), psu = n("DN4218", "psu");
+  const r = plan([n("CONTROLLOGIX", "plc"), psu, sp, m1, m2]);
+  const c1 = r.cables.filter((c) => c.kind === "pwr" && c.tgt === m1.id)[0], c2 = r.cables.filter((c) => c.kind === "pwr" && c.tgt === m2.id)[0];
+  check("AC2951 listed devices: the listed master comes from the module", !!c2 && c2.src === sp.id);
+  check("AC2951 listed devices: the other master comes from the supply", !!c1 && c1.src === psu.id, c1 ? c1.src : "no cable");
+  // a master listed under the module is not chained from the master before it
+  const sp2 = n("AC2951", "pwrsplit"), a = n("AL1402", "master"), b = n("AL1402", "master", { pwrVia: sp2.id });
+  const r2 = plan([n("CONTROLLOGIX", "plc"), n("DN4218", "psu"), sp2, a, b]);
+  const cb = r2.cables.filter((c) => c.kind === "pwr" && c.tgt === b.id)[0];
+  check("AC2951: a listed master is not chained from the master before it", !!cb && cb.src === sp2.id, cb ? cb.src : "no cable");
+}
+{
+  // AC2950 has four outputs: five listed devices give a warning
+  const sp = n("AC2950", "pwrsplit"), l = [n("CONTROLLOGIX", "plc"), n("DN4218", "psu"), sp];
+  for (let i = 0; i < 5; i++) l.push(n("AL1340", "master", { pwrVia: sp.id }));
+  const r = plan(l);
+  check("AC2950: five devices on four outputs are warned", has(r, /AC2950 has 4 outputs, but 5 devices are listed under it/), r.warnings.join(" | ").slice(0, 160));
+  const r2 = plan([n("CONTROLLOGIX", "plc"), n("AC2950", "pwrsplit"), n("AL1340", "master")]);
+  check("AC2950 with no supply: says it needs one", has(r2, /AC2950 needs a 24 V power supply/));
+}
+// EBF017 / EBC171: L-coded field power distributors (1 in, 7 out)
+{
+  const sp = n("EBF017", "pwrsplit"), m = n("AL1422", "master"), hub = n("AL2605", "hub"), psu = n("DN4237", "psu");
+  const r = plan([n("CONTROLLOGIX", "plc"), psu, sp, m, hub, Object.assign(n("PN2094", "sensor"), { hubId: hub.id })]);
+  const to = (id) => r.cables.filter((c) => c.kind === "pwr" && c.tgt === id)[0];
+  check("EBF017: the L-coded supply feeds it, it feeds the master and the hub AUX", !!to(sp.id) && to(sp.id).src === psu.id && !!to(m.id) && to(m.id).src === sp.id && !!to(hub.id) && to(hub.id).src === sp.id);
+  check("EBF017: L-coded everywhere, no coding warning", !has(r, /-coded/), r.warnings.join(" | ").slice(0, 120));
+  const r2 = plan([n("CONTROLLOGIX", "plc"), n("DN4237", "psu"), n("EBF017", "pwrsplit"), n("AL1322", "master")]);
+  check("EBF017 on an A-coded master: warned", has(r2, /EBF017 has L-coded outputs, but the 24 V input of AL1322 is A-coded/), r2.warnings.join(" | ").slice(0, 160));
+  check("EBF017 has seven outputs", n("EBF017", "pwrsplit").points.length === 8);
+}
 // a Class B port has an output on pin 2 (no second input), a Class A port an input
 {
   const m = n("AL1422", "master");

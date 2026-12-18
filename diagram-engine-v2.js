@@ -89,7 +89,7 @@
   // Splitters and Y cables of the ifm US connection-technology catalog (categories 280_030_020_010 and 280_010_020_030, 2026-12).
   // kind: "s" signal splitter (A-coded: one plug to the port, sockets A and B for two sensors; plug pin 4 goes to A and pin 2 to B),
   // "p" L-coded power splitter (one plug from the supply, two or three sockets to the devices), "x" PNI T splitter (one 8-pin sensor to two ports).
-  var SPLIT = {"E10802":["s",2,"plug 4p A, socket 3p A"],"E11566":["x",2,""],"E11569":["s",2,""],"E11696":["x",2,""],"E12269":["s",2,"plug 4p A, socket 3p A"],"E12787":["p",2,"plug 5p L, socket 5p L"],"E12788":["p",2,"plug 5p L, socket 5p L"],"E12789":["p",3,"plug 5p L, socket 5p L"],"EBC112":["s",2,"plug 4p A, socket 3p A"],"EBC113":["s",2,"plug 4p A, socket 3p A"],"EBC114":["s",2,"plug 5p A, socket 5p A"],"EBC115":["s",2,"plug 5p A, socket 4p A"],"EBC116":["s",2,"plug 5p A, socket 5p A"],"EBC117":["s",2,"plug 5p A, socket 4p A"],"EBC118":["s",2,"plug 4p A, socket 4p A"],"EBC162":["s",2,"plug 4p A, socket 5p A"],"EBF006":["s",2,"plug 4p A, socket 3p A"],"EBF007":["s",2,"plug 5p A, socket 5p A"],"EBF008":["s",2,"plug 5p A, socket 5p A"],"EBF009":["s",2,"plug 5p A, socket 5p A"],"EBF010":["s",2,"plug 5p A, socket 4p A"],"EBF011":["s",2,"plug 5p A, socket 5p A"],"EBF012":["s",2,"plug 4p A, socket 3p A"],"EBT006":["s",2,"plug 4p A, socket 3p A"],"EBT010":["s",2,"plug 5p A, socket 4p A"],"EBT012":["s",2,"plug 4p A, socket 3p A"]};
+  var SPLIT = {"E10802":["s",2,"plug 4p A, socket 3p A"],"E11566":["x",2,""],"E11569":["s",2,""],"E11696":["x",2,""],"E12269":["s",2,"plug 4p A, socket 3p A"],"AC2950":["p",4,"plug 4p A, socket 5p A"],"AC2951":["p",8,"plug 4p A, socket 5p A"],"AC5050":["p",4,"plug 4p A, socket 5p A"],"AC5051":["p",8,"plug 4p A, socket 5p A"],"EBC171":["p",7,"plug 5p L, socket 5p L"],"EBF017":["p",7,"plug 5p L, socket 5p L"],"E12787":["p",2,"plug 5p L, socket 5p L"],"E12788":["p",2,"plug 5p L, socket 5p L"],"E12789":["p",3,"plug 5p L, socket 5p L"],"EBC112":["s",2,"plug 4p A, socket 3p A"],"EBC113":["s",2,"plug 4p A, socket 3p A"],"EBC114":["s",2,"plug 5p A, socket 5p A"],"EBC115":["s",2,"plug 5p A, socket 4p A"],"EBC116":["s",2,"plug 5p A, socket 5p A"],"EBC117":["s",2,"plug 5p A, socket 4p A"],"EBC118":["s",2,"plug 4p A, socket 4p A"],"EBC162":["s",2,"plug 4p A, socket 5p A"],"EBF006":["s",2,"plug 4p A, socket 3p A"],"EBF007":["s",2,"plug 5p A, socket 5p A"],"EBF008":["s",2,"plug 5p A, socket 5p A"],"EBF009":["s",2,"plug 5p A, socket 5p A"],"EBF010":["s",2,"plug 5p A, socket 4p A"],"EBF011":["s",2,"plug 5p A, socket 5p A"],"EBF012":["s",2,"plug 4p A, socket 3p A"],"EBT006":["s",2,"plug 4p A, socket 3p A"],"EBT010":["s",2,"plug 5p A, socket 4p A"],"EBT012":["s",2,"plug 4p A, socket 3p A"]};
   var YCABLE = {"E11228":1,"E12068":1,"E12405":1,"E12546":1,"E12547":1,"E12548":1,"E12552":1,"E12553":1,"E12554":1,"E12561":1,"E12562":1,"E12563":1,"E12640":1,"E12682":1,"E12683":1,"E12684":1,"E12685":1,"E12686":1,"E12687":1,"E12723":1,"E3R100":1,"E3R101":1,"E3R102":1,"E3R109":1,"E70203":1,"EC3148":1,"EVC431":1,"EVC432":1,"EVC433":1,"EVC434":1,"EVC435":1,"EVC436":1,"EVC437":1,"EVC438":1,"EVC439":1,"EVC496":1,"EVC503":1,"EVC504":1,"EVC508":1,"EVC510":1,"EVC517":1,"EVC519":1,"EVC522":1,"EVC614":1,"EVC618":1,"EVC619":1,"EVC621":1,"EVC623":1,"EVC642":1,"EVC682":1,"EVC693":1,"EVC694":1,"EVC695":1,"EVC696":1,"EVC801":1,"EVC808":1,"EVC843":1,"EVC847":1,"EVC848":1,"EVC854":1,"EVC862":1,"EVCA04":1,"EVCA47":1,"EVCA52":1,"EVCC58":1,"EVCC59":1,"EVCC60":1,"EVCC61":1,"EVCC62":1,"EVCC63":1,"EVCC64":1,"EVCC65":1,"EVCC66":1,"EVCC67":1,"EVCC68":1,"EVCC69":1,"EVCC70":1,"EVCC73":1,"EVCC92":1,"EVF329":1,"EVF330":1,"EVF331":1,"EVF332":1,"EVF333":1,"EVF334":1,"EVF651":1,"EVF693":1,"EVF694":1,"EVF695":1,"EVF696":1,"EVF770":1,"EVF771":1,"EVF772":1,"EVF773":1,"EVF774":1,"EVF775":1,"EVF776":1,"EVM062":1,"EVM063":1,"EVM064":1,"EVM093":1,"EVM122":1,"EVM123":1,"EVT329":1,"EVT330":1,"EVT331":1,"EVT332":1,"EVT333":1,"EVT334":1,"EVT335":1,"EVT336":1,"EVT337":1,"EVT338":1,"EVT339":1,"EVT340":1,"EVT341":1,"EVT346":1,"EVT347":1,"EVT348":1,"EVT440":1,"EVW108":1,"EVW110":1,"EVW164":1,"EY5053":1,"EY5054":1};
 
   function splitterInfo(label) {
@@ -238,6 +238,7 @@
         var dl = q[0], dr = 1 - q[0], dt = q[1], db = 1 - q[1], m = Math.min(dl, dr, dt, db);
         return { x: q[0], y: q[1], dir: m === dt ? "north" : m === db ? "south" : m === dl ? "west" : "east", m12: true };
       };
+      out.table = tableFor(label);
       out.inP = len ? edgePort(pts[0]) : { x: 0.9, y: 0.4, dir: "east", m12: true };
       out.outs = [];
       for (i = 1; i < len; i++) out.outs.push(edgePort(pts[i]));
@@ -981,6 +982,9 @@
       if (masters[0] && masters[0].ports.pwrIn) feeds.push({ n: masters[0], p: masters[0].ports.pwrIn });
       switches.forEach(function (s) { if (s.ports.pwrIn) feeds.push({ n: s, p: s.ports.pwrIn }); });
       plcs.concat(displays, gateways).forEach(function (d) { if (d.isCr && d.ports.pwr) feeds.push({ n: d, p: d.ports.pwr }); });
+      // devices the user put under this distributor decide it; otherwise it takes the first devices the supply would have powered
+      var under = nodes.filter(function (o) { return o.pwrVia === sp.id; });
+      if (under.length) feeds = under.map(function (o) { return { n: o, p: o.ports.pwrIn || o.ports.pwr || o.ports.aux }; }).filter(function (f) { return f.p; });
       feeds = feeds.slice(0, sp.ports.outs.length);
       var po = psu.ports.outs[0], from = { x: psu.x + psu.w * po.x, y: psu.y + psu.h * po.y };
       var tos = feeds.map(function (f) { return { x: f.n.x + f.n.w * f.p.x, y: f.n.y + f.n.h * f.p.y }; });
@@ -1168,7 +1172,7 @@
       var tp = prev && prev.ports.table, tm = m.ports.table;
       var cp = tp && tp.pout && tp.pout.c, cm = tm && tm.pin && tm.pin.c;
       var clash = !!(cp && cm && cp !== "?" && cm !== "?" && cp !== cm);
-      var canChain = !!(mi > 0 && prev && prev.ports.pwrOut && powered[prev.id]);
+      var canChain = !!(mi > 0 && prev && prev.ports.pwrOut && powered[prev.id] && !m.pwrVia);
       if (canChain && clash) {
         warnings.push(prev.label + " has " + (/^[AEFHILMNORSX]$/.test(cp) ? "an " : "a ") + cp + "-coded power out, but the power in of " + m.label + " is " + cm + "-coded, and ifm has no cable or adapter between the two. " +
           m.label + " is powered from the supply on its own " + cm + "-coded cable instead.");
@@ -1224,9 +1228,30 @@
     pwrsplits.forEach(function (sp, si) {
       var psu = psus.length ? psus[si % psus.length] : null;
       if (!psu) { warnings.push(sp.label + " needs a 24 V power supply to be fed from."); return; }
-      var take = [];
-      cables.forEach(function (c) { if (c.kind === "pwr" && c.src === psu.id && take.length < sp.ports.outs.length) take.push(c); });
-      if (!take.length) { warnings.push(sp.label + " has nothing to feed: no device is powered straight from " + psu.label + "."); return; }
+      var take = [], outsN = sp.ports.outs.length, assigned = nodes.some(function (o) { return o.pwrVia === sp.id; });
+      var fedByOther = function (c) { var t = byId[c.tgt]; return !!(t && t.pwrVia && t.pwrVia !== sp.id); };
+      cables.forEach(function (c) {
+        if (c.kind !== "pwr" || c.src !== psu.id || take.length >= outsN) return;
+        var t = byId[c.tgt];
+        // a distributor with devices listed under it feeds exactly those; one with none takes the first devices the supply would have powered
+        if (assigned ? (t && t.pwrVia === sp.id) : !fedByOther(c)) take.push(c);
+      });
+      if (assigned) {
+        var listed = nodes.filter(function (o) { return o.pwrVia === sp.id; }).length;
+        if (listed > outsN) warnings.push(sp.label + " has " + outsN + " outputs, but " + listed + " devices are listed under it; " + (listed - outsN) + (listed - outsN === 1 ? " of them is" : " of them are") + " powered straight from " + psu.label + ".");
+      }
+      if (!take.length) { warnings.push(sp.label + " has nothing to feed: " + (assigned ? "none of the devices listed under it needs a 24 V cable." : "no device is powered straight from " + psu.label + ".")); return; }
+      // coding: the supply into the distributor, and the distributor into every device it feeds (only parts the datasheet table knows: the L-coded splitters have none)
+      var spT = sp.ports.table, pT = tableFor(psu.label), an = function (c) { return /^[AEFHILMNORSX]$/.test(c) ? "an " : "a "; };
+      var known = function (c) { return !!c && c !== "?" && c !== "terminal"; };
+      if (spT && spT.pin && known(spT.pin.c) && pT && pT.outs && known(pT.outs.c) && pT.outs.c !== spT.pin.c)
+        warnings.push(psu.label + " has " + pT.outs.c + "-coded outputs, but the power input of " + sp.label + " is " + spT.pin.c + "-coded. Use a cable with " + pT.outs.c + "-coded plug and " + spT.pin.c + "-coded socket.");
+      if (spT && spT.outs && known(spT.outs.c)) take.forEach(function (c) {
+        var t = byId[c.tgt], tt = t && tableFor(t.label);
+        var sock = tt && (t.role === "hub" ? tt.aux : tt.pin), cc = sock && sock.c;
+        if (known(cc) && cc !== spT.outs.c)
+          warnings.push(sp.label + " has " + spT.outs.c + "-coded outputs, but the " + (t.role === "hub" ? "AUX socket" : "24 V input") + " of " + t.label + " is " + cc + "-coded. Use a cable with " + spT.outs.c + "-coded plug and " + cc + "-coded socket" + (cc === "L" ? ", or power " + t.label + " straight from an L-coded supply (e.g. DN4237)" : "") + ".");
+      });
       var first = take[0];
       cables = cables.filter(function (c) { return take.indexOf(c) < 0; });
       stats.pwr -= take.length;

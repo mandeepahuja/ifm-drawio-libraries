@@ -6,7 +6,7 @@
 <title>BETA - ifm Architecture &amp; Quote Generator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
-<script src="diagram-engine-v2.js?v=29"></script>
+<script src="diagram-engine-v2.js?v=30"></script>
 <style>
   :root {
     --ifm-orange: #F28C28;
@@ -1501,7 +1501,7 @@
       var role = it.role || Engine.classifyLabel(it.val) || (it.points.length >= 10 ? "master" : (it.points.length ? "sensor" : ((tag("via") || manualIds[it.id]) ? "sensor" : null)));
       if (!role) return;
       nodes.push({ id: it.id, label: it.val, role: role, w: it.w, h: it.h, x: it.x, y: it.y, points: it.points, hubId: tag("hub"), viaId: tag("via"),
-        accCable: tag("acc") === "1", masterId: tag("master"), portNo: tag("port") ? parseInt(tag("port"), 10) : null, pairOf: tag("pair"), _it: it });
+        accCable: tag("acc") === "1", masterId: tag("master"), portNo: tag("port") ? parseInt(tag("port"), 10) : null, pairOf: tag("pair"), pwrVia: tag("pwr"), _it: it });
     });
     // relations the user drew by hand (cables not made by this tool): hub membership, adapter / accessory on a sensor, and the master port
     var nodeById = {};
@@ -1534,6 +1534,9 @@
         var ad = a._hasBehind ? a : b, kid = a._hasBehind ? b : a;
         if (!kid.viaId) { kid.viaId = ad.id; kid.accCable = true; }
       }
+      // a cable drawn between a power distribution module (or power splitter) and a device: that device is fed 24 V from it
+      var spl = a.role === "pwrsplit" ? a : (b.role === "pwrsplit" ? b : null), fed = spl === a ? b : a;
+      if (spl && fed.role !== "psu" && fed.role !== "pwrsplit" && fed.role !== "sensor" && !fed.pwrVia) fed.pwrVia = spl.id;
       // a master port the user plugged a cable into by hand stays that port
       var m = a.role === "master" ? a : (b.role === "master" ? b : null), dev = m === a ? b : a;
       if (m && (dev.role === "sensor" || dev.role === "hub") && !dev.masterId) {
@@ -1562,13 +1565,14 @@
 
     // remember the relations on the devices themselves, so the next Auto-Wire keeps them after the hand-drawn cables are replaced
     nodes.forEach(function (n) {
-      var st = (n._it.cell.getAttribute("style") || "").replace(/qb(?:hub|via|acc|master|port|pair)=[^;]*;?/g, "");
+      var st = (n._it.cell.getAttribute("style") || "").replace(/qb(?:hub|via|acc|master|port|pair|pwr)=[^;]*;?/g, "");
       if (st && !/;$/.test(st)) st += ";";
       var tags = "";
       if (n.hubId) tags += "qbhub=" + n.hubId + ";";
       if (n.viaId) tags += "qbvia=" + n.viaId + ";" + (n.accCable ? "qbacc=1;" : "");
       if (n.masterId) tags += "qbmaster=" + n.masterId + ";" + (n.portNo ? "qbport=" + n.portNo + ";" : "");
       if (n.pairOf) tags += "qbpair=" + n.pairOf + ";";
+      if (n.pwrVia) tags += "qbpwr=" + n.pwrVia + ";";
       n._it.cell.setAttribute("style", st + tags);
     });
     plan.nodes.forEach(function (n) {
@@ -1820,24 +1824,26 @@
   // flat list of devices from the form fields, with explicit hub groups
   function specToItems(spec) {
     var items = [], seq = 0;
-    function add(token, fieldRole, hubId, cables, viaId, masterId, portNo) {
+    function add(token, fieldRole, hubId, cables, viaId, masterId, portNo, pwrVia) {
       var role = Engine.classifyLabel(token) || fieldRole;
-      var it = { id: "q" + (seq++), token: token, role: role, field: fieldRole, hubId: hubId || null, viaId: viaId || null, masterId: masterId || null, portNo: portNo || null, cables: cables || null };
+      var it = { id: "q" + (seq++), token: token, role: role, field: pwrVia ? "pwr" : fieldRole, hubId: hubId || null, viaId: viaId || null, masterId: masterId || null, portNo: portNo || null, cables: cables || null, pwrVia: pwrVia || null };
       items.push(it);
       return it;
     }
     // Brackets after a master list what is on its ports, in port order (X1, X2 ...): AL1422(PN2094, -, SM6020, DI, DO).
     // Brackets after a hub list the standard sensors on its ports. Brackets after any other device (e.g. DP2200(PN2094))
     // mean the sensor sits behind that device: an inline adapter that converts it to IO-Link.
-    function addEntries(entries, fieldRole, hubId, viaId, masterId) {
+    // Brackets after a power distribution module (AC2951, EBF017 ...) list the devices it feeds with 24 V.
+    function addEntries(entries, fieldRole, hubId, viaId, masterId, pwrVia) {
       entries.forEach(function (e) {
         for (var i = 0; i < e.qty; i++) {
-          var it = add(e.token, fieldRole, hubId, e.cables, viaId, masterId, masterId && e.port ? e.port + i : null);
+          var it = add(e.token, fieldRole, hubId, e.cables, viaId, masterId, masterId && e.port ? e.port + i : null, pwrVia);
           // the sensors that share this port: same hub / master, but no port of their own
           if (e.pair) e.pair.forEach(function (tk) { add(tk, fieldRole, hubId, e.pairCables || e.cables, viaId, masterId, null).pairOf = it.id; });
           if (!e.kids) continue;
           if (it.role === "master") { if (i === 0) addEntries(e.kids, "sensor", null, null, it.id); }
           else if (it.role === "hub") { if (i === 0) addEntries(e.kids, "sensor", it.id, null, null); }
+          else if (it.role === "pwrsplit") { if (i === 0) addEntries(e.kids, "sensor", null, null, null, it.id); }
           else addEntries(e.kids, "sensor", null, it.id, null);
         }
       });
@@ -2120,7 +2126,7 @@
   }
   function portSummary(T) {
     if (!T) return "";
-    var kind = { master: "IO-Link master", fbio: "Ethernet module with digital ports (no IO-Link)", hub: "IO-Link module", switch: "Ethernet switch", psu: "Power supply" }[T.t] || "";
+    var kind = { master: "IO-Link master", fbio: "Ethernet module with digital ports (no IO-Link)", hub: "IO-Link module", switch: "Ethernet switch", psu: "Power supply", pdm: "Power distribution module" }[T.t] || "";
     var parts = [kind];
     // a socket is an M12 with a coding, an RJ45, or a push-in terminal (cabinet masters)
     function sock(c) { return c === "RJ45" ? "RJ45" : (c === "terminal" ? "push-in terminals" : "M12 " + (c || "?")); }
@@ -2305,7 +2311,7 @@
         });
         var T0 = portTableCache[String(it.token).toUpperCase()];
         if (T0 && (it.status === "exact" || it.status === "family")) cableHtml = '<div class="qbCable"><b>Datasheet:</b> ' + htmlEsc(portSummary(T0)) + "</div>" + cableHtml;
-        html += '<tr><td>' + g.qty + '</td><td>' + htmlEsc(it.token) + (it.hubId ? ' <span class="qbDim">(on hub, standard sensor)</span>' : (it.viaId ? ' <span class="qbDim">(on ' + htmlEsc((items.filter(function (x) { return x.id === it.viaId; })[0] || {}).token || '') + ')</span>' : (it.portNo ? ' <span class="qbDim">(port X' + it.portNo + ')</span>' : ""))) + '</td><td>' + it.role + '</td><td><span class="qbBadge ' + badge[0] + '">' + badge[1] + "</span> " + detail + cableHtml + "</td></tr>";
+        html += '<tr><td>' + g.qty + '</td><td>' + htmlEsc(it.token) + (it.hubId ? ' <span class="qbDim">(on hub, standard sensor)</span>' : (it.viaId ? ' <span class="qbDim">(on ' + htmlEsc((items.filter(function (x) { return x.id === it.viaId; })[0] || {}).token || '') + ')</span>' : (it.portNo ? ' <span class="qbDim">(port X' + it.portNo + ')</span>' : ""))) + (it.pwrVia ? ' <span class="qbDim">(24 V from ' + htmlEsc((items.filter(function (x) { return x.id === it.pwrVia; })[0] || {}).token || '') + ')</span>' : "") + '</td><td>' + it.role + '</td><td><span class="qbBadge ' + badge[0] + '">' + badge[1] + "</span> " + detail + cableHtml + "</td></tr>";
       });
       html += "</table>";
 
@@ -2315,7 +2321,7 @@
         if (t) np = t[1];
         var pts = []; for (var i = 0; i < np; i++) pts.push([i % 2 ? 0.75 : 0.25, 0.1 + i * 0.05]);
         if (it.role === "sensor") for (var j = 1; j < np; j++) pts[j] = [0.5, 0.98];
-        return { id: it.id, label: it.token, role: it.role, loose: !!((it.acc || it.libAcc) && !it.viaId), w: 60, h: 100, points: pts, hubId: it.hubId, viaId: it.viaId, accCable: !!(it.viaId && it.cables), masterId: it.masterId, portNo: it.portNo, pairOf: it.pairOf || null };
+        return { id: it.id, label: it.token, role: it.role, loose: !!((it.acc || it.libAcc) && !it.viaId), w: 60, h: 100, points: pts, hubId: it.hubId, viaId: it.viaId, accCable: !!(it.viaId && it.cables), masterId: it.masterId, portNo: it.portNo, pairOf: it.pairOf || null, pwrVia: it.pwrVia || null };
       });
       var unresolvedMaster = items.some(function (it) { return (it.role === "master" || it.role === "hub") && !it.hit; });
       var msgs = [];
@@ -2398,6 +2404,7 @@
     if (it.viaId) s += "qbvia=" + idPrefix + it.viaId + ";" + (it.accCable || it.cables ? "qbacc=1;" : "");
     if (it.masterId) s += "qbmaster=" + idPrefix + it.masterId + ";" + (it.portNo ? "qbport=" + it.portNo + ";" : "");
     if (it.pairOf) s += "qbpair=" + idPrefix + it.pairOf + ";";
+    if (it.pwrVia) s += "qbpwr=" + idPrefix + it.pwrVia + ";";
     return s;
   }
 
@@ -2447,7 +2454,7 @@
           it.meta = meta;
           var isPh = !meta;
           return {
-            id: it.id, label: it.token, role: it.role, loose: !!((it.acc || it.libAcc) && !it.viaId), hubId: it.hubId, viaId: it.viaId, accCable: !!(it.viaId && it.cables), masterId: it.masterId, portNo: it.portNo, pairOf: it.pairOf || null,
+            id: it.id, label: it.token, role: it.role, loose: !!((it.acc || it.libAcc) && !it.viaId), hubId: it.hubId, viaId: it.viaId, accCable: !!(it.viaId && it.cables), masterId: it.masterId, portNo: it.portNo, pairOf: it.pairOf || null, pwrVia: it.pwrVia || null,
             w: meta ? meta.w : 90, h: meta ? meta.h : 64,
             points: meta ? meta.points : (it.role === "sensor" ? [[0.5, 0.0]] : []),
             placeholder: isPh

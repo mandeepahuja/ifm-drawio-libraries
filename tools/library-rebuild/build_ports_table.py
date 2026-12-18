@@ -3,7 +3,7 @@
 One entry per part, read from that part's own datasheet. The table is what Quick Build / Auto-Wire use to wire the right port with the
 right cable; the picture only tells where the sockets are drawn.
 
-  t     master | fbio (Ethernet module with digital ports, no IO-Link) | hub (IO-Link module) | switch | psu
+  t     master | fbio (Ethernet module with digital ports, no IO-Link) | hub (IO-Link module) | switch | psu | pdm (power distribution module: AC2950, AC2951, AC5050, AC5051)
   eth   {"fb": fieldbus / switch ports, "iot": IoT ports, "c": coding}
   pin   {"c": coding}      power in           pout {"c": coding}    power out (daisy chain)
   aux   {"c": coding}      auxiliary power socket of a hub (UA)
@@ -133,6 +133,7 @@ def num(a, *keys):
 
 def kind(title):
     t = title.lower()
+    if "power distributor" in t or "power distribution" in t: return "pdm"
     if "power supply" in t: return "psu"
     if "amplifier" in t: return "amp"
     if "master" in t: return "master"
@@ -156,6 +157,16 @@ def build(part, v):
         s = sec.lower()
         p = plug(pl)
         nm = " ".join(x[0] for x in subs)
+        if e["t"] == "pdm":
+            # a passive power distributor: one power input and N power outputs ("IO-Link operation 1...8"), all the same coding
+            if re.search(r"power in|\binput$", s): e["pin"] = {"c": p["c"] or "?", "k": p["k"]}
+            elif re.search(r"power out|\boutput$", s):
+                n = 0
+                for sub, rows in subs:
+                    m = re.search(r"(\d+)\s*\.\.\.\s*(\d+)", sub)      # "IO-Link operation 1...8" (8) or "X2...8" (7)
+                    if m: n = max(n, int(m.group(2)) - int(m.group(1)) + 1)
+                e["outs"] = {"n": n or 1, "c": p["c"] or "?", "k": p["k"]}
+            continue
         if e["t"] == "psu":
             if re.search(r"output voltage", s): e["outs"] = {"n": p["n"] or 1, "c": p["c"] or "?", "k": p["k"]}
             elif re.search(r"io-link", s): e["inp"] = {"c": p["c"] or "?", "k": p["k"]}
