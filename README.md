@@ -58,6 +58,8 @@ A cable that has to cross another is drawn with a small **hop** (`jumpStyle=arc`
 
 On 80 random systems, live v48 averaged 448 px of loops per system, 1463 px of detour and 2.99 ugly cables; with these weights 22 px of loops, 405 px of detour and 1.67 ugly cables, at the same slide fit.
 
+**Flipped sensors.** A sensor with a single connector at the bottom of its picture (788 of the catalog's part numbers) makes its cable loop round the device. Quick Build and Auto-Wire plan the drawing with and without mirroring those pictures (`flipV=1`) and keep the cheaper one (`planWithFlipChoice` in the page; `?flip=0` off, `?flip=1` forced). draw.io mirrors the connection points with the picture, so the library points stay as they are and the cable end is written as `1 - y` of the planned end (`flipEnds`). Auto-Wire keeps a picture the user flipped, and swaps the label side when it changes a flip. Guard: `python tools/scenarios/check_autowire_flip.py [page.html]`. On 150 random systems the simulation gave ugly cables 1.56 to 1.23 per system and detour 384 to 227 px.
+
 ## Updates
 New sensors and devices added to existing `.xml` libraries sync automatically — no need to repeat setup.
 

@@ -1329,6 +1329,36 @@
   // One M12 cable (plus its two connector dots) as draw.io XML.
   var CABLE_LABEL_STYLE = "fontSize=14;fontStyle=1;fontColor=#1A1A1A;labelBackgroundColor=#FFFFFF;labelBorderColor=#CBD5E1;spacing=3;";
 
+  // A sensor whose only connector is at the bottom of its picture can be drawn flipped (flipV), so the connector faces up and the cable arrives from above like
+  // a top-connector sensor's. draw.io flips the connection points with the picture, so the library points stay as they are and the cable end is written
+  // with the unflipped coordinate (flipEnds). The planner plans a drawing with and without the flip and keeps the cheaper one; ?flip=0 / ?flip=1 force it.
+  var FLIP_MODE = (location.search.match(/[?&]flip=(\w+)/) || [])[1] || "auto";
+  function planWithFlips(nodes, flipSet, opts) {
+    var ns = nodes.map(function (n) {
+      var c = Object.assign({}, n);
+      if (flipSet[n.id]) c.points = n.points.map(function (p) { return [p[0], 1 - p[1]].concat(p.slice(2)); });
+      return c;
+    });
+    return Engine.plan(ns, opts);
+  }
+  // eligible: devices the planner may flip (or unflip); fixed: devices that stay flipped whatever it decides
+  function planWithFlipChoice(nodes, eligible, fixed, opts) {
+    var none = {}, all = {}, any = false;
+    nodes.forEach(function (n) {
+      if (fixed[n.id]) none[n.id] = all[n.id] = true;
+      else if (eligible[n.id]) { all[n.id] = true; any = true; }
+    });
+    var p0 = planWithFlips(nodes, none, opts);
+    if (!any || FLIP_MODE === "0") return { plan: p0, flipped: none };
+    var p1 = planWithFlips(nodes, all, opts);
+    if (FLIP_MODE === "1" || p1.score.cost < p0.score.cost) return { plan: p1, flipped: all };
+    return { plan: p0, flipped: none };
+  }
+  function flipEnds(c, flipped) {
+    return { ey: flipped[c.src] ? 1 - c.ey : c.ey, eny: flipped[c.tgt] ? 1 - c.eny : c.eny };
+  }
+  var FLIP_NOTE = "Sensors with a bottom connector are drawn flipped, so their cable arrives from above.";
+
   // dx/dy shift the engine's local coordinates (used when appending a zone).
   function cableToXml(c, id, dx, dy) {
     var dirStyle = (c.srcDir ? "sourcePortConstraint=" + c.srcDir + ";" : "") + (c.tgtDir ? "targetPortConstraint=" + c.tgtDir + ";" : "");
@@ -1408,6 +1438,18 @@
       var f = new DOMParser().parseFromString('<wrap><mxCell id="lg' + i + '" value="" style="endArrow=none;startArrow=none;html=1;strokeColor=' + lg[1] + ';strokeWidth=4;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="' + (x - 70) + '" y="' + y + '" as="sourcePoint"/><mxPoint x="' + (x - 8) + '" y="' + y + '" as="targetPoint"/></mxGeometry></mxCell></wrap>', "text/xml");
       root.appendChild(doc.importNode(f.documentElement.firstChild, true));
     });
+  }
+
+  // flipV on or off for a picture; its label moves to the other side when the flip changes, so it is still opposite the connector
+  function setFlipStyle(cell, on) {
+    var st = cell.getAttribute("style") || "", was = /(^|;)flipV=1(;|$)/.test(st);
+    if (was === on) return;
+    st = st.replace(/(^|;)flipV=1(?=;|$)/g, "$1").replace(/;;+/g, ";");
+    if (st && !/;$/.test(st)) st += ";";
+    if (on) st += "flipV=1;";
+    st = st.replace(/verticalLabelPosition=(top|bottom)/, function (m, v) { return "verticalLabelPosition=" + (v === "top" ? "bottom" : "top"); })
+      .replace(/verticalAlign=(top|bottom)/, function (m, v) { return "verticalAlign=" + (v === "top" ? "bottom" : "top"); });
+    cell.setAttribute("style", st);
   }
 
   function autoWireDiagramXml(xml) {
@@ -1561,7 +1603,16 @@
       return;
     }
 
-    var plan = Engine.plan(nodes, { sequential: false });
+    // a sensor with one connector at the bottom of its picture may be drawn flipped (see planWithFlips); a device already flipped by hand stays flipped
+    var eligible = {}, fixed = {};
+    nodes.forEach(function (n) {
+      var it = n._it;
+      if (!/shape=image/i.test(it.style)) return;
+      if (n.role === "sensor" && !n.viaId && !n.accCable && it.points.length === 1 && it.points[0][1] > 0.7) eligible[n.id] = true;
+      else if (/(^|;)flipV=1(;|$)/.test(it.style)) fixed[n.id] = true;
+    });
+    var choice = planWithFlipChoice(nodes, eligible, fixed, { sequential: false });
+    var plan = choice.plan, flipped = choice.flipped;
 
     // remember the relations on the devices themselves, so the next Auto-Wire keeps them after the hand-drawn cables are replaced
     nodes.forEach(function (n) {
@@ -1577,6 +1628,7 @@
     });
     plan.nodes.forEach(function (n) {
       var it = n._it;
+      if (eligible[n.id]) setFlipStyle(it.cell, !!flipped[n.id]);
       var dx = n.x - it.x, dy = n.y - it.y;
       it.geo.setAttribute("x", String(Math.round(n.x)));
       it.geo.setAttribute("y", String(Math.round(n.y)));
@@ -1594,7 +1646,7 @@
         ends.forEach(function (tok) { var pn = tok && powerCordsetFor(catalogIndexCache, String(tok).toUpperCase()); if (pn) lbl = pn; });
       }
       if (lbl) c.label = lbl;
-      return cableToXml(c, prefix + i, 0, 0);
+      return cableToXml(Object.assign({}, c, flipEnds(c, flipped)), prefix + i, 0, 0);
     }).join("");
     var cableChecks = autoWireCableChecks(plan);
     restoreLegendLines(doc, root);
@@ -1611,7 +1663,7 @@
     model.setAttribute("pageHeight", String(slide.h));
     loadDiagramIntoEditor(new XMLSerializer().serializeToString(doc), currentDocTitle);
 
-    var msg = "Auto-arranged. " + planSummary(plan);
+    var msg = "Auto-arranged. " + planSummary(plan) + (Object.keys(flipped).length ? " " + FLIP_NOTE : "");
     var allWarn = plan.warnings.concat(cableChecks);
     if (allWarn.length) toast(msg + "\n" + allWarn.join("\n"), "error", 12000);
     else toast(msg, "success", 5000);
@@ -2420,7 +2472,6 @@
     return s;
   }
 
-  var FLIP_BOTTOM = /[?&]flip=1\b/.test(location.search);
   function buildQuickDiagram(spec, existingXmlToAppend) {
     var items = specToItems(spec);
     var titleText = (spec.title || "IO-Link System Architecture").trim();
@@ -2450,19 +2501,13 @@
         var byLib = {};
         loaded.forEach(function (l) { if (l && l.arr) byLib[l.li] = l.arr; });
 
-        // PROTOTYPE (?flip=1): a sensor whose single connector is at the bottom of its picture is drawn flipped (flipV), so the connector faces up and its cable
-        // arrives from above like a top-connector sensor's. The library points stay as they are: draw.io flips the connection points with the picture, so the cable
-        // is written with the unflipped coordinate (see flippedEnd).
-        var flipped = {};
+        var eligible = {};
         var nodes = items.map(function (it) {
           var meta = it.hit && byLib[it.hit[0]] && byLib[it.hit[0]][it.hit[1]] ? extractShapeMeta(byLib[it.hit[0]][it.hit[1]]) : (it.accMeta || null);
           it.meta = meta;
           var isPh = !meta;
           var npts = meta ? meta.points : (it.role === "sensor" ? [[0.5, 0.0]] : []);
-          if (FLIP_BOTTOM && meta && it.role === "sensor" && !it.acc && !it.libAcc && npts.length === 1 && npts[0][1] > 0.7) {
-            flipped[it.id] = true;
-            npts = [[npts[0][0], 1 - npts[0][1]]];
-          }
+          if (meta && it.role === "sensor" && !it.acc && !it.libAcc && npts.length === 1 && npts[0][1] > 0.7) eligible[it.id] = true;
           return {
             id: it.id, label: it.token, role: it.role, loose: !!((it.acc || it.libAcc) && !it.viaId), hubId: it.hubId, viaId: it.viaId, accCable: !!(it.viaId && it.cables), masterId: it.masterId, portNo: it.portNo, pairOf: it.pairOf || null, pwrVia: it.pwrVia || null,
             w: meta ? meta.w : 90, h: meta ? meta.h : 64,
@@ -2470,14 +2515,8 @@
             placeholder: isPh
           };
         });
-        var plan = Engine.plan(nodes, { sequential: true });
-        // the cable end on a flipped picture: draw.io mirrors the stored point, so write the unflipped y
-        function flippedEnd(c) {
-          var o = { ey: c.ey, eny: c.eny };
-          if (flipped[c.src]) o.ey = 1 - c.ey;
-          if (flipped[c.tgt]) o.eny = 1 - c.eny;
-          return o;
-        }
+        var choice = planWithFlipChoice(nodes, eligible, {}, { sequential: true });
+        var plan = choice.plan, flipped = choice.flipped;
 
         var offsetX = 0, existingDoc = null, existingRoot = null, existingModel = null;
         var idPrefix = wantAppend ? ("qb" + Date.now().toString(36) + "_") : "";
@@ -2557,7 +2596,7 @@
         var cabPics = placeCablePictures(plan, cableLabels, null, function (k) { return cabPicMeta[k] || null; }, true);
         var labelPos = placeCableLabels(plan, cableLabels, cabPics.filter(Boolean));
         plan.cables.forEach(function (c, i) {
-          var fe = flippedEnd(c);
+          var fe = flipEnds(c, flipped);
           var cc = { src: idPrefix + c.src, tgt: idPrefix + c.tgt, color: c.color, ex: c.ex, ey: fe.ey, enx: c.enx, eny: fe.eny,
             srcDir: c.srcDir, tgtDir: c.tgtDir, plugStart: c.plugStart, plugEnd: c.plugEnd, wps: c.wps, label: cableLabels[i], labelX: labelPos[i] };
           cells.push(cableToXml(cc, idPrefix + "c" + i, offsetX, 0));
@@ -2583,7 +2622,7 @@
         document.getElementById("restoreBanner").style.display = "none";
         loadDiagramIntoEditor(xmlDoc, isAppend ? currentDocTitle : titleText.replace(/[^A-Za-z0-9_-]+/g, "-"));
         var notFound = items.filter(function (it) { return !it.hit && !it.generic && !it.meta && !it.acc; }).map(function (it) { return it.token; });
-        var msg = (isAppend ? "Zone appended. " : "Diagram built. ") + planSummary(plan);
+        var msg = (isAppend ? "Zone appended. " : "Diagram built. ") + planSummary(plan) + (Object.keys(flipped).length ? " " + FLIP_NOTE : "");
         var extra = plan.warnings.slice().concat(cableWarnings(items));
         if (notFound.length) extra.push("Placeholder used for: " + Array.from(new Set(notFound)).join(", "));
         var accBad = Array.from(new Set(items.filter(function (it) { return it.accFailed; }).map(function (it) { return it.token; })));

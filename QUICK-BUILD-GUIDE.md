@@ -302,6 +302,8 @@ The tool never guesses a picture. A part it does not know is shown as an orange 
 
 Where two cables have to cross, the one drawn later hops over the other with a small arc. The tool prefers a hop to a cable that circles a device, so you will see an occasional hop, but few long detours.
 
+A sensor whose only connector is at the bottom of its picture (most position and motion sensors) is **drawn flipped** when that gives the tidier drawing: its connector then faces up and the cable arrives from above instead of looping round the sensor. The picture is mirrored (the housing appears upside down), nothing else changes, and Auto-Wire keeps or applies the same flip. Add `?flip=0` to the page address to switch it off, or `?flip=1` to force it.
+
 ---
 
 ## 7. Auto-Wire
