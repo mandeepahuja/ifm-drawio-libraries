@@ -2,7 +2,8 @@
 
 ## Current state
 
-- **Live: v51** and **Beta** (`?v=38` / `?v=51`): layout as v49; the engine has `planAutoFlip` but the page does not use it unless `?flip=auto`. Not promoted yet: next live version would be v50.
+- **Live: v51** (`?v=51`): layout as v49; sensor flipping off unless `?flip=auto`.
+- **Beta v39** (`diagram-engine-v2.js?v=39`), not promoted: live plus (1) small power splitters tried in four orientations (`flipH`/`flipV`, `Engine.planAutoFlip` `opts.orient`), (2) layout `ctl-top` (controller and supply in the top row, switch below). Judge, 100 random systems: ugly 1.75 to 1.59, loops 29 to 23 px, worst loop 209 to 108 px; named systems unchanged. Cabinet scenario: the splitter no longer has cables wrapped round it. Y-cable scenario: splitter turned, the U-loops under it are gone, the controller is in the top row, but the supply cable and Ethernet still cross near the switch; open. Not promoted yet: next live version would be v50.
 - Live has: datasheet port table (masters, hubs, modules, switches, supplies, power distribution modules), cabinet masters AL19xx, IP67 masters AL10xx, AL1322, Auto-Wire cable-coding checks, legend kept by Auto-Wire, hops on crossings, loop/detour-aware layout scoring, power distribution modules (AC2950/2951/5050/5051 A-coded, EBF017/EBC171 L-coded).
 - Open, wiring (revisit): the layout judge (`tools/layout-preview/loops_report.js`) does not measure what makes some drawings look worse. Beta v34 (hub AUX cable from above) scored better on its numbers but was visibly worse on the power distribution module example, so it was reverted. Still to measure: a cable that runs close to a device it is not connected to (wraps round it), and how far a module sits from its supply. Until then, compare named examples side by side with the live version by eye before promoting any layout change.
 - Open, other: controllers and displays have no port table; seven parts have no socket coding on their datasheet (AL1304, AL1340, AL1372, AL5020, AL5021, AL5121, AL5141); EBF017/EBC171 size is derived (152 mm), not from a datasheet; the module pictures in the library are small bitmaps.
@@ -12,6 +13,7 @@
 
 | Version | What | Verified by |
 |---|---|---|
+| beta v39 | Splitter orientation search, `ctl-top` layout, tidy-based orientation choice | `check_autowire_flip.py` (forced orientations in Quick Build and Auto-Wire, cable ends vs library points), suites, judge with `ORIENT=1`, scenarios 5 and 7 rendered next to live |
 | live v51 | Flipping off by default (`?flip=auto` / `?flip=1` opt in) | check_autowire_flip.py (default flips nothing, ?flip=auto does), scenarios |
 | live v50 (= beta v37) | Flipped bottom-connector sensors, chosen per sensor by `Engine.planAutoFlip`; Auto-Wire reads and sets `flipV` | `check_autowire_flip.py`, scenarios, 55 doc examples, Auto-Wire coding and module checks; scenarios 3, 6, 8 rendered next to live |
 | beta v35 | Revert of beta v34; judge gets a `BASE=` gate against the live engine | named systems identical to live; engine suites |

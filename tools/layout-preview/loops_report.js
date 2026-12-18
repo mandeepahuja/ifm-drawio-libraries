@@ -18,12 +18,17 @@ let q = 0;
 const flipPts = (r, pts) => (process.env.FLIP === "1" && r === "sensor" && pts.length === 1 && pts[0][1] > 0.5 ? [[pts[0][0], 1 - pts[0][1]]] : pts);
 const N = (l, r, o) => { let s = shapes[(o && o.shape) || l]; if (!s) throw new Error("no shape " + l); s = Object.assign({}, s, { points: flipPts(r, s.points) }); return Object.assign({ id: "n" + q++, label: l, role: r, w: s.w, h: s.h, points: s.points }, o || {}); };
 
-// FLIP=auto: the engine decides per sensor which bottom-connector sensors to draw flipped (Engine.planAutoFlip), the way the page does
+// FLIP=auto: the engine decides per sensor which bottom-connector sensors to draw flipped (Engine.planAutoFlip), the way the page does.
+// ORIENT=1: the small power splitters (E12788 ...) are tried in each of their four orientations.
 const PLAN = (nodes) => {
-  if (process.env.FLIP !== "auto") return E.plan(nodes, { sequential: true });
-  const el = {}; nodes.forEach((n) => { if (n.role === "sensor" && n.points.length === 1 && n.points[0][1] > 0.7) el[n.id] = true; });
-  const r = E.planAutoFlip(nodes, el, {}, { sequential: true });
-  global.__flips = (global.__flips || 0) + Object.keys(r.flipped).length; global.__elig = (global.__elig || 0) + Object.keys(el).length;
+  if (process.env.FLIP !== "auto" && process.env.ORIENT !== "1") return E.plan(nodes, { sequential: true });
+  const el = {}, orient = {};
+  nodes.forEach((n) => {
+    if (process.env.FLIP === "auto" && n.role === "sensor" && n.points.length === 1 && n.points[0][1] > 0.7) el[n.id] = true;
+    if (process.env.ORIENT === "1" && n.role === "pwrsplit" && n.w <= 100 && n.h <= 100 && n.points.length >= 2) orient[n.id] = true;
+  });
+  const r = E.planAutoFlip(nodes, el, {}, { sequential: true, flip: process.env.FLIP === "auto" ? "auto" : "0", orient });
+  global.__flips = (global.__flips || 0) + Object.keys(r.flipped).length;
   return r.plan;
 };
 function simplify(pl) {
@@ -84,7 +89,7 @@ function gen() {
   if (ctl === "plc") nodes.push(N("CONTROLLOGIX", "plc")); else if (ctl === "cr") nodes.push(N("CR1203", "cr", { shape: "AE2400" }));
   if (rnd() < 0.3) nodes.push(N("AL3050", "switch"));
   const psu = N(pick(["DN4012", "DN4218", "DN4237"]), "psu"); if (rnd() < 0.95) nodes.push(psu);
-  const mod = rnd() < 0.4 ? N(pick(MODS), "pwrsplit") : null; if (mod) nodes.push(mod);
+  const mod = rnd() < 0.4 ? N(pick(MODS), "pwrsplit") : (process.env.SMALLSPLIT !== "0" && rnd() < 0.3 ? N(pick(["E12788", "E12787"]), "pwrsplit") : null); if (mod) nodes.push(mod);
   const nm = 1 + Math.floor(rnd() * 3), ms = [];
   for (let i = 0; i < nm; i++) { const m = N(pick(["AL1422", "AL1590", "AL1402", "AL1322", "AL1422"]), "master"); ms.push(m); nodes.push(m); }
   // some systems list devices under the module

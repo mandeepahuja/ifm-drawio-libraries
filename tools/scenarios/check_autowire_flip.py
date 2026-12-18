@@ -25,19 +25,40 @@ def flipped_ids(xml):
     return sorted(re.findall(r'<mxCell id="([^"]+)"[^>]*style="[^"]*flipV=1;[^"]*"[^>]*vertex="1"', xml))
 
 
+def node_points(xml):
+    """the library connection points in each picture's style"""
+    out = {}
+    for m in re.finditer(r'<mxCell id="([^"]+)"[^>]*style="([^"]*)"[^>]*vertex="1"', xml):
+        pm = re.search(r"points=\[(\[.*?\])\];", m.group(2))
+        if pm:
+            out[m.group(1)] = [(float(a), float(b)) for a, b in re.findall(r"\[([\d.\-]+),([\d.\-]+),\d\]", pm.group(1))]
+    return out
+
+
 def cable_ends_ok(xml):
-    """every cable end on a flipped picture is stored as a library coordinate (> 0.5: the connector is at the bottom of the unflipped picture)"""
-    flipped = set(flipped_ids(xml))
+    """every cable end is stored as a library coordinate, mirrored pictures included: draw.io mirrors the point with the picture, so what is written must be one
+    of the points of the unmirrored picture"""
+    pts = node_points(xml)
     bad = 0
     for m in re.finditer(r'<mxCell id="[^"]+"[^>]*style="([^"]*)"[^>]*edge="1"[^>]*source="([^"]+)" target="([^"]+)"', xml):
         st, src, tgt = m.groups()
-        if tgt in flipped:
-            y = re.search(r"entryY=([\d.]+)", st)
-            bad += not (y and float(y.group(1)) > 0.5)
-        if src in flipped:
-            y = re.search(r"exitY=([\d.]+)", st)
-            bad += not (y and float(y.group(1)) > 0.5)
+        for node, kind in ((src, "exit"), (tgt, "entry")):
+            if node not in pts or not pts[node]:
+                continue
+            x = re.search(kind + r"X=([\d.\-]+)", st); y = re.search(kind + r"Y=([\d.\-]+)", st)
+            if not (x and y):
+                continue
+            d = min(abs(px - float(x.group(1))) + abs(py - float(y.group(1))) for px, py in pts[node])
+            bad += d > 0.02
     return bad == 0
+
+
+def states(xml, label):
+    """flip state ('', 'h', 'v', 'hv') of the picture with this label"""
+    for m in re.finditer(r'<mxCell id="[^"]+" value="([^"]*)"[^>]*style="([^"]*)"[^>]*vertex="1"', xml):
+        if m.group(1) == label:
+            return ("h" if "flipH=1" in m.group(2) else "") + ("v" if "flipV=1" in m.group(2) else "")
+    return None
 
 
 def main():
@@ -105,6 +126,23 @@ def main():
             if n == 0 and "PN2094" in sensors:
                 check(not flipped_ids(auto), "%s: top-connector sensors are never flipped" % tag)
             pg.close()
+        # power splitter: forced orientations are written the way draw.io mirrors them, in Quick Build and in Auto-Wire
+        pg = br.new_page(viewport={"width": 1400, "height": 1000})
+        pg.route("**/*", local)
+        pg.on("dialog", lambda d: d.accept())
+        for force in ("h", "v", "hv"):
+            pg.goto("http://localhost/" + PAGE + "?flipsplit=" + force, wait_until="domcontentloaded")
+            pg.click("#btnQuickBuild")
+            pg.fill("#qbPlc", "CONTROLLOGIX"); pg.fill("#qbPsu", "DN4012, E12788"); pg.fill("#qbMaster", "AL1422"); pg.fill("#qbSensors", "PN2094, SM6020")
+            pg.wait_for_selector("#qbPreview table"); pg.wait_for_timeout(1200)
+            pg.evaluate("window.__built = false"); pg.click("#qbBuild"); pg.wait_for_function("window.__built", timeout=60000)
+            xml = pg.evaluate("window.__xml")
+            check(states(xml, "E12788") == force, "splitter forced to %s is drawn that way" % force, str(states(xml, "E12788")))
+            check(cable_ends_ok(xml), "splitter %s: cable ends are library coordinates" % force)
+            pg.evaluate("window.__loaded = null"); pg.evaluate("x => previewAW(x)", xml); pg.wait_for_function("window.__loaded", timeout=30000)
+            aw = pg.evaluate("window.__loaded")
+            check(states(aw, "E12788") == force and cable_ends_ok(aw), "splitter %s: Auto-Wire keeps it and the cable ends" % force, str(states(aw, "E12788")))
+        pg.close()
         br.close()
     print("\n%d problems" % bad)
     sys.exit(1 if bad else 0)

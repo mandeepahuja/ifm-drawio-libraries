@@ -40,7 +40,7 @@ def main():
                     b = (REPO / n).read_text("utf-8")
                     # the page plans with or without flipping bottom-connector sensors (choice.plan); older pages call Engine.plan directly
                     b = b.replace("var plan = Engine.plan(nodes, { sequential: true });", "var plan = Engine.plan(nodes, { sequential: true }); window.__plan = {s: plan.score, w: plan.warnings};")
-                    b = b.replace("var choice = planWithFlipChoice(nodes, eligible, {}, { sequential: true });\n        var plan = choice.plan, flipped = choice.flipped;", "var choice = planWithFlipChoice(nodes, eligible, {}, { sequential: true });\n        var plan = choice.plan, flipped = choice.flipped; window.__plan = {s: plan.score, w: plan.warnings};")
+                    b = b.replace("var choice = planWithFlipChoice(nodes, eligible, {}, { sequential: true, orient: orient });\n        var plan = choice.plan, flipped = choice.flipped;", "var choice = planWithFlipChoice(nodes, eligible, {}, { sequential: true, orient: orient });\n        var plan = choice.plan, flipped = choice.flipped; window.__plan = {s: plan.score, w: plan.warnings};")
                     b = b.replace("loadDiagramIntoEditor(xmlDoc, isAppend", "window.__built = true; loadDiagramIntoEditor(xmlDoc, isAppend")
                     return route.fulfill(body=b, content_type="text/html")
                 if n and (REPO / n).is_file():
