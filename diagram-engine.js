@@ -1630,7 +1630,7 @@
     var anyBottom = sensors.some(function (n) { return n.points && n.points.length && n.points[0][1] > 0.5; });
     var hubSides = hasHub ? ["right", "left"] : ["right"];
     var splits = sensors.length >= 3 ? ["balanced", "right", "left"] : ["balanced"];
-    var tops = anyBottom ? [true, false] : [true];
+    var tops = anyBottom ? (FORCE_TOP === true ? [true] : FORCE_TOP === false ? [false] : [true, false]) : [true];
     var hasCtl = nodes.some(function (n) { return n.role === "plc" || n.role === "cr"; }), hasPsu = nodes.some(function (n) { return n.role === "psu"; });
     var orders = (nodes.some(function (n) { return n.role === "switch"; }) && hasCtl && hasPsu) ? ["default", "psu-first"] : ["default"];
     if (hasCtl && hasPsu) orders.push("row");
@@ -1668,7 +1668,7 @@
   var GRID = 10, TURN = 40, CROSS = 400, SOFT_CROSS = 20, OVERLAP = 1500, STUB = 14, NEAR = 22, CLEAR = 8;
   // cost of one crossing of two cables in the layout score (the router's own CROSS is the same idea, in grid steps). A crossing is drawn as a hop (the page
   // gives every cable jumpStyle=arc), so it is a small blemish, not a fault: what it must be worth is the detour a cable would otherwise make round a device.
-  var CROSS_COST = 900, LOOP_COST = 20, LOOP_MARGIN = 40, DETOUR_COST = 2, BEND_COST = 40, DETOUR_FREE = 80, BENDS_FREE = 3;
+  var CROSS_COST = 900, LOOP_COST = 20, LOOP_MARGIN = 40, DETOUR_COST = 2, BEND_COST = 40, DETOUR_FREE = 80, BENDS_FREE = 3, FORCE_TOP = null;
   function setTune(o) {
     if (o.cross != null) CROSS = o.cross;
     if (o.crossCost != null) CROSS_COST = o.crossCost;
@@ -1676,6 +1676,7 @@
     if (o.loopMargin != null) LOOP_MARGIN = o.loopMargin;
     if (o.detourCost != null) DETOUR_COST = o.detourCost;
     if (o.bendCost != null) BEND_COST = o.bendCost;
+    if (o.forceTop !== undefined) FORCE_TOP = o.forceTop;
   }
   var DX = [1, 0, -1, 0], DY = [0, 1, 0, -1]; // east, south, west, north
   function dirIndex(name) { return name === "east" ? 0 : name === "south" ? 1 : name === "west" ? 2 : 3; }
@@ -1929,5 +1930,72 @@
     return pick;
   }
 
-  return { setTune: setTune, setPortTable: setPortTable, tableFor: tableFor, setNonIoLink: setNonIoLink, isNonIoLink: isNonIoLink, isStandardSensor: isStandardSensor, splitterInfo: splitterInfo, isYCable: isYCable, signalsPerPort: signalsPerPort, plan: plan, planOnce: planOnce, gridRoute: gridRoute, score: score, routes: routes, variantsFor: variantsFor, labelHits: labelHits, routeSegs: routeSegs, labelBox: labelBox, isIoLinkDevice: isIoLinkDevice, classifyLabel: classifyLabel, portsFor: portsFor, ioCapacity: ioCapacity, COLORS: COLORS };
+  // ---- flipped sensors ----------------------------------------------------------------------------------------------------
+  // A sensor with a single connector at the bottom of its picture can be drawn flipped (flipV), so the connector faces up. Whether that is better depends on
+  // where the sensor ends up: above its master or hub the bottom connector already faces it, below it the flip is what keeps the cable from looping round the
+  // sensor. So the choice is made per sensor: plan without flips and with all of them, flip every sensor that landed below its parent (and unflip those
+  // above it), repeat until that settles, then try toggling each sensor on its own while the time budget lasts. The cheapest plan wins; at equal cost, fewer flips.
+  // nodes carry the library points; eligible / fixed are {id: true}: fixed ones stay flipped whatever is decided, eligible ones are decided.
+  function planWithFlips(nodes, flipSet, opts) {
+    return plan(nodes.map(function (n) {
+      var c = Object.assign({}, n);
+      if (flipSet[n.id]) c.points = n.points.map(function (p) { return [p[0], 1 - p[1]].concat(p.slice(2)); });
+      return c;
+    }), opts);
+  }
+  function planAutoFlip(nodes, eligible, fixed, opts) {
+    var mode = (opts && opts.flip) || "auto", budget = opts && opts.flipBudget != null ? opts.flipBudget : 2500, t0 = Date.now();
+    var ids = nodes.filter(function (n) { return eligible[n.id] && !fixed[n.id]; }).map(function (n) { return n.id; });
+    var base = {}; nodes.forEach(function (n) { if (fixed[n.id]) base[n.id] = true; });
+    var cache = {};
+    function size(r) { return Object.keys(r.flipped).length; }
+    function run(set) {
+      var key = ids.filter(function (id) { return set[id]; }).join("|");
+      if (!cache[key]) {
+        var fl = Object.assign({}, base); ids.forEach(function (id) { if (set[id]) fl[id] = true; });
+        cache[key] = { plan: planWithFlips(nodes, fl, opts), flipped: fl, key: key };
+      }
+      return cache[key];
+    }
+    function better(a, b) {
+      var d = a.plan.score.cost - b.plan.score.cost;
+      return d < -0.5 || (Math.abs(d) <= 0.5 && size(a) < size(b));
+    }
+    var none = run({});
+    if (!ids.length || mode === "0") return none;
+    var all = {}; ids.forEach(function (id) { all[id] = true; });
+    var ra = run(all);
+    if (mode === "1") return ra;
+    var best = better(ra, none) ? ra : none;
+    // a sensor below its parent gets flipped, one above it does not
+    function suggest(r) {
+      var set = {}, at = {}; r.plan.nodes.forEach(function (n) { at[n.id] = n; });
+      ids.forEach(function (id) {
+        var n = at[id], par = null;
+        r.plan.cables.forEach(function (c) { if (c.tgt === id) par = at[c.src]; else if (c.src === id && !par) par = at[c.tgt]; });
+        if (n && par && n.y + n.h / 2 > par.y + par.h / 2) set[id] = true;
+      });
+      return set;
+    }
+    [none, ra, best].forEach(function (r) { var c = run(suggest(r)); if (better(c, best)) best = c; });
+    for (var it = 0; it < 3; it++) {
+      var c = run(suggest(best));
+      if (c === best || !better(c, best)) break;
+      best = c;
+    }
+    // each sensor on its own: toggle it, keep the toggle when the plan gets cheaper
+    for (var pass = 0; pass < 2; pass++) {
+      var changed = false;
+      for (var i = 0; i < ids.length && Date.now() - t0 < budget; i++) {
+        var set = {}; ids.forEach(function (id) { if (best.flipped[id]) set[id] = true; });
+        if (set[ids[i]]) delete set[ids[i]]; else set[ids[i]] = true;
+        var t = run(set);
+        if (better(t, best)) { best = t; changed = true; }
+      }
+      if (!changed) break;
+    }
+    return best;
+  }
+
+  return { planAutoFlip: planAutoFlip, planWithFlips: planWithFlips, setTune: setTune, setPortTable: setPortTable, tableFor: tableFor, setNonIoLink: setNonIoLink, isNonIoLink: isNonIoLink, isStandardSensor: isStandardSensor, splitterInfo: splitterInfo, isYCable: isYCable, signalsPerPort: signalsPerPort, plan: plan, planOnce: planOnce, gridRoute: gridRoute, score: score, routes: routes, variantsFor: variantsFor, labelHits: labelHits, routeSegs: routeSegs, labelBox: labelBox, isIoLinkDevice: isIoLinkDevice, classifyLabel: classifyLabel, portsFor: portsFor, ioCapacity: ioCapacity, COLORS: COLORS };
 });
