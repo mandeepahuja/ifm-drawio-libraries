@@ -6,7 +6,7 @@
 <title>BETA - ifm Architecture &amp; Quote Generator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
-<script src="diagram-engine-v2.js?v=36"></script>
+<script src="diagram-engine-v2.js?v=37"></script>
 <style>
   :root {
     --ifm-orange: #F28C28;
@@ -1331,28 +1331,10 @@
 
   // A sensor whose only connector is at the bottom of its picture can be drawn flipped (flipV), so the connector faces up and the cable arrives from above like
   // a top-connector sensor's. draw.io flips the connection points with the picture, so the library points stay as they are and the cable end is written
-  // with the unflipped coordinate (flipEnds). The planner plans a drawing with and without the flip and keeps the cheaper one; ?flip=0 / ?flip=1 force it.
+  // with the unflipped coordinate (flipEnds). The planner decides it per sensor (Engine.planAutoFlip); ?flip=0 / ?flip=1 force none / all.
   var FLIP_MODE = (location.search.match(/[?&]flip=(\w+)/) || [])[1] || "auto";
-  function planWithFlips(nodes, flipSet, opts) {
-    var ns = nodes.map(function (n) {
-      var c = Object.assign({}, n);
-      if (flipSet[n.id]) c.points = n.points.map(function (p) { return [p[0], 1 - p[1]].concat(p.slice(2)); });
-      return c;
-    });
-    return Engine.plan(ns, opts);
-  }
-  // eligible: devices the planner may flip (or unflip); fixed: devices that stay flipped whatever it decides
   function planWithFlipChoice(nodes, eligible, fixed, opts) {
-    var none = {}, all = {}, any = false;
-    nodes.forEach(function (n) {
-      if (fixed[n.id]) none[n.id] = all[n.id] = true;
-      else if (eligible[n.id]) { all[n.id] = true; any = true; }
-    });
-    var p0 = planWithFlips(nodes, none, opts);
-    if (!any || FLIP_MODE === "0") return { plan: p0, flipped: none };
-    var p1 = planWithFlips(nodes, all, opts);
-    if (FLIP_MODE === "1" || p1.score.cost < p0.score.cost) return { plan: p1, flipped: all };
-    return { plan: p0, flipped: none };
+    return Engine.planAutoFlip(nodes, eligible, fixed, Object.assign({ flip: FLIP_MODE }, opts));
   }
   function flipEnds(c, flipped) {
     return { ey: flipped[c.src] ? 1 - c.ey : c.ey, eny: flipped[c.tgt] ? 1 - c.eny : c.eny };
