@@ -972,33 +972,96 @@
       else srcShift = 0;
     }
 
+    // The outputs of a power splitter / distributor are handed to the devices it feeds by where they sit: a device east of it gets an output on its east side, a
+    // device west of it one on its west side, in top-to-bottom order so that the cables cannot cross. An output leaves its side, so a cable that has to turn back
+    // round the module (a west output to a device in the east) and one that has to approach a socket from the wrong side are loops: they cost extra.
+    // targets: [{x, y, dir}] the absolute position and facing of each socket to be fed. Returns {cost, map} (map[k] = index of the output for target k).
+    function assignOuts(sp, gx, gy, targets) {
+      var LOOP = 2 * sp.w + 160;
+      var outs = sp.ports.outs.map(function (o, i) { return { i: i, x: gx + sp.w * o.x, y: gy + sp.h * o.y, dir: o.dir }; });
+      var mid = gx + sp.w / 2, byY = function (a, b) { return a.y - b.y; };
+      var left = outs.filter(function (o) { return o.x < mid; }).sort(byY), right = outs.filter(function (o) { return o.x >= mid; }).sort(byY);
+      var ts = targets.map(function (t, k) { return { k: k, x: t.x, y: t.y, dir: t.dir, w: t.w || 0, h: t.h || 0 }; });
+      var east = ts.filter(function (t) { return t.x >= mid; }), west = ts.filter(function (t) { return t.x < mid; });
+      function moveFirst(from, to, pick) { var b = 0; from.forEach(function (t, i) { if (pick(t, from[b])) b = i; }); to.push(from.splice(b, 1)[0]); }
+      while (east.length > right.length && west.length < left.length) moveFirst(east, west, function (a, b) { return a.x < b.x; });
+      while (west.length > left.length && east.length < right.length) moveFirst(west, east, function (a, b) { return a.x > b.x; });
+      var map = [], cost = 0;
+      [[east, right], [west, left]].forEach(function (g) {
+        var ts2 = g[0].sort(byY), os = g[1], ptr = 0;
+        ts2.forEach(function (t, j) {
+          // the output nearest in height, but never one before the previous: that keeps the order, so no crossing
+          var lastOk = os.length - (ts2.length - j), bi = -1, bd = Infinity;
+          for (var q = ptr; q <= Math.max(lastOk, ptr) && q < os.length; q++) { var dd = Math.abs(os[q].y - t.y); if (dd < bd) { bd = dd; bi = q; } }
+          if (bi < 0) bi = Math.min(ptr, os.length - 1);
+          ptr = bi + 1;
+          var o = os[bi];
+          map[t.k] = o.i;
+          cost += Math.abs(o.x - t.x) + Math.abs(o.y - t.y);
+          if ((o.dir === "west" && t.x > o.x - 6) || (o.dir === "east" && t.x < o.x + 6)) cost += LOOP;
+          // a cable that has to reach a socket from the wrong side goes round the whole device it is on
+          if ((t.dir === "west" && o.x > t.x - 6) || (t.dir === "east" && o.x < t.x + 6)) cost += t.w + t.h + 200;
+        });
+      });
+      return { cost: cost, map: map };
+    }
+
     // power splitters sit where the cable from the supply and the cables to the devices it will feed are shortest
     pwrsplits.forEach(function (sp, si) {
       var psu = psus.length ? psus[si % psus.length] : null;
       if (!psu) { sp.x = 40; sp.y = 40; return; }
-      // the devices the supply powers directly, in the order the cables are made: first master, switches, then controllers / displays / gateways
+      // the devices the supply powers directly, in the order the cables are made: the masters that are not chained from the one before, switches, controllers /
+      // displays / gateways, then the AUX sockets of the hubs
       var feeds = [];
-      if (masters[0] && masters[0].ports.pwrIn) feeds.push({ n: masters[0], p: masters[0].ports.pwrIn });
+      masters.forEach(function (m, mi) {
+        if (!m.ports.pwrIn) return;
+        var prev = masters[mi - 1], tp = prev && prev.ports.table, tm = m.ports.table;
+        var cp = tp && tp.pout && tp.pout.c, cm = tm && tm.pin && tm.pin.c;
+        var chained = !!(mi > 0 && prev.ports.pwrOut && !m.pwrVia && !(cp && cm && cp !== "?" && cm !== "?" && cp !== cm));
+        if (!chained) feeds.push({ n: m, p: m.ports.pwrIn });
+      });
       switches.forEach(function (s) { if (s.ports.pwrIn) feeds.push({ n: s, p: s.ports.pwrIn }); });
       plcs.concat(displays, gateways).forEach(function (d) { if (d.isCr && d.ports.pwr) feeds.push({ n: d, p: d.ports.pwr }); });
+      hubs.forEach(function (h) { if ((h.parent || h._solo) && h.ports.aux) feeds.push({ n: h, p: h.ports.aux }); });
       // devices the user put under this distributor decide it; otherwise it takes the first devices the supply would have powered
       var under = nodes.filter(function (o) { return o.pwrVia === sp.id; });
       if (under.length) feeds = under.map(function (o) { return { n: o, p: o.ports.pwrIn || o.ports.pwr || o.ports.aux }; }).filter(function (f) { return f.p; });
       feeds = feeds.slice(0, sp.ports.outs.length);
       var po = psu.ports.outs[0], from = { x: psu.x + psu.w * po.x, y: psu.y + psu.h * po.y };
-      var tos = feeds.map(function (f) { return { x: f.n.x + f.n.w * f.p.x, y: f.n.y + f.n.h * f.p.y }; });
-      var best = null, bestCost = Infinity;
-      for (var gy = 20; gy < 700; gy += 20) {
-        for (var gx = 20; gx < 1600; gx += 20) {
+      var tos = feeds.map(function (f) { return { x: f.n.x + f.n.w * f.p.x, y: f.n.y + f.n.h * f.p.y, dir: f.p.dir, w: f.n.w, h: f.n.h }; });
+      var best = null, bestCost = Infinity, top = [];
+      // only the area round the supply and the devices it feeds is searched, and a candidate whose plain distances already cost more than the best so far is skipped
+      var bx0 = from.x, bx1 = from.x, by0 = from.y, by1 = from.y;
+      tos.forEach(function (q) { bx0 = Math.min(bx0, q.x); bx1 = Math.max(bx1, q.x); by0 = Math.min(by0, q.y); by1 = Math.max(by1, q.y); });
+      var gxMin = Math.max(20, Math.floor((bx0 - 260) / 20) * 20), gxMax = Math.min(1600, bx1 + 260), gyMin = Math.max(100, Math.floor((by0 - 260) / 20) * 20), gyMax = Math.min(700, by1 + 260);
+      var slack = tos.length * (sp.w + sp.h);
+      // The module never sits in the row of the masters, between two of them: that is where their Ethernet and IO-Link cables run, so every cable to it would
+      // cross them. It goes left of the first master (the column of the sources), or above or below the row.
+      var rowX0 = Infinity, rowY0 = Infinity, rowY1 = -Infinity;
+      masters.forEach(function (m) { rowX0 = Math.min(rowX0, m.x); rowY0 = Math.min(rowY0, m.y); rowY1 = Math.max(rowY1, m.y + m.h); });
+      for (var gy = gyMin; gy < gyMax; gy += 20) {
+        for (var gx = gxMin; gx < gxMax; gx += 20) {
+          if (masters.length && gx + sp.w + 40 > rowX0 && gy < rowY1 + 40 && gy + sp.h > rowY0 - 40) continue;
+          var cx = gx + sp.w / 2, cy = gy + sp.h / 2, cost = Math.abs(cx - from.x) + Math.abs(cy - from.y), plain = cost;
+          tos.forEach(function (q) { plain += Math.abs(cx - q.x) + Math.abs(cy - q.y); });
+          if (top.length >= 40 && plain - slack >= top[top.length - 1].cost) continue;
           var blocked = nodes.some(function (o) {
             return o !== sp && o.x != null && !(o.role === "pwrsplit") && gx - 30 < o.x + o.w && o.x - 30 < gx + sp.w && gy - 40 < o.y + o.h && o.y - 40 < gy + sp.h;
           });
           if (blocked) continue;
-          var cx = gx + sp.w / 2, cy = gy + sp.h / 2, cost = Math.abs(cx - from.x) + Math.abs(cy - from.y);
-          tos.forEach(function (q) { cost += Math.abs(cx - q.x) + Math.abs(cy - q.y); });
-          if (cost < bestCost) { bestCost = cost; best = [gx, gy]; }
+          if (sp.ports.inP && sp.ports.inP.dir === "west" && from.x > gx + sp.w * sp.ports.inP.x) cost += 2 * sp.w + 160;
+          cost += assignOuts(sp, gx, gy, tos).cost;
+          if (top.length < 40 || cost < top[top.length - 1].cost) {
+            top.push({ x: gx, y: gy, cost: cost }); top.sort(function (a, b) { return a.cost - b.cost; });
+            if (top.length > 40) top.pop();
+          }
         }
       }
+      // the planner tries the best position and the best ones that are clearly elsewhere (V.pm = 0, 1, 2 ...): which is cleanest depends on the cables that
+      // then have to be routed round it, so it is decided on the finished drawings, by their score
+      var picks = [];
+      top.forEach(function (c) { if (picks.length < 4 && picks.every(function (q) { return Math.abs(q.x - c.x) >= 140 || Math.abs(q.y - c.y) >= 140; })) picks.push(c); });
+      best = picks[Math.min(V.pm || 0, picks.length - 1)] ? [picks[Math.min(V.pm || 0, picks.length - 1)].x, picks[Math.min(V.pm || 0, picks.length - 1)].y] : null;
       sp.x = best ? best[0] : 40; sp.y = best ? best[1] : 40;
     });
 
@@ -1255,8 +1318,9 @@
       cables = cables.filter(function (c) { return take.indexOf(c) < 0; });
       stats.pwr -= take.length;
       cable("pwr", psu, sp, COLORS.pwr, { x: first.ex, y: first.ey, dir: first.srcDir, m12: first.plugStart }, sp.ports.inP, []);
+      var asg = assignOuts(sp, sp.x, sp.y, take.map(function (c) { var t = byId[c.tgt]; return { x: t.x + t.w * c.enx, y: t.y + t.h * c.eny, dir: c.tgtDir, w: t.w, h: t.h }; }));
       take.forEach(function (c, i) {
-        cable("pwr", sp, byId[c.tgt], COLORS.pwr, sp.ports.outs[i], { x: c.enx, y: c.eny, dir: c.tgtDir, m12: c.plugEnd }, []);
+        cable("pwr", sp, byId[c.tgt], COLORS.pwr, sp.ports.outs[asg.map[i]], { x: c.enx, y: c.eny, dir: c.tgtDir, m12: c.plugEnd }, []);
       });
     });
     if (!psus.length && masters.length) warnings.push("No 24 V DC power supply: master power ports are left open.");
@@ -1498,6 +1562,20 @@
       }
     });
     function horiz(s) { return Math.abs(s.a.y - s.b.y) < 0.5; }
+    // loops: how far a cable strays outside the box between its two ends (beyond LOOP_MARGIN, which a port stub and one bend need). A cable that goes round a
+    // device, back over itself or round the whole drawing is the thing that makes a diagram look untidy, far more than one hop over another cable.
+    var loops = 0, loopCables = 0, detour = 0, wiggle = 0;
+    rts.forEach(function (pl) {
+      // detour: the length beyond the straight rectilinear distance between the two ends; wiggle: bends beyond what a tidy cable (an L or a Z) needs
+      var d0 = pl[0], d1 = pl[pl.length - 1], pl0 = 0, k0;
+      for (k0 = 0; k0 < pl.length - 1; k0++) pl0 += Math.abs(pl[k0].x - pl[k0 + 1].x) + Math.abs(pl[k0].y - pl[k0 + 1].y);
+      detour += Math.max(0, pl0 - Math.abs(d0.x - d1.x) - Math.abs(d0.y - d1.y) - DETOUR_FREE);
+      wiggle += Math.max(0, pl.length - 2 - BENDS_FREE);
+      var a = pl[0], b = pl[pl.length - 1], lo = [Math.min(a.x, b.x), Math.max(a.x, b.x), Math.min(a.y, b.y), Math.max(a.y, b.y)], mn = [Infinity, -Infinity, Infinity, -Infinity];
+      pl.forEach(function (p) { mn[0] = Math.min(mn[0], p.x); mn[1] = Math.max(mn[1], p.x); mn[2] = Math.min(mn[2], p.y); mn[3] = Math.max(mn[3], p.y); });
+      var o = Math.max(0, lo[0] - mn[0] - LOOP_MARGIN) + Math.max(0, mn[1] - lo[1] - LOOP_MARGIN) + Math.max(0, lo[2] - mn[2] - LOOP_MARGIN) + Math.max(0, mn[3] - lo[3] - LOOP_MARGIN);
+      if (o > 0) { loops += o; loopCables++; }
+    });
     var crossings = 0, soft = 0, mixed = 0, through = 0, overlaps = 0;
     for (i = 0; i < segs.length; i++) {
       for (j = i + 1; j < segs.length; j++) {
@@ -1540,8 +1618,8 @@
     // the diagram is shown on a 16:9 slide: the smaller it has to be shrunk to fit, the harder it is to read
     var fit = Math.min(1, 1280 / res.bounds.w, 720 / res.bounds.h);
     return {
-      length: Math.round(length), crossings: crossings, junctions: soft + mixed, through: through, overlaps: overlaps, labels: labels, area: Math.round(area), fit: Math.round(fit * 100) / 100,
-      cost: 6000 * (crossings + through + overlaps) + 1800 * labels + 600 * soft + 150 * mixed + length + 0.0004 * area + 6000 * (1 - fit)
+      length: Math.round(length), detour: Math.round(detour), wiggle: wiggle, loops: Math.round(loops), loopCables: loopCables, crossings: crossings, junctions: soft + mixed, through: through, overlaps: overlaps, labels: labels, area: Math.round(area), fit: Math.round(fit * 100) / 100,
+      cost: CROSS_COST * crossings + 6000 * (through + overlaps) + 1800 * labels + 600 * soft + 150 * mixed + LOOP_COST * loops + DETOUR_COST * detour + BEND_COST * wiggle + length + 0.0004 * area + 6000 * (1 - fit)
     };
   }
 
@@ -1561,6 +1639,7 @@
     var staggers = sensors.length >= 5 ? [false, 3, 2] : [false];
     var hasMaster = nodes.some(function (n) { return n.role === "master"; });
     var sides = hasMaster && sensors.length >= 3 ? [false, true] : [false];
+
     stacks.forEach(function (stack) {
     staggers.forEach(function (stagger) {
     ["aligned", "column"].forEach(function (src) {
@@ -1586,7 +1665,18 @@
   // Grid router: orthogonal A* with penalties for turns, crossings and overlaps with cables
   // that are already routed. Devices are obstacles; ports are entered along their own direction.
   // ------------------------------------------------------------------
-  var GRID = 10, TURN = 40, CROSS = 2500, SOFT_CROSS = 20, OVERLAP = 1500, STUB = 14, NEAR = 22, CLEAR = 8;
+  var GRID = 10, TURN = 40, CROSS = 400, SOFT_CROSS = 20, OVERLAP = 1500, STUB = 14, NEAR = 22, CLEAR = 8;
+  // cost of one crossing of two cables in the layout score (the router's own CROSS is the same idea, in grid steps). A crossing is drawn as a hop (the page
+  // gives every cable jumpStyle=arc), so it is a small blemish, not a fault: what it must be worth is the detour a cable would otherwise make round a device.
+  var CROSS_COST = 900, LOOP_COST = 20, LOOP_MARGIN = 40, DETOUR_COST = 2, BEND_COST = 40, DETOUR_FREE = 80, BENDS_FREE = 3;
+  function setTune(o) {
+    if (o.cross != null) CROSS = o.cross;
+    if (o.crossCost != null) CROSS_COST = o.crossCost;
+    if (o.loopCost != null) LOOP_COST = o.loopCost;
+    if (o.loopMargin != null) LOOP_MARGIN = o.loopMargin;
+    if (o.detourCost != null) DETOUR_COST = o.detourCost;
+    if (o.bendCost != null) BEND_COST = o.bendCost;
+  }
   var DX = [1, 0, -1, 0], DY = [0, 1, 0, -1]; // east, south, west, north
   function dirIndex(name) { return name === "east" ? 0 : name === "south" ? 1 : name === "west" ? 2 : 3; }
 
@@ -1828,13 +1918,16 @@
     var base = best, pick = best;
     all.forEach(function (c) {
       if (c.score.crossings > base.score.crossings || c.score.through > base.score.through || c.score.overlaps > base.score.overlaps || c.score.labels > base.score.labels) return;
+      // a more compact drawing must not be a loopier one: slide fit decides only between drawings that are as tidy
+      if (c.score.loops > base.score.loops || c.score.detour > base.score.detour + 60) return;
       if (c.score.fit < base.score.fit + 0.03) return;
       if (c.score.fit > pick.score.fit + 0.005 || (Math.abs(c.score.fit - pick.score.fit) <= 0.005 && c.score.cost < pick.score.cost)) pick = c;
     });
     normalizeTop(pick);
     assignLabels(pick);
+    if (opts && opts.debug) pick._all = all.map(function (c) { return { routing: c.routing, variant: c.variant, score: c.score, nodes: c.nodes.map(function (n) { return { id: n.id, label: n.label, x: n.x, y: n.y, w: n.w, h: n.h, role: n.role }; }), routes: routes(c) }; });
     return pick;
   }
 
-  return { setPortTable: setPortTable, tableFor: tableFor, setNonIoLink: setNonIoLink, isNonIoLink: isNonIoLink, isStandardSensor: isStandardSensor, splitterInfo: splitterInfo, isYCable: isYCable, signalsPerPort: signalsPerPort, plan: plan, planOnce: planOnce, gridRoute: gridRoute, score: score, routes: routes, variantsFor: variantsFor, labelHits: labelHits, routeSegs: routeSegs, labelBox: labelBox, isIoLinkDevice: isIoLinkDevice, classifyLabel: classifyLabel, portsFor: portsFor, ioCapacity: ioCapacity, COLORS: COLORS };
+  return { setTune: setTune, setPortTable: setPortTable, tableFor: tableFor, setNonIoLink: setNonIoLink, isNonIoLink: isNonIoLink, isStandardSensor: isStandardSensor, splitterInfo: splitterInfo, isYCable: isYCable, signalsPerPort: signalsPerPort, plan: plan, planOnce: planOnce, gridRoute: gridRoute, score: score, routes: routes, variantsFor: variantsFor, labelHits: labelHits, routeSegs: routeSegs, labelBox: labelBox, isIoLinkDevice: isIoLinkDevice, classifyLabel: classifyLabel, portsFor: portsFor, ioCapacity: ioCapacity, COLORS: COLORS };
 });
