@@ -210,6 +210,15 @@ const has = (r, re) => r.warnings.some((w) => re.test(w));
   const r2 = plan([n("CONTROLLOGIX", "plc"), n("AC2950", "pwrsplit"), n("AL1340", "master")]);
   check("AC2950 with no supply: says it needs one", has(r2, /AC2950 needs a 24 V power supply/));
 }
+// the outputs of a distributor are handed out by where the devices sit: an output leaves on the side its device is on, so a cable never turns back round the module
+{
+  const sp = n("AC2951", "pwrsplit"), l = [n("CONTROLLOGIX", "plc"), n("DN4218", "psu"), sp];
+  for (let i = 0; i < 3; i++) l.push(n("AL1322", "master"));
+  const r = plan(l), by = {}; r.nodes.forEach((x) => (by[x.id] = x));
+  const mine = r.cables.filter((c) => c.kind === "pwr" && c.src === sp.id), me = by[sp.id], mid = me.x + me.w / 2;
+  const wrong = mine.filter((c) => { const t = by[c.tgt], tx = t.x + t.w * c.enx; return c.srcDir === (tx >= mid ? "west" : "east"); });
+  check("AC2951: every output leaves on the side its device is on", mine.length === 3 && wrong.length === 0, `${mine.length} cables, ${wrong.length} leave the wrong way`);
+}
 // EBF017 / EBC171: L-coded field power distributors (1 in, 7 out)
 {
   const sp = n("EBF017", "pwrsplit"), m = n("AL1422", "master"), hub = n("AL2605", "hub"), psu = n("DN4237", "psu");
