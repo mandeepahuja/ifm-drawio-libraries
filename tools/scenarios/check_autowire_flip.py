@@ -77,7 +77,7 @@ def main():
                 return pg.evaluate("window.__xml")
 
             def autowire(xml):
-                pg.goto("http://localhost/" + PAGE, wait_until="domcontentloaded")      # without ?flip=0
+                pg.goto("http://localhost/" + PAGE + "?flip=auto", wait_until="domcontentloaded")
                 pg.evaluate("window.__loaded = null")
                 pg.evaluate("x => previewAW(x)", xml)
                 pg.wait_for_function("window.__loaded", timeout=30000)
@@ -88,6 +88,7 @@ def main():
             tag = sensors.split(",")[0]
             plain = build("?flip=0")
             check(not flipped_ids(plain), "%s: Quick Build with ?flip=0 flips nothing" % tag)
+            check(not flipped_ids(build("")), "%s: Quick Build flips nothing by default" % tag)
             aw = autowire(plain)
             if os.environ.get("DUMP"):
                 Path(os.environ["DUMP"], "aw_%s.drawio" % tag).write_text(aw, encoding="utf-8")
@@ -97,7 +98,7 @@ def main():
             again = autowire(aw)
             # Auto-Wire arranges the devices from where they stand, so a second run may settle one sensor differently; it must still flip about the same ones, correctly
             check(abs(len(flipped_ids(again)) - n) <= 1 and cable_ends_ok(again), "%s: a second Auto-Wire flips about the same sensors (%d, then %d)" % (tag, n, len(flipped_ids(again))))
-            auto = build("")
+            auto = build("?flip=auto")
             kept = autowire(auto)
             check(flipped_ids(kept) == flipped_ids(auto), "%s: Auto-Wire keeps the flips Quick Build chose (%d)" % (tag, len(flipped_ids(auto))))
             check(cable_ends_ok(auto) and cable_ends_ok(kept), "%s: cable ends in Quick Build and Auto-Wire output" % tag)

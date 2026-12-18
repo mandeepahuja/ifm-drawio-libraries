@@ -6,7 +6,7 @@
 <title>BETA - ifm Architecture &amp; Quote Generator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
-<script src="diagram-engine-v2.js?v=37"></script>
+<script src="diagram-engine-v2.js?v=38"></script>
 <style>
   :root {
     --ifm-orange: #F28C28;
@@ -1331,8 +1331,8 @@
 
   // A sensor whose only connector is at the bottom of its picture can be drawn flipped (flipV), so the connector faces up and the cable arrives from above like
   // a top-connector sensor's. draw.io flips the connection points with the picture, so the library points stay as they are and the cable end is written
-  // with the unflipped coordinate (flipEnds). The planner decides it per sensor (Engine.planAutoFlip); ?flip=0 / ?flip=1 force none / all.
-  var FLIP_MODE = (location.search.match(/[?&]flip=(\w+)/) || [])[1] || "auto";
+  // with the unflipped coordinate (flipEnds). It is OFF by default: a flip that only removes a small kink in a cable is not worth an upside-down picture. ?flip=auto lets the planner decide per sensor (Engine.planAutoFlip), ?flip=1 flips all.
+  var FLIP_MODE = (location.search.match(/[?&]flip=(\w+)/) || [])[1] || "0";
   function planWithFlipChoice(nodes, eligible, fixed, opts) {
     return Engine.planAutoFlip(nodes, eligible, fixed, Object.assign({ flip: FLIP_MODE }, opts));
   }
