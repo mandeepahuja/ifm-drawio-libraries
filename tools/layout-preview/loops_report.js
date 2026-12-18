@@ -5,6 +5,7 @@
 const fs = require("fs"), path = require("path");
 const E = require(process.env.ENGINE || path.join(__dirname, "..", "..", "diagram-engine-v2.js"));
 E.setPortTable(JSON.parse(fs.readFileSync(path.join(__dirname, "..", "..", "ports-table.json"), "utf8")).p);
+if (E.setTune && process.env.TUNE_TOP) E.setTune({ forceTop: process.env.TUNE_TOP === 'true' ? true : false });
 if (E.setTune && (process.env.TUNE_CROSS || process.env.TUNE_COST || process.env.TUNE_LOOP || process.env.TUNE_DETOUR || process.env.TUNE_BEND)) E.setTune({ cross: +process.env.TUNE_CROSS || undefined, crossCost: +process.env.TUNE_COST || undefined, detourCost: process.env.TUNE_DETOUR != null ? +process.env.TUNE_DETOUR : undefined, bendCost: process.env.TUNE_BEND != null ? +process.env.TUNE_BEND : undefined, loopCost: process.env.TUNE_LOOP != null ? +process.env.TUNE_LOOP : undefined });
 const shapes = JSON.parse(fs.readFileSync(path.join(__dirname, "shapes.json"), "utf8"));
 const MARGIN = 40;
@@ -25,7 +26,7 @@ function simplify(pl) {
   });
   return out;
 }
-const KIND = {};
+const KIND = {}, WHY = {}, SENS = {};
 function loopsOf(res) {
   let sum = 0, cnt = 0, worst = 0, bends = 0, len = 0, excess = 0, ugly = 0;
   E.routes(res).map(simplify).forEach((pl, ci) => {
@@ -36,7 +37,15 @@ function loopsOf(res) {
     let l = 0; for (let i = 0; i < pl.length - 1; i++) l += Math.abs(pl[i].x - pl[i + 1].x) + Math.abs(pl[i].y - pl[i + 1].y);
     const k = res.cables[ci].kind; KIND[k] = KIND[k] || { n: 0, loops: 0, looping: 0 }; KIND[k].n++; KIND[k].loops += o; if (o > 0) KIND[k].looping++;
     const exc = Math.max(0, l - (Math.abs(a.x - b.x) + Math.abs(a.y - b.y)));
-    if (o > 0 || exc > 120 || pl.length - 2 > 4) ugly++;
+    if (o > 0 || exc > 120 || pl.length - 2 > 4) {
+      ugly++;
+      // what is it? cable kind, what it feeds, which side of that device it arrives on, which side of its source it leaves
+      const c = res.cables[ci], tn = res.nodes.filter((n) => n.id === c.tgt)[0], sn = res.nodes.filter((n) => n.id === c.src)[0];
+      const key = `${c.kind} -> ${tn ? tn.role : "?"} (arrives ${c.tgtDir}, from ${sn ? sn.role : "?"} leaving ${c.srcDir})`;
+      WHY[key] = (WHY[key] || 0) + 1;
+      if (c.tgtDir === 'south' && tn && tn.role === 'sensor') { const sk = tn.label + ' (entry y=' + (c.eny).toFixed(2) + ', h=' + Math.round(tn.h) + ')'; SENS[sk] = (SENS[sk] || 0) + 1; }
+      if (process.env.CAUSE && key.indexOf(process.env.CAUSE) >= 0) global.__hit = true;
+    }
     sum += o; if (o > 0) cnt++; worst = Math.max(worst, o); bends += Math.max(0, pl.length - 2); len += l; excess += Math.max(0, l - (Math.abs(a.x - b.x) + Math.abs(a.y - b.y)));
   });
   return { ugly, loops: Math.round(sum), loopCables: cnt, worst: Math.round(worst), bends, excess: Math.round(excess), cables: res.cables.length };
@@ -93,7 +102,9 @@ for (let i = 0; i < total; i++) {
   const nodes = gen(), t0 = Date.now();
   let res; try { res = E.plan(nodes, { sequential: true }); } catch (e) { S.bad++; continue; }
   const m = loopsOf(res);
-  if (process.env.DUMP && m.ugly >= 3 && (global.__dumped = (global.__dumped || 0) + 1) <= 8) {
+  const want = process.env.CAUSE ? global.__hit : m.ugly >= 3;
+  global.__hit = false;
+  if (process.env.DUMP && want && (global.__dumped = (global.__dumped || 0) + 1) <= 6) {
     fs.writeFileSync(path.join(process.env.DUMP, "ugly" + i + ".json"), JSON.stringify({ bounds: res.bounds, nodes: res.nodes.map((n) => ({ x: n.x, y: n.y, w: n.w, h: n.h, label: n.label, role: n.role })), cables: res.cables.map((c) => ({ kind: c.kind })), routes: E.routes(res), score: res.score, variant: res.variant, routing: res.routing }));
     console.log("dumped ugly" + i + " ugly=" + m.ugly + " loops=" + m.loops);
   }
@@ -103,3 +114,8 @@ for (let i = 0; i < total; i++) {
 console.log("\nfuzz " + total + " systems: UGLY cables/system=" + (S.ugly / total).toFixed(2) + "  loops/system=" + (S.loops / total).toFixed(0) + "  systems with a loop=" + S.withLoops + " (" + Math.round(100 * S.withLoops / total) + "%)  looping cables=" + S.loopCables + " of " + S.cables +
   "  worst=" + S.worst + "  detour px/system=" + (S.excess / total).toFixed(0) + "  bends/cable=" + (S.bends / S.cables).toFixed(2) + "  fit=" + (S.fit / total).toFixed(3) + "  hard crossings=" + S.cross + "  junctions=" + S.junc + "  avg ms=" + Math.round(S.ms / total) + (S.bad ? "  THROWN " + S.bad : ""));
 console.log("by kind (fuzz + named): " + Object.keys(KIND).map((k) => k + " " + KIND[k].looping + "/" + KIND[k].n + " looping, " + Math.round(KIND[k].loops) + " px").join("   |   "));
+const why = Object.keys(WHY).sort((a, b) => WHY[b] - WHY[a]);
+console.log("\nugly cables by cause (fuzz + named), most common first:");
+why.slice(0, 12).forEach((k) => console.log("  " + String(WHY[k]).padStart(4) + "  " + k));
+console.log("\nugly cables into a bottom connector, by sensor:");
+Object.keys(SENS).sort((a, b) => SENS[b] - SENS[a]).forEach((k) => console.log("  " + String(SENS[k]).padStart(4) + "  " + k));

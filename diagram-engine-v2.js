@@ -165,6 +165,13 @@
         out.ethOut = null; out.pwrIn = null; out.pwrOut = null; out.io = [];
       }
     } else if (n.role === "hub") {
+      // The AUX socket sits in the top row of the picture, level with the IO-Link input, with nothing above it but the blank end of the housing. Its cable arrives
+      // from above, like the IO-Link cable does, instead of having to circle the whole hub to reach the side the socket faces.
+      var auxPort = function (q, virtual) {
+        var p = { x: q[0], y: q[1], dir: q[1] < 0.3 ? "north" : (q[0] < 0.5 ? "west" : "east"), m12: true };
+        if (virtual) p.virtual = true;
+        return p;
+      };
       out.inPort = len ? sidePort(pts[0]) : null;
       // the hub IN cable arrives from above, like any top-connector device
       out.entry = len ? { x: pts[0][0], y: pts[0][1], dir: "north", m12: true } : { x: 0.255, y: 0.19, dir: "north", m12: true };
@@ -181,10 +188,10 @@
       if (th && th.t === "hub" && th.io && len) {
         var base = (th.inp ? 1 : 0) + th.io.n, hasAux = !!th.aux;
         if (!hasAux && len === base) { skipTo = 1; lastPort = len - 1; }
-        else if (hasAux && len === base + 1) { skipTo = 2; lastPort = len - 1; out.aux = sidePort(pts[1]); }
+        else if (hasAux && len === base + 1) { skipTo = 2; lastPort = len - 1; out.aux = auxPort(pts[1]); }
         else if (hasAux && len === base) {
           skipTo = 1; lastPort = len - 1;
-          out.aux = { x: 1 - pts[0][0], y: pts[0][1], dir: 1 - pts[0][0] < 0.5 ? "west" : "east", m12: true, virtual: true };
+          out.aux = auxPort([1 - pts[0][0], pts[0][1]], true);
         }
       }
       for (i = skipTo; i <= lastPort; i++) out.io.push(sidePort(pts[i]));
@@ -1631,7 +1638,7 @@
     var anyBottom = sensors.some(function (n) { return n.points && n.points.length && n.points[0][1] > 0.5; });
     var hubSides = hasHub ? ["right", "left"] : ["right"];
     var splits = sensors.length >= 3 ? ["balanced", "right", "left"] : ["balanced"];
-    var tops = anyBottom ? [true, false] : [true];
+    var tops = anyBottom ? (FORCE_TOP === true ? [true] : FORCE_TOP === false ? [false] : [true, false]) : [true];
     var hasCtl = nodes.some(function (n) { return n.role === "plc" || n.role === "cr"; }), hasPsu = nodes.some(function (n) { return n.role === "psu"; });
     var orders = (nodes.some(function (n) { return n.role === "switch"; }) && hasCtl && hasPsu) ? ["default", "psu-first"] : ["default"];
     if (hasCtl && hasPsu) orders.push("row");
@@ -1669,7 +1676,7 @@
   var GRID = 10, TURN = 40, CROSS = 400, SOFT_CROSS = 20, OVERLAP = 1500, STUB = 14, NEAR = 22, CLEAR = 8;
   // cost of one crossing of two cables in the layout score (the router's own CROSS is the same idea, in grid steps). A crossing is drawn as a hop (the page
   // gives every cable jumpStyle=arc), so it is a small blemish, not a fault: what it must be worth is the detour a cable would otherwise make round a device.
-  var CROSS_COST = 900, LOOP_COST = 20, LOOP_MARGIN = 40, DETOUR_COST = 2, BEND_COST = 40, DETOUR_FREE = 80, BENDS_FREE = 3;
+  var CROSS_COST = 900, LOOP_COST = 20, LOOP_MARGIN = 40, DETOUR_COST = 2, BEND_COST = 40, DETOUR_FREE = 80, BENDS_FREE = 3, FORCE_TOP = null;
   function setTune(o) {
     if (o.cross != null) CROSS = o.cross;
     if (o.crossCost != null) CROSS_COST = o.crossCost;
@@ -1677,6 +1684,7 @@
     if (o.loopMargin != null) LOOP_MARGIN = o.loopMargin;
     if (o.detourCost != null) DETOUR_COST = o.detourCost;
     if (o.bendCost != null) BEND_COST = o.bendCost;
+    if (o.forceTop !== undefined) FORCE_TOP = o.forceTop;
   }
   var DX = [1, 0, -1, 0], DY = [0, 1, 0, -1]; // east, south, west, north
   function dirIndex(name) { return name === "east" ? 0 : name === "south" ? 1 : name === "west" ? 2 : 3; }
