@@ -304,6 +304,8 @@ Where two cables have to cross, the one drawn later hops over the other with a s
 
 A sensor whose only connector is at the bottom of its picture (most position and motion sensors) can be **drawn flipped** (off by default; add `?flip=auto` to the page address to try it), decided sensor by sensor: a sensor below its master or hub is flipped so its connector faces up and the cable arrives from above instead of looping round it, while a sensor above the master keeps its natural picture, its connector already facing down to the port. The picture is mirrored (the housing appears upside down), nothing else changes, and Auto-Wire keeps or applies the same flip. `?flip=1` flips all of them.
 
+The drawing reads top-down: the controller first, then the switch, the masters and hubs, and the sensors; the power supply sits beside or under the controller, not above it.
+
 A small power splitter (such as an E12788) is turned round when that makes its cables run cleaner, for instance a supply cable that would otherwise wrap round the splitter. With a controller, a switch and a supply, the controller and supply can also sit side by side in the top row with the switch below them.
 
 ---

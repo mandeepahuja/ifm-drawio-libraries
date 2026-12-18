@@ -590,8 +590,11 @@
     var rowEnd = 0;
     if ((V.srcOrder === "row" || V.srcOrder === "ctl-top") && plcs.length && psus.length) {
       var rx = L.leftX, rowBase = L.plcY + 150;
-      psus.forEach(function (n) { n.x = rx; n.y = rowBase - n.h; rx += n.w + 70; });
-      plcs.forEach(function (n) { n.x = rx; n.y = rowBase - n.h; rx += n.w + 70; });
+      // a controller (Ethernet port on its side) is higher than the supply (reading order: controller first), so the supply sits a little lower beside it; a
+      // display, whose ports are at the bottom, has level bottoms
+      var topLevel = plcs.every(function (n) { return !n.isCr; });
+      psus.forEach(function (n) { n.x = rx; n.y = topLevel ? L.plcY + 70 : rowBase - n.h; rx += n.w + 70; });
+      plcs.forEach(function (n) { n.x = rx; n.y = topLevel ? L.plcY : rowBase - n.h; rx += n.w + 70; });
       rowEnd = rx;
     }
     var swX = Math.max(L.leftX + 240, rowEnd), swRight = 0;
@@ -960,18 +963,25 @@
     if (masters.length && V.sources !== "column") {
       var m0 = masters.filter(function (m) { return m.ports.ethIn; })[0] || masters[0];
       var srcNodes = plcs.concat(psus, switches);
-      var lead = V.srcOrder !== "row" && !switches.length && plcs[0] && !plcs[0].isCr && plcs[0].ports.eth && plcs[0].ports.eth.dir === "east" ? plcs[0] : null;
+      var lead = V.srcOrder !== "row" && V.srcOrder !== "ctl-top" && !switches.length && plcs[0] && !plcs[0].isCr && plcs[0].ports.eth && plcs[0].ports.eth.dir === "east" ? plcs[0] : null;
       if (lead && m0.ports.ethIn) {
         // controller level with the master's Ethernet port (straight cable), power supply right beside it
         var ethY0 = m0.y + m0.h * m0.ports.ethIn.y;
         var dy = Math.max(0, Math.round(ethY0 - lead.h * lead.ports.eth.y - lead.y));
         plcs.forEach(function (p) { p.y += dy; });
         var px = lead.x + lead.w + 50, pwrY0 = m0.ports.pwrIn ? m0.y + m0.h * m0.ports.pwrIn.y : ethY0 + 30;
-        // power supply top left, directly above the controller; its 24 V cable crosses the Ethernet cable once on its way to the master
-        var topY = lead.y - 50;
-        psus.forEach(function (p) { topY -= p.h + 40; });
-        if (topY < 30) { var dn = 30 - topY; plcs.forEach(function (p) { p.y += dn; }); topY = 30; }
-        psus.forEach(function (p) { p.x = lead.x + 14; p.y = Math.round(topY); topY += p.h + 40; });
+        // The controller comes before the power supply in the reading order (top-down: controller, switch, masters, sensors; the supply beside or under the
+        // controller), so the supply goes directly under it, level with the master's power socket, and its 24 V cable no longer crosses the Ethernet cable.
+        // The "psu-first" variant keeps the old placement, above the controller, for masters whose power socket is above the Ethernet socket.
+        if (V.srcOrder === "psu-first") {
+          var topY = lead.y - 50;
+          psus.forEach(function (p) { topY -= p.h + 40; });
+          if (topY < 30) { var dn = 30 - topY; plcs.forEach(function (p) { p.y += dn; }); topY = 30; }
+          psus.forEach(function (p) { p.x = lead.x + 14; p.y = Math.round(topY); topY += p.h + 40; });
+        } else {
+          var underY = lead.y + lead.h + 50;
+          psus.forEach(function (p) { p.x = lead.x + 14; p.y = Math.round(underY); underY += p.h + 40; });
+        }
       }
       var srcRight = 0;
       srcNodes.forEach(function (n) { srcRight = Math.max(srcRight, n.x + n.w); });
@@ -1624,12 +1634,19 @@
     res.cables.forEach(function (c) { if (c.needsRoute && !(c.wps && c.wps.length)) through++; });
     var labels = 0;
     res.nodes.forEach(function (n) { labels += bestLabel(n, segs, res.nodes).hits; });
+    // reading order: the controller sits higher than the power supply (a supply whose top is less than 30 px below the controller's top counts); displays,
+    // whose ports are at the bottom, are laid out by their own rules
+    var order = 0;
+    res.nodes.forEach(function (c) {
+      if (c.role !== "plc" || c.isCr) return;
+      res.nodes.forEach(function (p) { if (p.role === "psu" && p.y < c.y + 30) order++; });
+    });
     var area = res.bounds.w * res.bounds.h;
     // the diagram is shown on a 16:9 slide: the smaller it has to be shrunk to fit, the harder it is to read
     var fit = Math.min(1, 1280 / res.bounds.w, 720 / res.bounds.h);
     return {
-      length: Math.round(length), detour: Math.round(detour), wiggle: wiggle, loops: Math.round(loops), loopCables: loopCables, crossings: crossings, junctions: soft + mixed, through: through, overlaps: overlaps, labels: labels, area: Math.round(area), fit: Math.round(fit * 100) / 100,
-      cost: CROSS_COST * crossings + 6000 * (through + overlaps) + 1800 * labels + 600 * soft + 150 * mixed + LOOP_COST * loops + DETOUR_COST * detour + BEND_COST * wiggle + length + 0.0004 * area + 6000 * (1 - fit)
+      length: Math.round(length), detour: Math.round(detour), wiggle: wiggle, loops: Math.round(loops), loopCables: loopCables, crossings: crossings, junctions: soft + mixed, through: through, overlaps: overlaps, labels: labels, order: order, area: Math.round(area), fit: Math.round(fit * 100) / 100,
+      cost: CROSS_COST * crossings + 6000 * (through + overlaps) + 1800 * labels + ORDER_COST * order + 600 * soft + 150 * mixed + LOOP_COST * loops + DETOUR_COST * detour + BEND_COST * wiggle + length + 0.0004 * area + 6000 * (1 - fit)
     };
   }
 
@@ -1643,7 +1660,7 @@
     var tops = anyBottom ? (FORCE_TOP === true ? [true] : FORCE_TOP === false ? [false] : [true, false]) : [true];
     var hasCtl = nodes.some(function (n) { return n.role === "plc" || n.role === "cr"; }), hasPsu = nodes.some(function (n) { return n.role === "psu"; });
     var hasSw = nodes.some(function (n) { return n.role === "switch"; });
-    var orders = (hasSw && hasCtl && hasPsu) ? ["default", "psu-first"] : ["default"];
+    var orders = (hasCtl && hasPsu) ? ["default", "psu-first"] : ["default"];
     if (hasSw && nodes.some(function (n) { return n.role === "plc"; })) orders.push("ctl-top");
     if (hasCtl && hasPsu) orders.push("row");
     var list = [];
@@ -1680,7 +1697,7 @@
   var GRID = 10, TURN = 40, CROSS = 400, SOFT_CROSS = 20, OVERLAP = 1500, STUB = 14, NEAR = 22, CLEAR = 8;
   // cost of one crossing of two cables in the layout score (the router's own CROSS is the same idea, in grid steps). A crossing is drawn as a hop (the page
   // gives every cable jumpStyle=arc), so it is a small blemish, not a fault: what it must be worth is the detour a cable would otherwise make round a device.
-  var CROSS_COST = 900, LOOP_COST = 20, LOOP_MARGIN = 40, DETOUR_COST = 2, BEND_COST = 40, DETOUR_FREE = 80, BENDS_FREE = 3, FORCE_TOP = null;
+  var CROSS_COST = 900, LOOP_COST = 20, LOOP_MARGIN = 40, DETOUR_COST = 2, BEND_COST = 40, DETOUR_FREE = 80, BENDS_FREE = 3, ORDER_COST = 500, FORCE_TOP = null;
   function setTune(o) {
     if (o.cross != null) CROSS = o.cross;
     if (o.crossCost != null) CROSS_COST = o.crossCost;
@@ -1930,7 +1947,7 @@
     }
     var base = best, pick = best;
     all.forEach(function (c) {
-      if (c.score.crossings > base.score.crossings || c.score.through > base.score.through || c.score.overlaps > base.score.overlaps || c.score.labels > base.score.labels) return;
+      if (c.score.order > base.score.order || c.score.crossings > base.score.crossings || c.score.through > base.score.through || c.score.overlaps > base.score.overlaps || c.score.labels > base.score.labels) return;
       // a more compact drawing must not be a loopier one: slide fit decides only between drawings that are as tidy
       if (c.score.loops > base.score.loops || c.score.detour > base.score.detour + 60) return;
       if (c.score.fit < base.score.fit + 0.03) return;

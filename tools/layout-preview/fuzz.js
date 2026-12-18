@@ -45,6 +45,15 @@ for (let i = 0; i < total; i++) {
   let res;
   try { res = E.plan(nodes, { sequential: true }); } catch (e) { bad++; fails.push("#" + i + " THROWS " + e.message); continue; }
   const ms = Date.now() - t0;
+  if (process.env.CASE && i === +process.env.CASE) {
+    // CASE=n: the candidates the planner compared for case n (the grid-routed ones, cheapest first)
+    const d = E.plan(nodes, { sequential: true, debug: true });
+    d._all.filter((c) => c.routing === "grid").sort((a, b) => a.score.cost - b.score.cost).slice(0, 10).forEach((c) => {
+      const s = c.score;
+      console.log(`  cost=${Math.round(s.cost)} ord=${c.variant.srcOrder}/${c.variant.sources} order=${s.order} cross=${s.crossings} junc=${s.junctions} loops=${s.loops} detour=${s.detour} fit=${s.fit} len=${s.length}`);
+    });
+    console.log("  winner", d.variant.srcOrder, d.variant.sources, JSON.stringify(d.score));
+  }
   sum += ms; tmax = Math.max(tmax, ms);
   if (res.routing === "grid") gridWins++;
   const s = res.score;
