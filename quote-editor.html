@@ -5,7 +5,7 @@
 <title>ifm Architecture &amp; Quote Generator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
-<script src="diagram-engine.js?v=51"></script>
+<script src="diagram-engine.js?v=52"></script>
 <style>
   :root {
     --ifm-orange: #F28C28;
@@ -1333,12 +1333,24 @@
   // with the unflipped coordinate (flipEnds). It is OFF by default: a flip that only removes a small kink in a cable is not worth an upside-down picture. ?flip=auto lets the planner decide per sensor (Engine.planAutoFlip), ?flip=1 flips all.
   var FLIP_MODE = (location.search.match(/[?&]flip=(\w+)/) || [])[1] || "0";
   function planWithFlipChoice(nodes, eligible, fixed, opts) {
-    return Engine.planAutoFlip(nodes, eligible, fixed, Object.assign({ flip: FLIP_MODE }, opts));
+    return Engine.planAutoFlip(nodes, eligible, fixed, Object.assign({ flip: FLIP_MODE, orientForce: SPLIT_FORCE }, opts));
   }
+  // Small devices whose ports can face any way (a power splitter) are mirrored (flipH / flipV) when that gives the cleaner drawing; ?flipsplit=0 switches it off.
+  var SPLIT_FLIP = !/[?&]flipsplit=0\b/.test(location.search);
+  var SPLIT_FORCE = (location.search.match(/[?&]flipsplit=(hv|h|v)\b/) || [])[1] || "";
+  function isOrientable(role, w, h, nPoints) { return SPLIT_FLIP && role === "pwrsplit" && nPoints >= 2 && w <= 100 && h <= 100; }
+  function flipState(v) { return v === true ? "v" : (v || ""); }
+  function flipStyle(v) { var st = flipState(v); return (st.indexOf("h") >= 0 ? "flipH=1;" : "") + (st.indexOf("v") >= 0 ? "flipV=1;" : ""); }
+  // the cable ends on mirrored pictures: draw.io mirrors the stored point, so the unmirrored coordinate is written
   function flipEnds(c, flipped) {
-    return { ey: flipped[c.src] ? 1 - c.ey : c.ey, eny: flipped[c.tgt] ? 1 - c.eny : c.eny };
+    var s = flipState(flipped[c.src]), t = flipState(flipped[c.tgt]);
+    return { ex: s.indexOf("h") >= 0 ? 1 - c.ex : c.ex, ey: s.indexOf("v") >= 0 ? 1 - c.ey : c.ey, enx: t.indexOf("h") >= 0 ? 1 - c.enx : c.enx, eny: t.indexOf("v") >= 0 ? 1 - c.eny : c.eny };
   }
-  var FLIP_NOTE = "Sensors with a bottom connector are drawn flipped, so their cable arrives from above.";
+  function flipNote(plan, flipped) {
+    var names = [];
+    plan.nodes.forEach(function (n) { if (flipState(flipped[n.id]) && names.indexOf(n.label) < 0) names.push(n.label); });
+    return names.length ? " Drawn mirrored so the cables run cleaner: " + (names.length > 6 ? names.length + " devices" : names.join(", ")) + "." : "";
+  }
 
   // dx/dy shift the engine's local coordinates (used when appending a zone).
   function cableToXml(c, id, dx, dy) {
@@ -1421,15 +1433,18 @@
     });
   }
 
-  // flipV on or off for a picture; its label moves to the other side when the flip changes, so it is still opposite the connector
-  function setFlipStyle(cell, on) {
-    var st = cell.getAttribute("style") || "", was = /(^|;)flipV=1(;|$)/.test(st);
-    if (was === on) return;
-    st = st.replace(/(^|;)flipV=1(?=;|$)/g, "$1").replace(/;;+/g, ";");
+  // the mirroring of a picture ("", "v", "h", "hv"); a sensor's label moves to the other side when it is flipped upside down, so it is still opposite the connector
+  function setFlipStyle(cell, state, moveLabel) {
+    var st = cell.getAttribute("style") || "", wasV = /(^|;)flipV=1(;|$)/.test(st), wasH = /(^|;)flipH=1(;|$)/.test(st);
+    var nowV = state.indexOf("v") >= 0, nowH = state.indexOf("h") >= 0;
+    if (wasV === nowV && wasH === nowH) return;
+    st = st.replace(/(^|;)flip[HV]=1(?=;|$)/g, "$1").replace(/;;+/g, ";");
     if (st && !/;$/.test(st)) st += ";";
-    if (on) st += "flipV=1;";
-    st = st.replace(/verticalLabelPosition=(top|bottom)/, function (m, v) { return "verticalLabelPosition=" + (v === "top" ? "bottom" : "top"); })
-      .replace(/verticalAlign=(top|bottom)/, function (m, v) { return "verticalAlign=" + (v === "top" ? "bottom" : "top"); });
+    st += flipStyle(state);
+    if (moveLabel && wasV !== nowV) {
+      st = st.replace(/verticalLabelPosition=(top|bottom)/, function (m, v) { return "verticalLabelPosition=" + (v === "top" ? "bottom" : "top"); })
+        .replace(/verticalAlign=(top|bottom)/, function (m, v) { return "verticalAlign=" + (v === "top" ? "bottom" : "top"); });
+    }
     cell.setAttribute("style", st);
   }
 
@@ -1585,14 +1600,16 @@
     }
 
     // a sensor with one connector at the bottom of its picture may be drawn flipped (see planWithFlips); a device already flipped by hand stays flipped
-    var eligible = {}, fixed = {};
+    var eligible = {}, fixed = {}, orient = {};
     nodes.forEach(function (n) {
       var it = n._it;
       if (!/shape=image/i.test(it.style)) return;
-      if (n.role === "sensor" && !n.viaId && !n.accCable && it.points.length === 1 && it.points[0][1] > 0.7) eligible[n.id] = true;
-      else if (/(^|;)flipV=1(;|$)/.test(it.style)) fixed[n.id] = true;
+      var held = (/(^|;)flipH=1(;|$)/.test(it.style) ? "h" : "") + (/(^|;)flipV=1(;|$)/.test(it.style) ? "v" : "");
+      if (isOrientable(n.role, it.w, it.h, it.points.length)) orient[n.id] = true;
+      else if (n.role === "sensor" && !n.viaId && !n.accCable && it.points.length === 1 && it.points[0][1] > 0.7) eligible[n.id] = true;
+      else if (held) fixed[n.id] = held;
     });
-    var choice = planWithFlipChoice(nodes, eligible, fixed, { sequential: false });
+    var choice = planWithFlipChoice(nodes, eligible, fixed, { sequential: false, orient: orient });
     var plan = choice.plan, flipped = choice.flipped;
 
     // remember the relations on the devices themselves, so the next Auto-Wire keeps them after the hand-drawn cables are replaced
@@ -1609,7 +1626,7 @@
     });
     plan.nodes.forEach(function (n) {
       var it = n._it;
-      if (eligible[n.id]) setFlipStyle(it.cell, !!flipped[n.id]);
+      if (eligible[n.id] || orient[n.id]) setFlipStyle(it.cell, flipState(flipped[n.id]), !!eligible[n.id]);
       var dx = n.x - it.x, dy = n.y - it.y;
       it.geo.setAttribute("x", String(Math.round(n.x)));
       it.geo.setAttribute("y", String(Math.round(n.y)));
@@ -1644,7 +1661,7 @@
     model.setAttribute("pageHeight", String(slide.h));
     loadDiagramIntoEditor(new XMLSerializer().serializeToString(doc), currentDocTitle);
 
-    var msg = "Auto-arranged. " + planSummary(plan) + (Object.keys(flipped).length ? " " + FLIP_NOTE : "");
+    var msg = "Auto-arranged. " + planSummary(plan) + flipNote(plan, flipped);
     var allWarn = plan.warnings.concat(cableChecks);
     if (allWarn.length) toast(msg + "\n" + allWarn.join("\n"), "error", 12000);
     else toast(msg, "success", 5000);
@@ -2482,13 +2499,14 @@
         var byLib = {};
         loaded.forEach(function (l) { if (l && l.arr) byLib[l.li] = l.arr; });
 
-        var eligible = {};
+        var eligible = {}, orient = {};
         var nodes = items.map(function (it) {
           var meta = it.hit && byLib[it.hit[0]] && byLib[it.hit[0]][it.hit[1]] ? extractShapeMeta(byLib[it.hit[0]][it.hit[1]]) : (it.accMeta || null);
           it.meta = meta;
           var isPh = !meta;
           var npts = meta ? meta.points : (it.role === "sensor" ? [[0.5, 0.0]] : []);
           if (meta && it.role === "sensor" && !it.acc && !it.libAcc && npts.length === 1 && npts[0][1] > 0.7) eligible[it.id] = true;
+          if (meta && !it.acc && !it.libAcc && isOrientable(it.role, meta.w, meta.h, npts.length)) orient[it.id] = true;
           return {
             id: it.id, label: it.token, role: it.role, loose: !!((it.acc || it.libAcc) && !it.viaId), hubId: it.hubId, viaId: it.viaId, accCable: !!(it.viaId && it.cables), masterId: it.masterId, portNo: it.portNo, pairOf: it.pairOf || null, pwrVia: it.pwrVia || null,
             w: meta ? meta.w : 90, h: meta ? meta.h : 64,
@@ -2496,7 +2514,7 @@
             placeholder: isPh
           };
         });
-        var choice = planWithFlipChoice(nodes, eligible, {}, { sequential: true });
+        var choice = planWithFlipChoice(nodes, eligible, {}, { sequential: true, orient: orient });
         var plan = choice.plan, flipped = choice.flipped;
 
         var offsetX = 0, existingDoc = null, existingRoot = null, existingModel = null;
@@ -2559,7 +2577,7 @@
             : (it.generic
               ? "rounded=1;whiteSpace=wrap;html=1;fillColor=#EEF2F6;strokeColor=#64748B;strokeWidth=2;fontSize=14;fontStyle=1;fontColor=#1A1A1A;"
               : "rounded=1;whiteSpace=wrap;html=1;fillColor=#FFF3E0;strokeColor=#F28C28;strokeWidth=2;fontSize=14;fontStyle=1;fontColor=#1A1A1A;") + relTags(it, idPrefix);
-          if (flipped[n.id]) style += "flipV=1;";
+          style += flipStyle(flipped[n.id]);
           vtx(n.id, n.label, style, n.x, n.y, n.w, n.h);
         });
         var itemById = {};
@@ -2578,7 +2596,7 @@
         var labelPos = placeCableLabels(plan, cableLabels, cabPics.filter(Boolean));
         plan.cables.forEach(function (c, i) {
           var fe = flipEnds(c, flipped);
-          var cc = { src: idPrefix + c.src, tgt: idPrefix + c.tgt, color: c.color, ex: c.ex, ey: fe.ey, enx: c.enx, eny: fe.eny,
+          var cc = { src: idPrefix + c.src, tgt: idPrefix + c.tgt, color: c.color, ex: fe.ex, ey: fe.ey, enx: fe.enx, eny: fe.eny,
             srcDir: c.srcDir, tgtDir: c.tgtDir, plugStart: c.plugStart, plugEnd: c.plugEnd, wps: c.wps, label: cableLabels[i], labelX: labelPos[i] };
           cells.push(cableToXml(cc, idPrefix + "c" + i, offsetX, 0));
         });
@@ -2603,7 +2621,7 @@
         document.getElementById("restoreBanner").style.display = "none";
         loadDiagramIntoEditor(xmlDoc, isAppend ? currentDocTitle : titleText.replace(/[^A-Za-z0-9_-]+/g, "-"));
         var notFound = items.filter(function (it) { return !it.hit && !it.generic && !it.meta && !it.acc; }).map(function (it) { return it.token; });
-        var msg = (isAppend ? "Zone appended. " : "Diagram built. ") + planSummary(plan) + (Object.keys(flipped).length ? " " + FLIP_NOTE : "");
+        var msg = (isAppend ? "Zone appended. " : "Diagram built. ") + planSummary(plan) + flipNote(plan, flipped);
         var extra = plan.warnings.slice().concat(cableWarnings(items));
         if (notFound.length) extra.push("Placeholder used for: " + Array.from(new Set(notFound)).join(", "));
         var accBad = Array.from(new Set(items.filter(function (it) { return it.accFailed; }).map(function (it) { return it.token; })));

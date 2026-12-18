@@ -587,15 +587,27 @@
     // v2 "row": power supply and controller side by side, bottoms level, so their bottom ports connect with short cables under them
     // instead of one source wrapping around the other
     var rowEnd = 0;
-    if (V.srcOrder === "row" && plcs.length && psus.length) {
+    if ((V.srcOrder === "row" || V.srcOrder === "ctl-top") && plcs.length && psus.length) {
       var rx = L.leftX, rowBase = L.plcY + 150;
-      psus.forEach(function (n) { n.x = rx; n.y = rowBase - n.h; rx += n.w + 70; });
-      plcs.forEach(function (n) { n.x = rx; n.y = rowBase - n.h; rx += n.w + 70; });
+      // a controller (Ethernet port on its side) is higher than the supply (reading order: controller first), so the supply sits a little lower beside it; a
+      // display, whose ports are at the bottom, has level bottoms
+      var topLevel = plcs.every(function (n) { return !n.isCr; });
+      psus.forEach(function (n) { n.x = rx; n.y = topLevel ? L.plcY + 70 : rowBase - n.h; rx += n.w + 70; });
+      plcs.forEach(function (n) { n.x = rx; n.y = topLevel ? L.plcY : rowBase - n.h; rx += n.w + 70; });
       rowEnd = rx;
     }
     var swX = Math.max(L.leftX + 240, rowEnd), swRight = 0;
+    // v2 "ctl-top": the controller (with the power supply beside it) is the top row and the switch sits below it, so the network reads top-down:
+    // controller, switch, masters, sensors
+    var swY0 = L.switchY;
+    if (V.srcOrder === "ctl-top" && plcs.length && switches.length) {
+      var pb = 0;
+      if (!psus.length) { var pt = L.plcY; plcs.forEach(function (n) { n.y = pt; pt += n.h + 70; }); }
+      plcs.forEach(function (n) { pb = Math.max(pb, n.y + n.h); });
+      swY0 = pb + 60;
+    }
     switches.forEach(function (n, i) {
-      n.x = swX; n.y = L.switchY + i * (n.h + 40);
+      n.x = swX; n.y = swY0 + i * (n.h + 40);
       swRight = Math.max(swRight, n.x + n.w);
     });
     var cursor = switches.length ? swRight + 40 : L.startNoSwitch;
@@ -950,18 +962,25 @@
     if (masters.length && V.sources !== "column") {
       var m0 = masters.filter(function (m) { return m.ports.ethIn; })[0] || masters[0];
       var srcNodes = plcs.concat(psus, switches);
-      var lead = V.srcOrder !== "row" && !switches.length && plcs[0] && !plcs[0].isCr && plcs[0].ports.eth && plcs[0].ports.eth.dir === "east" ? plcs[0] : null;
+      var lead = V.srcOrder !== "row" && V.srcOrder !== "ctl-top" && !switches.length && plcs[0] && !plcs[0].isCr && plcs[0].ports.eth && plcs[0].ports.eth.dir === "east" ? plcs[0] : null;
       if (lead && m0.ports.ethIn) {
         // controller level with the master's Ethernet port (straight cable), power supply right beside it
         var ethY0 = m0.y + m0.h * m0.ports.ethIn.y;
         var dy = Math.max(0, Math.round(ethY0 - lead.h * lead.ports.eth.y - lead.y));
         plcs.forEach(function (p) { p.y += dy; });
         var px = lead.x + lead.w + 50, pwrY0 = m0.ports.pwrIn ? m0.y + m0.h * m0.ports.pwrIn.y : ethY0 + 30;
-        // power supply top left, directly above the controller; its 24 V cable crosses the Ethernet cable once on its way to the master
-        var topY = lead.y - 50;
-        psus.forEach(function (p) { topY -= p.h + 40; });
-        if (topY < 30) { var dn = 30 - topY; plcs.forEach(function (p) { p.y += dn; }); topY = 30; }
-        psus.forEach(function (p) { p.x = lead.x + 14; p.y = Math.round(topY); topY += p.h + 40; });
+        // The controller comes before the power supply in the reading order (top-down: controller, switch, masters, sensors; the supply beside or under the
+        // controller), so the supply goes directly under it, level with the master's power socket, and its 24 V cable no longer crosses the Ethernet cable.
+        // The "psu-first" variant keeps the old placement, above the controller, for masters whose power socket is above the Ethernet socket.
+        if (V.srcOrder === "psu-first") {
+          var topY = lead.y - 50;
+          psus.forEach(function (p) { topY -= p.h + 40; });
+          if (topY < 30) { var dn = 30 - topY; plcs.forEach(function (p) { p.y += dn; }); topY = 30; }
+          psus.forEach(function (p) { p.x = lead.x + 14; p.y = Math.round(topY); topY += p.h + 40; });
+        } else {
+          var underY = lead.y + lead.h + 50;
+          psus.forEach(function (p) { p.x = lead.x + 14; p.y = Math.round(underY); underY += p.h + 40; });
+        }
       }
       var srcRight = 0;
       srcNodes.forEach(function (n) { srcRight = Math.max(srcRight, n.x + n.w); });
@@ -1614,12 +1633,19 @@
     res.cables.forEach(function (c) { if (c.needsRoute && !(c.wps && c.wps.length)) through++; });
     var labels = 0;
     res.nodes.forEach(function (n) { labels += bestLabel(n, segs, res.nodes).hits; });
+    // reading order: the controller sits higher than the power supply (a supply whose top is less than 30 px below the controller's top counts); displays,
+    // whose ports are at the bottom, are laid out by their own rules
+    var order = 0;
+    res.nodes.forEach(function (c) {
+      if (c.role !== "plc" || c.isCr) return;
+      res.nodes.forEach(function (p) { if (p.role === "psu" && p.y < c.y + 30) order++; });
+    });
     var area = res.bounds.w * res.bounds.h;
     // the diagram is shown on a 16:9 slide: the smaller it has to be shrunk to fit, the harder it is to read
     var fit = Math.min(1, 1280 / res.bounds.w, 720 / res.bounds.h);
     return {
-      length: Math.round(length), detour: Math.round(detour), wiggle: wiggle, loops: Math.round(loops), loopCables: loopCables, crossings: crossings, junctions: soft + mixed, through: through, overlaps: overlaps, labels: labels, area: Math.round(area), fit: Math.round(fit * 100) / 100,
-      cost: CROSS_COST * crossings + 6000 * (through + overlaps) + 1800 * labels + 600 * soft + 150 * mixed + LOOP_COST * loops + DETOUR_COST * detour + BEND_COST * wiggle + length + 0.0004 * area + 6000 * (1 - fit)
+      length: Math.round(length), detour: Math.round(detour), wiggle: wiggle, loops: Math.round(loops), loopCables: loopCables, crossings: crossings, junctions: soft + mixed, through: through, overlaps: overlaps, labels: labels, order: order, area: Math.round(area), fit: Math.round(fit * 100) / 100,
+      cost: CROSS_COST * crossings + 6000 * (through + overlaps) + 1800 * labels + ORDER_COST * order + 600 * soft + 150 * mixed + LOOP_COST * loops + DETOUR_COST * detour + BEND_COST * wiggle + length + 0.0004 * area + 6000 * (1 - fit)
     };
   }
 
@@ -1632,7 +1658,9 @@
     var splits = sensors.length >= 3 ? ["balanced", "right", "left"] : ["balanced"];
     var tops = anyBottom ? (FORCE_TOP === true ? [true] : FORCE_TOP === false ? [false] : [true, false]) : [true];
     var hasCtl = nodes.some(function (n) { return n.role === "plc" || n.role === "cr"; }), hasPsu = nodes.some(function (n) { return n.role === "psu"; });
-    var orders = (nodes.some(function (n) { return n.role === "switch"; }) && hasCtl && hasPsu) ? ["default", "psu-first"] : ["default"];
+    var hasSw = nodes.some(function (n) { return n.role === "switch"; });
+    var orders = (hasCtl && hasPsu) ? ["default", "psu-first"] : ["default"];
+    if (hasSw && nodes.some(function (n) { return n.role === "plc"; })) orders.push("ctl-top");
     if (hasCtl && hasPsu) orders.push("row");
     var list = [];
     var stacks = nodes.filter(function (n) { return n.role === "master"; }).length > 1 ? [false, true] : [false];
@@ -1668,7 +1696,7 @@
   var GRID = 10, TURN = 40, CROSS = 400, SOFT_CROSS = 20, OVERLAP = 1500, STUB = 14, NEAR = 22, CLEAR = 8;
   // cost of one crossing of two cables in the layout score (the router's own CROSS is the same idea, in grid steps). A crossing is drawn as a hop (the page
   // gives every cable jumpStyle=arc), so it is a small blemish, not a fault: what it must be worth is the detour a cable would otherwise make round a device.
-  var CROSS_COST = 900, LOOP_COST = 20, LOOP_MARGIN = 40, DETOUR_COST = 2, BEND_COST = 40, DETOUR_FREE = 80, BENDS_FREE = 3, FORCE_TOP = null;
+  var CROSS_COST = 900, LOOP_COST = 20, LOOP_MARGIN = 40, DETOUR_COST = 2, BEND_COST = 40, DETOUR_FREE = 80, BENDS_FREE = 3, ORDER_COST = 500, FORCE_TOP = null;
   function setTune(o) {
     if (o.cross != null) CROSS = o.cross;
     if (o.crossCost != null) CROSS_COST = o.crossCost;
@@ -1918,7 +1946,7 @@
     }
     var base = best, pick = best;
     all.forEach(function (c) {
-      if (c.score.crossings > base.score.crossings || c.score.through > base.score.through || c.score.overlaps > base.score.overlaps || c.score.labels > base.score.labels) return;
+      if (c.score.order > base.score.order || c.score.crossings > base.score.crossings || c.score.through > base.score.through || c.score.overlaps > base.score.overlaps || c.score.labels > base.score.labels) return;
       // a more compact drawing must not be a loopier one: slide fit decides only between drawings that are as tidy
       if (c.score.loops > base.score.loops || c.score.detour > base.score.detour + 60) return;
       if (c.score.fit < base.score.fit + 0.03) return;
@@ -1930,29 +1958,38 @@
     return pick;
   }
 
-  // ---- flipped sensors ----------------------------------------------------------------------------------------------------
-  // A sensor with a single connector at the bottom of its picture can be drawn flipped (flipV), so the connector faces up. Whether that is better depends on
-  // where the sensor ends up: above its master or hub the bottom connector already faces it, below it the flip is what keeps the cable from looping round the
-  // sensor. So the choice is made per sensor: plan without flips and with all of them, flip every sensor that landed below its parent (and unflip those
-  // above it), repeat until that settles, then try toggling each sensor on its own while the time budget lasts. The cheapest plan wins; at equal cost, fewer flips.
-  // nodes carry the library points; eligible / fixed are {id: true}: fixed ones stay flipped whatever is decided, eligible ones are decided.
+  // ---- flipped pictures ---------------------------------------------------------------------------------------------------
+  // A picture can be drawn mirrored (flipV: upside down, flipH: left to right); draw.io mirrors its connection points with it, so what changes is where the
+  // ports face. A state is "", "v", "h" or "hv" (true means "v"). Two things use it:
+  // - sensors with a single connector at the bottom of their picture (opts.flip: "0" off, "auto" per sensor, "1" all). Whether the flip helps depends on where
+  //   the sensor ends up: above its master or hub the bottom connector already faces it, below it the flip keeps the cable from looping round the sensor. So:
+  //   plan without flips and with all of them, flip every sensor that landed below its parent (and unflip those above it), repeat until that settles, then try
+  //   toggling each sensor on its own while the time budget lasts.
+  // - small devices whose ports can face any way, such as a power splitter: each of the four orientations is tried (the ids in opts.orient), because the cables
+  //   that wrap round the body of a splitter facing the wrong way are the commonest loops.
+  // The cheapest plan wins; at equal cost, fewer flips. nodes carry the library points; eligible / fixed are {id: true | state}: fixed ones keep their state,
+  // eligible ones are decided. Returns {plan, flipped: {id: state}} (only the flipped ones).
+  function stateOf(v) { return v === true ? "v" : (v || ""); }
   function planWithFlips(nodes, flipSet, opts) {
     return plan(nodes.map(function (n) {
-      var c = Object.assign({}, n);
-      if (flipSet[n.id]) c.points = n.points.map(function (p) { return [p[0], 1 - p[1]].concat(p.slice(2)); });
+      var c = Object.assign({}, n), st = stateOf(flipSet[n.id]);
+      if (st) c.points = n.points.map(function (p) { return [st.indexOf("h") >= 0 ? 1 - p[0] : p[0], st.indexOf("v") >= 0 ? 1 - p[1] : p[1]].concat(p.slice(2)); });
       return c;
     }), opts);
   }
   function planAutoFlip(nodes, eligible, fixed, opts) {
     var mode = (opts && opts.flip) || "auto", budget = opts && opts.flipBudget != null ? opts.flipBudget : 2500, t0 = Date.now();
-    var ids = nodes.filter(function (n) { return eligible[n.id] && !fixed[n.id]; }).map(function (n) { return n.id; });
-    var base = {}; nodes.forEach(function (n) { if (fixed[n.id]) base[n.id] = true; });
+    var orient = (opts && opts.orient) || {};
+    var ids = nodes.filter(function (n) { return eligible[n.id] && !fixed[n.id] && !orient[n.id]; }).map(function (n) { return n.id; });
+    var oids = nodes.filter(function (n) { return orient[n.id] && !fixed[n.id]; }).map(function (n) { return n.id; });
+    var both = ids.concat(oids), base = {};
+    nodes.forEach(function (n) { if (fixed[n.id] && stateOf(fixed[n.id])) base[n.id] = stateOf(fixed[n.id]); });
     var cache = {};
     function size(r) { return Object.keys(r.flipped).length; }
     function run(set) {
-      var key = ids.filter(function (id) { return set[id]; }).join("|");
+      var key = both.map(function (id) { return stateOf(set[id]); }).join("|");
       if (!cache[key]) {
-        var fl = Object.assign({}, base); ids.forEach(function (id) { if (set[id]) fl[id] = true; });
+        var fl = Object.assign({}, base); both.forEach(function (id) { if (stateOf(set[id])) fl[id] = stateOf(set[id]); });
         cache[key] = { plan: planWithFlips(nodes, fl, opts), flipped: fl, key: key };
       }
       return cache[key];
@@ -1961,38 +1998,68 @@
       var d = a.plan.score.cost - b.plan.score.cost;
       return d < -0.5 || (Math.abs(d) <= 0.5 && size(a) < size(b));
     }
-    var none = run({});
-    if (!ids.length || mode === "0") return none;
-    var all = {}; ids.forEach(function (id) { all[id] = true; });
-    var ra = run(all);
-    if (mode === "1") return ra;
-    var best = better(ra, none) ? ra : none;
-    // a sensor below its parent gets flipped, one above it does not
-    function suggest(r) {
-      var set = {}, at = {}; r.plan.nodes.forEach(function (n) { at[n.id] = n; });
-      ids.forEach(function (id) {
-        var n = at[id], par = null;
-        r.plan.cables.forEach(function (c) { if (c.tgt === id) par = at[c.src]; else if (c.src === id && !par) par = at[c.tgt]; });
-        if (n && par && n.y + n.h / 2 > par.y + par.h / 2) set[id] = true;
-      });
-      return set;
+    // a splitter turned round costs nothing in looks, so its orientation is judged by how tidy the cables are (crossings, loops, detours, bends: the score
+    // without its length and page-fit terms), as long as the page does not get clearly worse and the cables not clearly longer; the sensors' flips keep the
+    // whole score
+    function tidy(r) { var sc = r.plan.score; return sc.cost - sc.length - 6000 * (1 - sc.fit) - 0.0004 * sc.area; }
+    function betterOrient(a, b) {
+      var sa = a.plan.score, sb = b.plan.score;
+      if (sa.fit < sb.fit - 0.05 || sa.length > sb.length * 1.2 + 50) return false;
+      var d = tidy(a) - tidy(b);
+      return d < -0.5 || (Math.abs(d) <= 0.5 && size(a) < size(b));
     }
-    [none, ra, best].forEach(function (r) { var c = run(suggest(r)); if (better(c, best)) best = c; });
-    for (var it = 0; it < 3; it++) {
-      var c = run(suggest(best));
-      if (c === best || !better(c, best)) break;
-      best = c;
-    }
-    // each sensor on its own: toggle it, keep the toggle when the plan gets cheaper
-    for (var pass = 0; pass < 2; pass++) {
-      var changed = false;
-      for (var i = 0; i < ids.length && Date.now() - t0 < budget; i++) {
-        var set = {}; ids.forEach(function (id) { if (best.flipped[id]) set[id] = true; });
-        if (set[ids[i]]) delete set[ids[i]]; else set[ids[i]] = true;
-        var t = run(set);
-        if (better(t, best)) { best = t; changed = true; }
+    function current(r) { var set = {}; both.forEach(function (id) { if (r.flipped[id]) set[id] = r.flipped[id]; }); return set; }
+    var none = run({}), best = none;
+    if (ids.length && mode !== "0") {
+      var all = {}; ids.forEach(function (id) { all[id] = "v"; });
+      var ra = run(all);
+      if (mode === "1") best = ra;
+      else {
+        best = better(ra, none) ? ra : none;
+        // a sensor below its parent gets flipped, one above it does not
+        var suggest = function (r) {
+          var set = current(r), at = {}; r.plan.nodes.forEach(function (n) { at[n.id] = n; });
+          ids.forEach(function (id) {
+            var n = at[id], par = null;
+            r.plan.cables.forEach(function (c) { if (c.tgt === id) par = at[c.src]; else if (c.src === id && !par) par = at[c.tgt]; });
+            if (n && par && n.y + n.h / 2 > par.y + par.h / 2) set[id] = "v"; else delete set[id];
+          });
+          return set;
+        };
+        [none, ra, best].forEach(function (r) { var c = run(suggest(r)); if (better(c, best)) best = c; });
+        for (var it = 0; it < 3; it++) {
+          var c = run(suggest(best));
+          if (c === best || !better(c, best)) break;
+          best = c;
+        }
+        // each sensor on its own: toggle it, keep the toggle when the plan gets cheaper
+        for (var pass = 0; pass < 2; pass++) {
+          var changed = false;
+          for (var i = 0; i < ids.length && Date.now() - t0 < budget; i++) {
+            var set = current(best);
+            if (set[ids[i]]) delete set[ids[i]]; else set[ids[i]] = "v";
+            var t = run(set);
+            if (better(t, best)) { best = t; changed = true; }
+          }
+          if (!changed) break;
+        }
       }
-      if (!changed) break;
+    }
+    // each splitter in each of its orientations, in turn (a second round when the first changed something, as the splitters can affect each other)
+    var t1 = Date.now();
+    // opts.orientForce ("h", "v", "hv"): every such device gets that state, no search (for tests)
+    if (opts && opts.orientForce && oids.length) { var fs = current(best); oids.forEach(function (id) { fs[id] = opts.orientForce; }); best = run(fs); oids.length = 0; }
+    for (var round = 0; round < 2 && oids.length; round++) {
+      var moved = false;
+      oids.forEach(function (id) {
+        ["h", "v", "hv", ""].forEach(function (st) {
+          if (Date.now() - t1 > 1500 || (best.flipped[id] || "") === st) return;
+          var set = current(best); if (st) set[id] = st; else delete set[id];
+          var t = run(set);
+          if (betterOrient(t, best)) { best = t; moved = true; }
+        });
+      });
+      if (!moved) break;
     }
     return best;
   }
