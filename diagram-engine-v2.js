@@ -165,13 +165,6 @@
         out.ethOut = null; out.pwrIn = null; out.pwrOut = null; out.io = [];
       }
     } else if (n.role === "hub") {
-      // The AUX socket sits in the top row of the picture, level with the IO-Link input, with nothing above it but the blank end of the housing. Its cable arrives
-      // from above, like the IO-Link cable does, instead of having to circle the whole hub to reach the side the socket faces.
-      var auxPort = function (q, virtual) {
-        var p = { x: q[0], y: q[1], dir: q[1] < 0.3 ? "north" : (q[0] < 0.5 ? "west" : "east"), m12: true };
-        if (virtual) p.virtual = true;
-        return p;
-      };
       out.inPort = len ? sidePort(pts[0]) : null;
       // the hub IN cable arrives from above, like any top-connector device
       out.entry = len ? { x: pts[0][0], y: pts[0][1], dir: "north", m12: true } : { x: 0.255, y: 0.19, dir: "north", m12: true };
@@ -188,10 +181,10 @@
       if (th && th.t === "hub" && th.io && len) {
         var base = (th.inp ? 1 : 0) + th.io.n, hasAux = !!th.aux;
         if (!hasAux && len === base) { skipTo = 1; lastPort = len - 1; }
-        else if (hasAux && len === base + 1) { skipTo = 2; lastPort = len - 1; out.aux = auxPort(pts[1]); }
+        else if (hasAux && len === base + 1) { skipTo = 2; lastPort = len - 1; out.aux = sidePort(pts[1]); }
         else if (hasAux && len === base) {
           skipTo = 1; lastPort = len - 1;
-          out.aux = auxPort([1 - pts[0][0], pts[0][1]], true);
+          out.aux = { x: 1 - pts[0][0], y: pts[0][1], dir: 1 - pts[0][0] < 0.5 ? "west" : "east", m12: true, virtual: true };
         }
       }
       for (i = skipTo; i <= lastPort; i++) out.io.push(sidePort(pts[i]));

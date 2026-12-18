@@ -27,6 +27,20 @@ function simplify(pl) {
   return out;
 }
 const KIND = {}, WHY = {}, SENS = {};
+function loopsOfWith(Eng, nodes) {
+  const res = Eng.plan(nodes, { sequential: true });
+  let ugly = 0, loops = 0, excess = 0, bends = 0;
+  Eng.routes(res).map(simplify).forEach((pl) => {
+    const a = pl[0], b = pl[pl.length - 1], x0 = Math.min(a.x, b.x), x1 = Math.max(a.x, b.x), y0 = Math.min(a.y, b.y), y1 = Math.max(a.y, b.y);
+    const ex = [x0 - Math.min(...pl.map((p) => p.x)), Math.max(...pl.map((p) => p.x)) - x1, y0 - Math.min(...pl.map((p) => p.y)), Math.max(...pl.map((p) => p.y)) - y1];
+    const o = ex.reduce((s, e) => s + Math.max(0, e - MARGIN), 0);
+    let l = 0; for (let i = 0; i < pl.length - 1; i++) l += Math.abs(pl[i].x - pl[i + 1].x) + Math.abs(pl[i].y - pl[i + 1].y);
+    const exc = Math.max(0, l - Math.abs(a.x - b.x) - Math.abs(a.y - b.y));
+    if (o > 0 || exc > 120 || pl.length - 2 > 4) ugly++;
+    loops += o; excess += exc; bends += Math.max(0, pl.length - 2);
+  });
+  return { ugly, loops: Math.round(loops), excess: Math.round(excess), bends };
+}
 function loopsOf(res) {
   let sum = 0, cnt = 0, worst = 0, bends = 0, len = 0, excess = 0, ugly = 0;
   E.routes(res).map(simplify).forEach((pl, ci) => {
@@ -92,9 +106,20 @@ function named() {
 }
 
 const pad = (s, n) => String(s).padEnd(n);
+// BASE=path of the engine that is live: the named systems are the ones people look at, so a change may not make any of them worse than that engine does.
+// "Worse" = more ugly cables, or 20 px more loops, or 100 px more detour, or 3 more bends. An average over random systems can hide a regression in these.
+let BASE = null;
+if (process.env.BASE) { delete require.cache[require.resolve(process.env.BASE)]; BASE = require(process.env.BASE); BASE.setPortTable(JSON.parse(fs.readFileSync(path.join(__dirname, "..", "..", "ports-table.json"), "utf8")).p); }
+let worse = 0;
 console.log(pad("case", 46), pad("ugly", 5), pad("loops", 7), pad("loopCbl", 8), pad("worst", 6), pad("excess", 7), pad("bends", 6), "cross  ms");
 named().forEach(([name, nodes]) => {
   const t0 = Date.now(); const res = E.plan(nodes, { sequential: true }); const m = loopsOf(res);
+  if (BASE) {
+    const b = (() => { const sv = KIND; const r = loopsOfWith(BASE, nodes.map((n) => Object.assign({}, n))); return r; })();
+    const bad = m.ugly > b.ugly || m.loops > b.loops + 20 || m.excess > b.excess + 100 || m.bends > b.bends + 3;
+    if (bad) worse++;
+    console.log((bad ? "WORSE " : "ok    ") + pad(name, 40) + "base ugly=" + b.ugly + " loops=" + b.loops + " detour=" + b.excess + " bends=" + b.bends + "  |  new ugly=" + m.ugly + " loops=" + m.loops + " detour=" + m.excess + " bends=" + m.bends);
+  }
   console.log(pad(name, 46), pad(m.ugly, 5), pad(m.loops, 7), pad(m.loopCables + "/" + m.cables, 8), pad(m.worst, 6), pad(m.excess, 7), pad(m.bends, 6), res.score.crossings + "+" + res.score.junctions + "   " + (Date.now() - t0));
 });
 let S = { fit: 0, ugly: 0, loops: 0, loopCables: 0, worst: 0, excess: 0, bends: 0, cables: 0, cross: 0, junc: 0, ms: 0, bad: 0, withLoops: 0 };
@@ -119,3 +144,4 @@ console.log("\nugly cables by cause (fuzz + named), most common first:");
 why.slice(0, 12).forEach((k) => console.log("  " + String(WHY[k]).padStart(4) + "  " + k));
 console.log("\nugly cables into a bottom connector, by sensor:");
 Object.keys(SENS).sort((a, b) => SENS[b] - SENS[a]).forEach((k) => console.log("  " + String(SENS[k]).padStart(4) + "  " + k));
+if (BASE) { console.log("\nnamed systems worse than the baseline: " + worse); process.exitCode = worse ? 1 : 0; }
