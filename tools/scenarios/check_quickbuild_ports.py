@@ -144,9 +144,27 @@ def main():
         # text changed from outside (a scenario) makes the cards read it again
         pg.click("#qbMenu summary"); pg.click("#qbEx1"); pg.wait_for_timeout(1500)
         check(pg.evaluate("document.querySelectorAll('#qbCards .qbCard').length") == 1 and pg.input_value("#qbp0h") == "AL1422", "an example loaded from the menu fills the cards", pg.input_value("#qbp0h"))
+        # a power distribution module with masters in its brackets: a group of cards, edits go back inside the module's brackets
+        pg.click("#qbModeType"); pg.wait_for_timeout(200)
+        mod = next(s for s in SCEN if "AC2951(" in s["psu"] + s["sensors"])
+        for k, v in (("#qbPlc", mod["plc"]), ("#qbPsu", mod["psu"]), ("#qbMaster", mod["master"]), ("#qbSensors", mod["sensors"])):
+            pg.fill(k, v)
+        pg.wait_for_timeout(800)
+        pg.click("#qbModePorts"); pg.wait_for_timeout(600)
+        check(pg.evaluate("document.querySelectorAll('#qbCards .qbGroupBox').length") == 1 and pg.evaluate("document.querySelectorAll('#qbCards .qbGroupBox .qbCard').length") == 2, "a module with two masters in its brackets is a group of two cards")
+        check(pg.input_value("#qbg0t") == "AC2951" and "AL2305" in pg.input_value("#qbg0r"), "the module's other members (a hub) are in its own box", pg.input_value("#qbg0r"))
+        check("AC2951(" not in pg.input_value("#qbOthers") + pg.input_value("#qbPsuOthers"), "the cards do not show twice: the visible boxes hold no module", pg.input_value("#qbPsuOthers"))
+        box = "#qbPsu"
+        before = pg.input_value(box)
+        pg.click("#qbp0_5p"); pg.keyboard.type("TW2000"); pg.wait_for_timeout(300)
+        after = pg.input_value(box)
+        check("AC2951(" in after and "TW2000" in after and after != before, "a part typed on a module-fed master is written inside the module's brackets", after[:200])
+        check(pg.input_value("#qbPsuOthers").strip() == "DN4218", "the supply stays in the power supply box, the module has its group", pg.input_value("#qbPsuOthers"))
+        pg.click("[data-addg='0']"); pg.keyboard.type("AL1340"); pg.wait_for_timeout(300)
+        check("AL1340" in pg.input_value(box) and "AC2951(" in pg.input_value(box), "a master added in the group is fed from the module", pg.input_value(box)[:220])
         # back to text: nothing is lost
         pg.click("#qbModeType"); pg.wait_for_timeout(200)
-        check(pg.is_visible("#qbMaster") and "AL1422" in pg.input_value("#qbMaster"), "Type it shows the same text again")
+        check(pg.is_visible("#qbMaster") and pg.is_visible("#qbPsu") and not pg.is_visible("#qbPsuOthers") and "AC2951(" in pg.input_value("#qbPsu") and "AL1340" in pg.input_value("#qbPsu"), "Type it shows the full text again, module and all", pg.input_value("#qbPsu")[:160])
         br.close()
     print("\n%d problems" % bad)
     sys.exit(1 if bad else 0)

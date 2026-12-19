@@ -39,6 +39,9 @@ def draft_checks(pg, check, tag, idx):
     items = pg.evaluate("document.querySelectorAll('#qbPreview tr.qbRow').length")
     check(n0 >= 5 and c0 >= 4, "%s: the draft shows the devices and the cables (%d, %d)" % (tag, n0, c0), (n0, c0))
     check(pg.evaluate("document.querySelectorAll('#qbDraft image').length") >= 3, "%s: the draft uses the library pictures" % tag)
+    labelled = SCEN[idx]["sensors"].count("@") + SCEN[idx]["master"].count("@") > 0
+    nl = pg.evaluate("Array.from(document.querySelectorAll('#qbDraft text')).filter(t => /^(EVC|E1|EBC|EVT)/.test(t.textContent)).length")
+    check(not labelled or nl >= 2, "%s: the draft shows the cable part numbers (%d)" % (tag, nl))
     # it follows what is typed
     pg.fill("#qbSensors", pg.input_value("#qbSensors") + ", VVB306")
     pg.wait_for_function("document.querySelectorAll('#qbDraft g.qbN').length > %d" % n0, timeout=20000)

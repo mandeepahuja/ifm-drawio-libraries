@@ -6,7 +6,7 @@
 <title>BETA - ifm Architecture &amp; Quote Generator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
-<script src="diagram-engine-v2.js?v=46"></script>
+<script src="diagram-engine-v2.js?v=47"></script>
 <style>
   :root {
     --ifm-orange: #F28C28;
@@ -221,7 +221,16 @@
   #qbModal button.qbRm:hover { color: #FF9AA5; }
   #qbAddMaster { margin: 0 0 8px; }
   .qbPortsNote { font-size: 11.5px; color: #94A3B8; margin: 0 0 8px; }
-  #qbModal.qbPortsOn textarea#qbSensors { min-height: 70px; }
+  #qbModal.qbPortsOn textarea#qbSensors { display: none; }
+  #qbModal.qbPortsOn #qbPsu { display: none; }
+  #qbModal.qbPortsOn #qbPsuOthers { display: block !important; }
+  #qbModal textarea#qbOthers { min-height: 70px; display: none; }
+  #qbModal.qbPortsOn textarea#qbOthers { display: block; }
+  .qbGroupBox { border-left: 3px solid #F28C28; margin: 0 0 10px; padding-left: 8px; }
+  .qbGroupHead { display: grid; grid-template-columns: auto 100px 1fr 1fr auto; gap: 6px; align-items: center; margin: 0 0 6px; font-size: 12px; color: #CBD5E1; }
+  #qbModal .qbGroupHead input { padding: 4px 7px; font-size: 12.5px; }
+  .qbGroupBox .qbCard { margin-bottom: 8px; }
+  .qbSmall { font-size: 11.5px !important; padding: 3px 8px !important; }
   .qbDetails { margin-top: 12px; }
   .qbDetails > summary { cursor: pointer; color: #CBD5E1; font-weight: 600; font-size: 12px; }
   .qbDetails .row { margin-top: 8px; }
@@ -319,6 +328,7 @@
             <div>
               <label for="qbPsu">24V DC Power Supply</label>
               <input id="qbPsu" type="text" placeholder="DN4012, DN4218" />
+              <input id="qbPsuOthers" type="text" placeholder="DN4012, DN4218" style="display:none;" />
             </div>
           </div>
           <div class="qbModeTabs" role="tablist" aria-label="How to enter the master and its ports">
@@ -348,6 +358,7 @@
         <button type="button" data-ins="AO" title="A plain analog output (needs a hub with analog outputs, e.g. AL2350)">AO</button>
       </div>
           <textarea id="qbSensors" placeholder="PN2094 @ EVC108, SM6020, VVB306, O6D100, AL2301(4x IF6123)"></textarea>
+          <textarea id="qbOthers" placeholder="SM6020, O6D100, AL2301(4x IF6123)"></textarea>
           <div class="qbDim" style="margin-top:3px;font-size:11.5px;">A plain list is placed on free ports automatically. <code style="background:#2A313D;padding:1px 5px;border-radius:3px;color:#FFE9B8;">( )</code> = what hangs off a part, <code style="background:#2A313D;padding:1px 5px;border-radius:3px;color:#FFE9B8;">@</code> = its cable. <b>Syntax help</b> (top right) has the rest.</div>
           <details class="qbDetails" id="qbDetails">
             <summary>Diagram details: title, customer, discount</summary>
@@ -2121,6 +2132,15 @@
   // masters and switches have two incoming cables (Ethernet, then 24 V); everything else has one
   function linkNames(role) { return (role === "master" || role === "switch" || role === "cr") ? ["Ethernet cable", "24 V cable"] : (role === "hub" ? ["IO-Link cable", "24 V cable (AUX socket)"] : ["Cable"]); }
 
+  // masters, switches and controllers: first cable of the item labels the Ethernet link, second the 24 V link
+  function quickCableLabel(itemById, c) {
+    var s = itemById[c.src];
+    if (s && s.role === "gateway" && s.cables && s.cables[0]) return cableLabelHtml(s.cables[0]);
+    var t = itemById[c.tgt];
+    if (!t || !t.cables) return "";
+    var link = t.cables[(t.role === "master" || t.role === "switch" || t.role === "cr" || t.role === "hub") && c.kind === "pwr" ? 1 : 0];
+    return link ? cableLabelHtml(link) : "";
+  }
   function cableLabelHtml(link) {
     return link.map(function (p) { return p.pn + (p.leg ? " (leg " + p.leg + ")" : "") + (p.meters ? " (" + fmtNum(p.meters) + " m)" : ""); }).join("<br>");
   }
@@ -2627,7 +2647,7 @@
     return "importScripts(" + JSON.stringify(engineUrl) + ");" +
       "self.onmessage=function(e){var m=e.data;try{var E=self.IfmEngine;if(m.portTable)E.setPortTable(m.portTable);if(m.nio&&E.setNonIoLink)E.setNonIoLink(m.nio);" +
       "var r=E.planAutoFlip(m.nodes,m.eligible,{},{sequential:true,orient:m.orient,flip:m.flip,orientForce:m.orientForce,flipBudget:m.budget});var p=r.plan;" +
-      "self.postMessage({id:m.id,nodes:p.nodes.map(function(n){return{id:n.id,label:n.label,role:n.role,x:n.x,y:n.y,w:n.w,h:n.h,labelSide:n.labelSide||null}}),cables:p.cables.map(function(c){return{kind:c.kind,color:c.color}}),routes:E.routes(p),flipped:r.flipped});}" +
+      "self.postMessage({id:m.id,nodes:p.nodes.map(function(n){return{id:n.id,label:n.label,role:n.role,x:n.x,y:n.y,w:n.w,h:n.h,labelSide:n.labelSide||null}}),cables:p.cables.map(function(c){return{kind:c.kind,color:c.color,src:c.src,tgt:c.tgt}}),routes:E.routes(p),flipped:r.flipped});}" +
       "catch(err){self.postMessage({id:m.id,error:String(err&&err.message||err)});}};";
   }
   function computeDraft(payload) {
@@ -2639,7 +2659,7 @@
             var r = Engine.planAutoFlip(payload.nodes, payload.eligible, {}, { sequential: true, orient: payload.orient, flip: payload.flip, orientForce: payload.orientForce, flipBudget: payload.budget });
             var p = r.plan;
             resolve({ id: payload.id, nodes: p.nodes.map(function (n) { return { id: n.id, label: n.label, role: n.role, x: n.x, y: n.y, w: n.w, h: n.h, labelSide: n.labelSide || null }; }),
-              cables: p.cables.map(function (c) { return { kind: c.kind, color: c.color }; }), routes: Engine.routes(p), flipped: r.flipped });
+              cables: p.cables.map(function (c) { return { kind: c.kind, color: c.color, src: c.src, tgt: c.tgt }; }), routes: Engine.routes(p), flipped: r.flipped });
           } catch (e) { reject(e); }
         }, 0);
       });
@@ -2664,7 +2684,7 @@
     return m ? "data:image/png;base64," + m[1] : null;
   }
   var DRAFT_BOX = { master: "#FDE7CE", hub: "#FDE7CE", sensor: "#E8EDF3", plc: "#E2E8F0", cr: "#E2E8F0", switch: "#E2E8F0", psu: "#FFF3E0", pwrsplit: "#E2E8F0", gateway: "#E2E8F0" };
-  function drawDraft(res, metaById) {
+  function drawDraft(res, metaById, itemById) {
     var minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
     res.nodes.forEach(function (n) {
       var half = Math.max(n.w, String(n.label || "").length * 9) / 2, cx = n.x + n.w / 2;
@@ -2689,6 +2709,28 @@
     res.routes.forEach(function (pl, i) {
       var c = res.cables[i] || {};
       out += '<polyline class="qbC" points="' + pl.map(function (p) { return Math.round(p.x) + "," + Math.round(p.y); }).join(" ") + '" fill="none" stroke="' + (c.color || "#2E2E2E") + '" stroke-width="' + sw + '" stroke-linejoin="round" stroke-linecap="round"/>';
+    });
+    // the cable part numbers: a small tag on the longest stretch of each labelled cable, moved along it when it would cover another tag
+    var taken = [];
+    res.routes.forEach(function (pl, i) {
+      var c = res.cables[i] || {}, lines = String(quickCableLabel(itemById, c)).split("<br>").map(function (x) { return x.replace(/<[^>]+>/g, ""); }).filter(Boolean);
+      if (!lines.length) return;
+      var lh = fs * 1.15, w = Math.max.apply(null, lines.map(function (x) { return x.length; })) * fs * 0.6 + fs * 0.7, h = lines.length * lh + fs * 0.4;
+      var segs = [];
+      for (var k = 1; k < pl.length; k++) segs.push({ a: pl[k - 1], b: pl[k], len: Math.abs(pl[k].x - pl[k - 1].x) + Math.abs(pl[k].y - pl[k - 1].y) });
+      segs.sort(function (p, q) { return q.len - p.len; });
+      var box = null;
+      for (var si = 0; si < segs.length && !box; si++) {
+        [0.5, 0.3, 0.7].forEach(function (f) {
+          if (box) return;
+          var sg = segs[si], cx = sg.a.x + (sg.b.x - sg.a.x) * f, cy = sg.a.y + (sg.b.y - sg.a.y) * f, b = { x0: cx - w / 2, y0: cy - h / 2, x1: cx + w / 2, y1: cy + h / 2 };
+          if (!taken.some(function (t) { return b.x0 < t.x1 && t.x0 < b.x1 && b.y0 < t.y1 && t.y0 < b.y1; })) box = b;
+        });
+      }
+      if (!box) return;
+      taken.push(box);
+      out += '<rect x="' + Math.round(box.x0) + '" y="' + Math.round(box.y0) + '" width="' + Math.round(w) + '" height="' + Math.round(h) + '" rx="' + Math.round(fs * 0.2) + '" fill="#fff" stroke="#CBD5E1" stroke-width="' + Math.max(1, sw / 4) + '"/>';
+      lines.forEach(function (ln, li) { out += '<text x="' + Math.round((box.x0 + box.x1) / 2) + '" y="' + Math.round(box.y0 + fs * 0.2 + lh * (li + 0.78)) + '" text-anchor="middle" font-size="' + fs + '" font-weight="700" fill="#1A1A1A">' + htmlEsc(ln) + "</text>"; });
     });
     return out + "</svg>";
   }
@@ -2716,11 +2758,11 @@
         if (token !== draftToken) return null;
         var byLib = {};
         loaded.forEach(function (l) { byLib[l.li] = l.arr; });
-        var qn = quickNodes(items, byLib), metaById = {};
-        items.forEach(function (it) { metaById[it.id] = it.meta; });
+        var qn = quickNodes(items, byLib), metaById = {}, itemById = {};
+        items.forEach(function (it) { metaById[it.id] = it.meta; itemById[it.id] = it; });
         return computeDraft({ id: token, nodes: qn.nodes, eligible: qn.eligible, orient: qn.orient, flip: FLIP_MODE, orientForce: SPLIT_FORCE, budget: 700, nio: idx.nio || null }).then(function (res) {
           if (token !== draftToken) return;
-          var svg = drawDraft(res, metaById);
+          var svg = drawDraft(res, metaById, itemById);
           if (!svg) { setDraftEmpty("Nothing to draw yet."); return; }
           draftLast = svg; d.innerHTML = svg; d.classList.remove("stale");
           document.getElementById("qbDraftNote").textContent = res.nodes.length + " devices";
@@ -2840,16 +2882,7 @@
         });
         var itemById = {};
         items.forEach(function (it) { itemById[it.id] = it; });
-        // masters, switches and controllers: first cable of the item labels the Ethernet link, second the 24 V link
-        function cableLabelFor(c) {
-          var s = itemById[c.src];
-          if (s && s.role === "gateway" && s.cables && s.cables[0]) return cableLabelHtml(s.cables[0]);
-          var t = itemById[c.tgt];
-          if (!t || !t.cables) return "";
-          var link = t.cables[(t.role === "master" || t.role === "switch" || t.role === "cr" || t.role === "hub") && c.kind === "pwr" ? 1 : 0];
-          return link ? cableLabelHtml(link) : "";
-        }
-        var cableLabels = plan.cables.map(cableLabelFor);
+        var cableLabels = plan.cables.map(function (c) { return quickCableLabel(itemById, c); });
         var cabPics = placeCablePictures(plan, cableLabels, null, function (k) { return cabPicMeta[k] || null; }, true);
         var labelPos = placeCableLabels(plan, cableLabels, cabPics.filter(Boolean));
         plan.cables.forEach(function (c, i) {
@@ -3192,59 +3225,114 @@
   }
   window.QB_DEBUG = { parseEntries: parseEntries, serEntries: serEntries };
 
-  var portsMode = false, portCards = [], portsOthers = [], portsLast = "";
+  var portsMode = false, portCards = [], portGroups = [], portsOthers = [], portsPsuOthers = [], portsLast = "";
   function portTable(tok) { return Engine.tableFor ? Engine.tableFor(tok) : null; }
-  function portCount(tok) { var t = portTable(tok); return t && t.io && t.io.n ? t.io.n : 8; }
+  function portCount(tok) { var t = portTable(tok), n = t && t.io && t.io.n; return n ? n : 8; }
   function portClassOf(tok, i) { var t = portTable(tok), c = t && t.io && t.io.cls; return c ? c.charAt(i) : ""; }
+  function isModuleTok(t) { return Engine.classifyLabel(String(t || "").toUpperCase()) === "pwrsplit"; }
+  function fieldsText() { return document.getElementById("qbMaster").value + "\n" + document.getElementById("qbSensors").value + "\n" + document.getElementById("qbPsu").value; }
 
-  // cards from the text boxes: masters from the master box (a quantity makes one card each), masters with a port list typed in the devices box move onto the plain
-  // masters in order (the same rule the build uses); anything else in the devices box stays text
-  function readPortCards() {
-    var spec = readSpec(), cards = [], others = [];
+  function makeCard(token, cable, kids, g) {
+    var c = { token: token, cable: cable, kids: kids || null, g: g, rows: [], n: portCount(token) }, rows = [];
+    (c.kids || []).forEach(function (k) {
+      var p = k.port || 1;
+      for (var q = 0; q < k.qty; q++) rows[p - 1 + q] = q === 0 ? { part: serEntry(k, false), cable: serCables(k.cables) } : { cont: true };
+    });
+    for (var i = 0; i < Math.max(c.n, rows.length); i++) if (!rows[i]) rows[i] = { part: "", cable: "" };
+    c.rows = rows;
+    return c;
+  }
+  // The model from the text boxes (read with the same parser the build uses):
+  // - masters from the master box (a quantity makes one card each); a master with a port list typed in the devices box moves onto the plain masters in order
+  // - a power distribution module with masters in its brackets, AC2951(AL1322(...), AL2305(...)), becomes a group of cards; its other members stay text in the group
+  // - anything else in the devices box stays text, in the "other devices" box
+  function readPortModel() {
+    var spec = readSpec(), cards = [], groups = [], others = [], psuOthers = [];
     parseEntries(spec.master, { masterField: true }).forEach(function (e) {
-      for (var i = 0; i < e.qty; i++) cards.push({ token: e.token, cable: serCables(e.cables), kids: i === 0 ? e.kids : null });
+      for (var i = 0; i < e.qty; i++) cards.push(makeCard(e.token, serCables(e.cables), i === 0 ? e.kids : null, -1));
     });
     var plain = cards.filter(function (c) { return !c.kids; }), used = 0;
+    function readModule(e, src) {
+      var g = { token: e.token, cable: serCables(e.cables), rawText: "", idx: groups.length, src: src }, raw = [];
+      groups.push(g);
+      e.kids.forEach(function (k) {
+        if (isMasterTok(k.token) && k.qty === 1) cards.push(makeCard(k.token, serCables(k.cables), k.kids, g.idx));
+        else raw.push(serEntry(k));
+      });
+      g.rawText = raw.join(", ");
+    }
+    function isModuleWithMasters(e) { return e && e.qty === 1 && e.kids && isModuleTok(e.token) && e.kids.some(function (k) { return isMasterTok(k.token) && k.qty === 1; }); }
+    splitTop(spec.psu).forEach(function (piece) {
+      var es = parseEntries(piece), e = es.length === 1 ? es[0] : null;
+      if (isModuleWithMasters(e)) readModule(e, "psu"); else psuOthers.push(piece);
+    });
     splitTop(spec.sensors).forEach(function (piece) {
       var es = parseEntries(piece), e = es.length === 1 ? es[0] : null;
       if (e && isMasterTok(e.token) && e.qty === 1 && e.kids) {
         var target = plain[used++];
-        if (target) { target.kids = e.kids; return; }
-        cards.push({ token: e.token, cable: serCables(e.cables), kids: e.kids });
-      } else others.push(piece);
+        if (target) { var m = makeCard(target.token, target.cable, e.kids, -1); target.kids = e.kids; target.rows = m.rows; target.n = m.n; return; }
+        cards.push(makeCard(e.token, serCables(e.cables), e.kids, -1));
+      } else if (isModuleWithMasters(e)) readModule(e, "sensors");
+      else others.push(piece);
     });
-    cards.forEach(function (c) {
-      var n = portCount(c.token), rows = [];
-      (c.kids || []).forEach(function (k) {
-        var p = k.port || 1;
-        for (var q = 0; q < k.qty; q++) rows[p - 1 + q] = q === 0 ? { part: serEntry(k, false), cable: serCables(k.cables) } : { cont: true };
-      });
-      for (var i = 0; i < Math.max(n, rows.length); i++) if (!rows[i]) rows[i] = { part: "", cable: "" };
-      c.rows = rows; c.n = n;
-    });
-    return { cards: cards, others: others };
+    return { cards: cards, groups: groups, others: others, psuOthers: psuOthers };
   }
-  // the master box text from the cards: a port list for every master that has one
-  function portCardsToText() {
-    return portCards.map(function (c) {
-      var tok = String(c.token || "").trim().toUpperCase();
-      if (!tok) return "";
-      var list = [], last = -1;
-      c.rows.forEach(function (r, i) { if (!r.cont && (r.part || "").trim()) last = i; });
-      for (var i = 0; i <= last; i++) {
-        var r = c.rows[i];
-        if (r.cont) continue;
-        var part = (r.part || "").trim();
-        list.push(!part ? "-" : (r.cable && r.cable.trim() && topLevelIndex(part, "@") < 0 ? part + " @ " + r.cable.trim() : part));
-      }
-      return tok + (list.length ? "(" + list.join(", ") + ")" : "") + (c.cable && c.cable.trim() ? " @ " + c.cable.trim() : "");
-    }).filter(Boolean).join(", ");
+  function cardText(c) {
+    var tok = String(c.token || "").trim().toUpperCase();
+    if (!tok) return "";
+    var list = [], last = -1;
+    c.rows.forEach(function (r, i) { if (!r.cont && (r.part || "").trim()) last = i; });
+    for (var i = 0; i <= last; i++) {
+      var r = c.rows[i];
+      if (r.cont) continue;
+      var part = (r.part || "").trim();
+      list.push(!part ? "-" : (r.cable && r.cable.trim() && topLevelIndex(part, "@") < 0 ? part + " @ " + r.cable.trim() : part));
+    }
+    return tok + (list.length ? "(" + list.join(", ") + ")" : "") + (c.cable && c.cable.trim() ? " @ " + c.cable.trim() : "");
   }
-  function writePortCards() {
-    document.getElementById("qbMaster").value = portCardsToText();
-    document.getElementById("qbSensors").value = portsOthers.join(", ");
-    portsLast = document.getElementById("qbMaster").value + "\n" + document.getElementById("qbSensors").value;
+  function groupText(g) {
+    var members = portCards.filter(function (c) { return c.g === g.idx; }).map(cardText).filter(Boolean);
+    splitTop(g.rawText || "").forEach(function (r) { members.push(r); });
+    var tok = String(g.token || "").trim().toUpperCase();
+    return tok + (members.length ? "(" + members.join(", ") + ")" : "") + (g.cable && g.cable.trim() ? " @ " + g.cable.trim() : "");
+  }
+  // what the model writes: plain masters (with their port lists) in the master box; the module groups, then the other devices, in the devices box
+  function writePortModel() {
+    var gt = function (src) { return portGroups.filter(function (g) { return g.src === src; }).map(groupText).filter(function (t) { return t; }); };
+    document.getElementById("qbMaster").value = portCards.filter(function (c) { return c.g < 0; }).map(cardText).filter(Boolean).join(", ");
+    document.getElementById("qbPsu").value = portsPsuOthers.concat(gt("psu")).join(", ");
+    document.getElementById("qbSensors").value = gt("sensors").concat(portsOthers).join(", ");
+    portsLast = fieldsText();
     schedulePreview();
+  }
+
+  function buildCard(c, ci) {
+    var card = document.createElement("div"); card.className = "qbCard";
+    var head = document.createElement("div"); head.className = "qbCardHead";
+    head.innerHTML = '<input type="text" data-k="h' + ci + 't" id="qbp' + ci + 'h" placeholder="AL1422" /><input type="text" data-k="h' + ci + 'c" id="qbp' + ci + 'hc" data-mode="cable" placeholder="' + (c.g >= 0 ? "Ethernet cable | 24 V cable (from the module)" : "Ethernet cable | 24 V cable") + '" /><button type="button" class="qbRm" title="Remove this master" data-rm="' + ci + '">&times;</button>';
+    var ht = head.children[0], hc = head.children[1];
+    ht.value = c.token; hc.value = c.cable;
+    ht.addEventListener("input", function () { c.token = ht.value; writePortModel(); });
+    ht.addEventListener("change", function () { portsMaybeRedraw(c); });
+    hc.addEventListener("input", function () { c.cable = hc.value; writePortModel(); });
+    [ht, hc].forEach(function (el) { attachSuggest(el); trackField(el); });
+    card.appendChild(head);
+    var ph = document.createElement("div"); ph.className = "qbPortHead"; ph.innerHTML = "<span>Port</span><span>Part (a hub: AL2301(4x IF6123))</span><span>Cable</span>"; card.appendChild(ph);
+    c.rows.forEach(function (r, ri) {
+      var row = document.createElement("div"); row.className = "qbPortRow" + (r.cont ? " cont" : "");
+      var cl = portClassOf(c.token, ri);
+      row.innerHTML = '<span class="pl">X' + (ri + 1) + (cl ? "<i>" + cl + "</i>" : "") + "</span>" + (r.cont ? '<span class="pn">same device as the port above</span>' : '<input type="text" data-k="r' + ci + "_" + ri + 'p" id="qbp' + ci + "_" + ri + 'p" placeholder="free" /><input type="text" data-k="r' + ci + "_" + ri + 'c" id="qbp' + ci + "_" + ri + 'c" data-mode="cable" placeholder="cable" />');
+      if (!r.cont) {
+        var pi = row.children[1], pc = row.children[2];
+        pi.value = r.part; pc.value = r.cable;
+        pi.addEventListener("input", function () { r.part = pi.value; writePortModel(); });
+        pc.addEventListener("input", function () { r.cable = pc.value; writePortModel(); });
+        pi.addEventListener("change", function () { portsMaybeRedraw(c); });
+        [pi, pc].forEach(function (el) { attachSuggest(el); trackField(el); });
+      } else { row.children[1].style.gridColumn = "2 / 4"; }
+      card.appendChild(row);
+    });
+    return card;
   }
 
   // which rows a card's quantities cover ("4x PN2094" covers the next three ports): the cards only draw again when this, or the port count, changes
@@ -3266,54 +3354,44 @@
   function portsMaybeRedraw(c) {
     setTimeout(function () { if (portsMode && coverSig(c) !== currentSig(c)) renderPortCards(true); }, 0);
   }
-  function renderPortCards(keepFocus, addEmpty) {
-    var box = document.getElementById("qbCards"), focusKey = keepFocus && document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.k : null, caret = focusKey ? document.activeElement.selectionStart : 0;
-    var rd = readPortCards(); portCards = rd.cards; portsOthers = rd.others;
-    if (addEmpty) {
-      var rows = []; for (var q = 0; q < 8; q++) rows.push({ part: "", cable: "" });
-      portCards.push({ token: "", cable: "", kids: null, rows: rows, n: 8 });
-    }
-    portsLast = document.getElementById("qbMaster").value + "\n" + document.getElementById("qbSensors").value;
+  function renderPortCards(keepFocus, add) {
+    var box = document.getElementById("qbCards"), ae = document.activeElement;
+    var focusKey = keepFocus && ae && ae.dataset ? ae.dataset.k : null, caret = focusKey ? ae.selectionStart : 0;
+    var rd = readPortModel(); portCards = rd.cards; portGroups = rd.groups; portsOthers = rd.others; portsPsuOthers = rd.psuOthers;
+    if (add) portCards.push(makeCard("", "", null, add.group != null ? add.group : -1));
     box.innerHTML = "";
-    portCards.forEach(function (c, ci) {
-      var card = document.createElement("div"); card.className = "qbCard";
-      var head = document.createElement("div"); head.className = "qbCardHead";
-      head.innerHTML = '<input type="text" data-k="h' + ci + 't" id="qbp' + ci + 'h" placeholder="AL1422" /><input type="text" data-k="h' + ci + 'c" id="qbp' + ci + 'hc" data-mode="cable" placeholder="Ethernet cable | 24 V cable" /><button type="button" class="qbRm" title="Remove this master" data-rm="' + ci + '">&times;</button>';
-      var ht = head.children[0], hc = head.children[1];
-      ht.value = c.token; hc.value = c.cable;
-      ht.addEventListener("input", function () { c.token = ht.value; writePortCards(); });
-      ht.addEventListener("change", function () { c.n = c.n || 8; portsMaybeRedraw(c); });
-      hc.addEventListener("input", function () { c.cable = hc.value; writePortCards(); });
-      [ht, hc].forEach(function (el) { attachSuggest(el); trackField(el); });
-      card.appendChild(head);
-      var ph = document.createElement("div"); ph.className = "qbPortHead"; ph.innerHTML = "<span>Port</span><span>Part (a hub: AL2301(4x IF6123))</span><span>Cable</span>"; card.appendChild(ph);
-      c.rows.forEach(function (r, ri) {
-        var row = document.createElement("div"); row.className = "qbPortRow" + (r.cont ? " cont" : "");
-        var cl = portClassOf(c.token, ri);
-        row.innerHTML = '<span class="pl">X' + (ri + 1) + (cl ? "<i>" + cl + "</i>" : "") + "</span>" + (r.cont ? '<span class="pn">same device as the port above</span>' : '<input type="text" data-k="r' + ci + "_" + ri + 'p" id="qbp' + ci + "_" + ri + 'p" placeholder="free" /><input type="text" data-k="r' + ci + "_" + ri + 'c" id="qbp' + ci + "_" + ri + 'c" data-mode="cable" placeholder="cable" />');
-        if (!r.cont) {
-          var pi = row.children[1], pc = row.children[2];
-          pi.value = r.part; pc.value = r.cable;
-          pi.addEventListener("input", function () { r.part = pi.value; writePortCards(); });
-          pc.addEventListener("input", function () { r.cable = pc.value; writePortCards(); });
-          // a quantity or a changed shape of the list is shown once the box is left
-          pi.addEventListener("change", function () { portsMaybeRedraw(c); });
-          [pi, pc].forEach(function (el) { attachSuggest(el); trackField(el); });
-        } else { row.children[1].style.gridColumn = "2 / 4"; }
-        card.appendChild(row);
-      });
-      box.appendChild(card);
+    portCards.forEach(function (c, ci) { if (c.g < 0) box.appendChild(buildCard(c, ci)); });
+    portGroups.forEach(function (g) {
+      var wrap = document.createElement("div"); wrap.className = "qbGroupBox";
+      var head = document.createElement("div"); head.className = "qbGroupHead";
+      head.innerHTML = '<span>Fed from</span><input type="text" data-k="g' + g.idx + 't" id="qbg' + g.idx + 't" placeholder="AC2951" /><input type="text" data-k="g' + g.idx + 'r" id="qbg' + g.idx + 'r" placeholder="also feeds: AL2305(4x IF6123)" title="Other devices this module feeds with 24 V, as text: a hub, a switch ..." /><input type="text" data-k="g' + g.idx + 'c" id="qbg' + g.idx + 'c" data-mode="cable" placeholder="cable to the module" /><button type="button" class="qbSmall" data-addg="' + g.idx + '" title="Add a master fed from this module">+ master</button>';
+      var gt = head.children[1], gr = head.children[2], gc = head.children[3];
+      gt.value = g.token; gr.value = g.rawText; gc.value = g.cable;
+      gt.addEventListener("input", function () { g.token = gt.value; writePortModel(); });
+      gr.addEventListener("input", function () { g.rawText = gr.value; writePortModel(); });
+      gc.addEventListener("input", function () { g.cable = gc.value; writePortModel(); });
+      [gt, gr, gc].forEach(function (el) { attachSuggest(el); trackField(el); });
+      wrap.appendChild(head);
+      portCards.forEach(function (c, ci) { if (c.g === g.idx) wrap.appendChild(buildCard(c, ci)); });
+      box.appendChild(wrap);
     });
     Array.prototype.forEach.call(box.querySelectorAll("[data-rm]"), function (b) {
-      b.addEventListener("click", function () { portCards.splice(parseInt(b.getAttribute("data-rm"), 10), 1); writePortCards(); renderPortCards(false); });
+      b.addEventListener("click", function () { portCards.splice(parseInt(b.getAttribute("data-rm"), 10), 1); writePortModel(); renderPortCards(false); });
+    });
+    Array.prototype.forEach.call(box.querySelectorAll("[data-addg]"), function (b) {
+      b.addEventListener("click", function () {
+        renderPortCards(false, { group: parseInt(b.getAttribute("data-addg"), 10) });
+        var f = document.getElementById("qbp" + (portCards.length - 1) + "h"); if (f) f.focus();
+      });
     });
     if (focusKey) {
       var again = box.querySelector('[data-k="' + focusKey + '"]');
       if (again) { again.focus(); try { again.setSelectionRange(caret, caret); } catch (e) { /* not a text box */ } }
     }
-    document.getElementById("qbSensorsLabel").textContent = "Other devices (not on a port yet)";
-    // a master with a port list that was typed in the devices box now has its card: it moves out of that box, so it is not shown twice
-    if (splitTop(document.getElementById("qbSensors").value).length !== portsOthers.length) writePortCards();
+    document.getElementById("qbOthers").value = portsOthers.join(", ");
+    document.getElementById("qbPsuOthers").value = portsPsuOthers.join(", ");
+    // nothing is rewritten by looking: the devices box keeps the full text until the first edit (the other-devices box shows only what has no card)
+    portsLast = fieldsText();
   }
 
   function setPortsMode(on, silent) {
@@ -3323,27 +3401,28 @@
     document.getElementById("qbModePorts").classList.toggle("on", on);
     document.getElementById("qbMasterBox").style.display = on ? "none" : "";
     document.getElementById("qbPorts").style.display = on ? "" : "none";
+    document.getElementById("qbSensorsLabel").setAttribute("for", on ? "qbOthers" : "qbSensors");
+    document.getElementById("qbSensorsLabel").textContent = on ? "Other devices (not on a port yet)" : "Sensors / Hubs / Devices";
     if (on) renderPortCards(false);
-    else document.getElementById("qbSensorsLabel").textContent = "Sensors / Hubs / Devices";
     if (!silent) { try { localStorage.setItem("ifm_qb_mode", on ? "ports" : "type"); } catch (e) { /* ignore */ } }
   }
   document.getElementById("qbModeType").addEventListener("click", function () { setPortsMode(false); });
   document.getElementById("qbModePorts").addEventListener("click", function () { setPortsMode(true); });
   document.getElementById("qbAddMaster").addEventListener("click", function () {
-    renderPortCards(false, true);
+    renderPortCards(false, {});
     var first = document.getElementById("qbp" + (portCards.length - 1) + "h"); if (first) first.focus();
   });
-  // text typed in the devices box while the cards are showing stays as it is; text that changed from outside (a scenario, an example, a file, the other mode)
-  // makes the cards read it again
-  document.getElementById("qbSensors").addEventListener("input", function () {
-    if (!portsMode) return;
-    portsOthers = splitTop(this.value);
-    portsLast = document.getElementById("qbMaster").value + "\n" + this.value;
-  });
+  // the other devices have a box of their own; the devices box (the one the build reads) gets them together with the modules
+  var qbOthers = document.getElementById("qbOthers");
+  qbOthers.addEventListener("input", function () { if (portsMode) { portsOthers = splitTop(qbOthers.value); writePortModel(); } });
+  attachSuggest(qbOthers); trackField(qbOthers);
+  var qbPsuOthers = document.getElementById("qbPsuOthers");
+  qbPsuOthers.addEventListener("input", function () { if (portsMode) { portsPsuOthers = splitTop(qbPsuOthers.value); writePortModel(); } });
+  attachSuggest(qbPsuOthers); trackField(qbPsuOthers);
+  // text that changed from outside (a scenario, an example, a file, the other mode) makes the cards read it again
   function syncPorts() {
     if (!portsMode) return;
-    var cur = document.getElementById("qbMaster").value + "\n" + document.getElementById("qbSensors").value;
-    if (cur !== portsLast) renderPortCards(true);
+    if (fieldsText() !== portsLast) renderPortCards(true);
   }
 
   // ---------------------------------------------------------------------
