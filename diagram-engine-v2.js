@@ -859,10 +859,10 @@
       var lastL = part.left[part.left.length - 1], firstR = part.right[0];
       var overL = lastL && lastL.role === "hub" && lastL._part ? Math.min(hubCluster(lastL._part.right, lastL).width, m.w + 30) : 0;
       var overR = firstR && firstR.role === "hub" && firstR._part ? Math.min(hubCluster(firstR._part.left, firstR).width, m.w + 30) : 0;
-      // v2: a hub that is the last item left of the master (nothing on the master's right side to collide with) sits right under the master, the master centred over
-      // the hub, instead of the master standing to the right of the hub's whole width, sensors and all
+      // v2: a hub that is the last item left of the master sits right under the master, the master centred over the hub, instead of the master standing to the
+      // right of the hub's whole width, sensors and all. Anything on the master's right side then starts beyond the hub's right cluster, so it cannot collide.
       var overHub = null;
-      if (lastL && lastL.role === "hub" && lastL._part && !part.right.length && !V.side && !shareHub) {
+      if (lastL && lastL.role === "hub" && lastL._part && !V.side && !shareHub) {
         var hcR = hubCluster(lastL._part.right, lastL).width;
         overHub = lastL;
         overL = Math.round(m.w / 2 + lastL.w / 2 + 76 + hcR);
@@ -889,7 +889,9 @@
         if (!rowOff) topMin = Math.min(topMin, k.y);
       });
       placeList(part.left, m.x - 40 + overL - leftW, rowY);
-      var rx = placeList(part.right, m.x + m.w + 30 - overR, rowY);
+      var rStart = m.x + m.w + 30 - overR;
+      if (overHub && part.right.length) rStart = Math.max(rStart, overHub.x + overHub.w + 36 + hcR + 30);
+      var rx = placeList(part.right, rStart, rowY);
       var end = Math.max(m.x + m.w + 60, rx, overHub ? overHub.x + overHub.w + 36 + hubCluster(overHub._part.right, overHub).width : 0,
         part.top.length ? m.x + m.w + 100 + part.top.length * L.sensorGap : 0);
       m._part = part;
@@ -989,6 +991,20 @@
     // 3b. bring the controllers, switches and power supplies next to the first master instead of leaving
     // them in a far-left column (the master is pushed right by everything hanging below-left of it)
     var srcShift = 0;
+    // tiers: rows 1 and 2 (controller, switches, supply, modules) slide right until they stand just left of the first master, so the Ethernet and 24 V cables
+    // do not cross the page when the master sits far right (over a wide hub)
+    if (tierApplied) {
+      var tm0 = masters.filter(function (m) { return m.ports.ethIn; })[0] || masters[0];
+      var tRight = 0, tSrc = plcs.concat(psus, switches);
+      tSrc.forEach(function (n) { tRight = Math.max(tRight, n.x + n.w); });
+      pwrsplits.forEach(function (n) { if (n._tx != null) tRight = Math.max(tRight, n._tx + n.w); });
+      var tShift = Math.round(tm0.x - Math.max(90, 60 + 10 * (tm0._part ? tm0._part.left.length : 0)) - tRight);
+      if (tShift > 0) {
+        tSrc.forEach(function (n) { n.x += tShift; });
+        pwrsplits.forEach(function (n) { if (n._tx != null) n._tx += tShift; });
+        srcShift = tShift;
+      }
+    }
     if (masters.length && V.sources !== "column" && !tierApplied) {
       var m0 = masters.filter(function (m) { return m.ports.ethIn; })[0] || masters[0];
       var srcNodes = plcs.concat(psus, switches);
