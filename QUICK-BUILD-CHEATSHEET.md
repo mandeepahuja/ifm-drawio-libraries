@@ -67,7 +67,7 @@ The quote for step 5 has `EVC108` x4, `E12283` x1, `EVCA21` x1 and `EBC113` x1.
 - **Read the yellow and red messages in the Preview.** They say what the tool changed or could not do, and name the part to use instead.
 - **A red "Not found"** means a spelling mistake or a part that is not in the catalog. Retype fewer characters and pick from the suggestions.
 - **Cables:** after `@`, type a length (`5m`), words (`m12 5p`, `patchcord`), or part of a part number (`EVC35`) to search the catalog.
-- **Not sure how to write it?** Open *How to type it* in the Quick Build window and click an example. Then change the part numbers.
+- **Not sure how to write it?** Open *Start from* in the Quick Build window and pick an example (*Syntax help* has this cheat sheet). Then change the part numbers.
 - **Build it up step by step.** A hub with sensors and no master still wires. Add the master, the supply and the controller one at a time.
 - **Draw it by hand instead:** put the shapes on the canvas and click **Auto-Wire**.
 - **Start from a ready-made system:** pick one under *Scenarios* in the Quick Build window and click **Load**.

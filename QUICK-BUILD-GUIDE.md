@@ -25,10 +25,16 @@ New here? Read the one-page **[cheat sheet](QUICK-BUILD-CHEATSHEET.md)** first. 
 
 1. Click **Quick Build**.
 2. Type part numbers in the boxes. Suggestions appear as you type; press **Enter** or **Tab** to accept one. Everything is capitalised for you.
-3. Read the **Preview** at the bottom of the window (section 6).
-4. Click **Build Diagram**.
+3. Read the **Preview** on the right of the window (section 6): a **draft of the diagram** as it will be built, the totals and the problems, then the list of parts.
+4. Click **Build Diagram** (always at the bottom right of the window).
 
-Not sure what to type? Open **How to type it** inside the window and click an example (**Basic system**, **With cable part numbers**, **Two masters, all features**, **Splitters and Y cables** or **Splitters with every cable**), then change the part numbers.
+The window has two sides: you type on the left, you see the result on the right, and nothing moves when the preview fills in. At the top right are **Start from** (team scenarios, the five examples, open or save a file) and **Syntax help** (the cheat sheet, opened over the preview only when you ask for it).
+
+Not sure what to type? Open **Start from** and pick an example (**Basic system**, **With cable part numbers**, **Two masters, all features**, **Splitters and Y cables** or **Splitters with every cable**) or a team scenario, then change the part numbers.
+
+### Two ways to enter a master and its ports
+
+Above the master box there are two tabs. **Type it** is the text box (everything in this guide). **Port by port** shows one card per master with a row for every port (X1, X2 ... with its Class A or B), a part box and a cable box in each row. Type a part number (or a hub with its sensors in brackets, `AL2301(4x IF6123)`), and the cable if you want one; leave a row empty to keep that port free. `4x PN2094` in a row covers the next three ports. **+ Add IO-Link master** adds a card, the cross removes one. It is the same text underneath: switching tabs loses nothing, and what you type on one side shows on the other. A master with a port list typed in the devices box moves onto its card; devices without a port, and masters fed from a power distribution module (`AC2951(AL1322(...))`), stay as text in the box under the cards. The window remembers the tab you used last.
 
 ### The boxes
 
@@ -38,7 +44,7 @@ Not sure what to type? Open **How to type it** inside the window and click an ex
 | 24V DC Power Supply | The power supply (and power splitters) | `DN4012` |
 | IO-Link Master(s) | One or more masters | `AL1422`, `2x AL1422` |
 | Sensors / Hubs / Devices | Everything else | `PN2094, SM6020, 2x VVB306` |
-| Customer, Discount % | Optional. They print on the diagram and carry into the quote | `Acme Foods`, `10` |
+| Diagram details (title, customer, discount %) | Optional, in a section that opens when one is filled in. They print on the diagram and carry into the quote | `Acme Foods`, `10` |
 
 ### The language in one minute
 
@@ -196,7 +202,7 @@ Both give one port two sensors, A and B. A **splitter** is a small device, drawn
 - **A splitter or Y cable on a port that carries one signal** (the AL5121 pins, the temperature modules), or more than two sensors on one, gets a warning. An IO-Link sensor may use a splitter too: it then runs as a plain switching signal.
 - **The splitter's pin assignment** follows the ifm A-coded splitter (plug pin 4 to socket A, pin 2 to socket B). Check the datasheet for other variants. The coding of the splitter's connectors is not compared with the port.
 - **Y-cable labels** `(leg A)` and `(leg B)` may sit on top of a sensor name. Drag a label if it is in the way.
-- **Examples:** the *Splitters and Y cables* and *Splitters with every cable* buttons in *How to type it* show three splitter styles (orange `EBC113`, white food-grade `EBF007`, `EBT006` typed as a device with its own cable), a Y cable and an L-coded power splitter together.
+- **Examples:** the *Splitters and Y cables* and *Splitters with every cable* examples in *Start from* show three splitter styles (orange `EBC113`, white food-grade `EBF007`, `EBT006` typed as a device with its own cable), a Y cable and an L-coded power splitter together.
 
 ---
 
