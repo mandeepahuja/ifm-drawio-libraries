@@ -6,7 +6,7 @@
 <title>BETA - ifm Architecture &amp; Quote Generator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
-<script src="diagram-engine-v2.js?v=42"></script>
+<script src="diagram-engine-v2.js?v=43"></script>
 <style>
   :root {
     --ifm-orange: #F28C28;
@@ -105,8 +105,9 @@
   #qbModal {
     background: #1F2633; color: #F1F5F9; border: 1px solid #384357;
     border-top: 4px solid var(--ifm-orange); border-radius: 8px;
-    width: 720px; max-width: calc(100vw - 32px); max-height: calc(100vh - 40px); overflow-y: auto;
-    padding: 18px 20px; box-shadow: 0 12px 36px rgba(0,0,0,.45); font-size: 13px;
+    width: min(1180px, calc(100vw - 32px)); height: min(780px, calc(100vh - 32px)); overflow: hidden;
+    display: flex; flex-direction: column; padding: 0;
+    box-shadow: 0 12px 36px rgba(0,0,0,.45); font-size: 13px;
   }
   #qbModal h3 { margin: 0 0 6px; font-size: 16px; color: #fff; }
   #qbModal p.hint { margin: 0 0 12px; color: #94A3B8; font-size: 12px; line-height: 1.4; }
@@ -117,7 +118,7 @@
     border: 1px solid #3C4454; border-radius: 5px; padding: 7px 9px;
     font-family: inherit; font-size: 13px;
   }
-  #qbModal textarea { min-height: 64px; resize: vertical; }
+  #qbModal textarea { min-height: 150px; resize: vertical; line-height: 1.45; }
   #qbModal .actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px; }
   #qbModal button {
     background: #2A313D; color: #fff; border: 1px solid #3C4454;
@@ -167,10 +168,57 @@
   .qbMore summary { color: #CBD5E1; font-weight: 600; }
   .qbLinks { margin-top: 8px; }
   .qbLinks a { color: #F28C28; margin-right: 12px; }
-  .qbHead { display: flex; align-items: flex-start; justify-content: space-between; }
+  .qbHead { display: flex; align-items: center; gap: 12px; padding: 12px 18px 10px; border-bottom: 1px solid #323B4D; }
+  .qbHead h3 { margin: 0; }
+  .qbTools { display: flex; gap: 8px; align-items: center; margin-left: auto; }
+  .qbMenu { position: relative; }
+  .qbMenu > summary { list-style: none; cursor: pointer; background: #2A313D; border: 1px solid #3C4454; border-radius: 5px; padding: 7px 12px; font-size: 12.5px; font-weight: 600; color: #fff; user-select: none; }
+  .qbMenu > summary::-webkit-details-marker { display: none; }
+  .qbMenu > summary::after { content: " \25BE"; color: #94A3B8; }
+  .qbMenu[open] > summary { border-color: var(--ifm-orange); }
+  .qbMenuBody { position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; width: 430px; max-width: calc(100vw - 60px); background: #1B222E; border: 1px solid #3C4454; border-radius: 8px; padding: 12px; box-shadow: 0 10px 30px rgba(0,0,0,.5); }
+  .qbMenuBody.up { top: auto; bottom: calc(100% + 6px); left: 0; right: auto; width: 520px; }
+  .qbMenuBody .qbGrp { margin: 0 0 4px; color: #94A3B8; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
+  .qbMenuBody .qbFiles { margin: 0 0 6px; }
+  .qbMenuBody .qbFiles .qbDim { display: none; }
+  #qbModal .qbMenuBody .qbFiles select { flex: 1; min-width: 0; max-width: none; }
+  .qbMenuBody .qbHelpBtns { margin: 0 0 8px; }
+  .qbBody { display: grid; grid-template-columns: minmax(360px, 5fr) minmax(0, 6fr); flex: 1; min-height: 0; overflow: hidden; }
+  .qbLeft { padding: 12px 18px 14px; overflow: auto; }
+  .qbRight { position: relative; border-left: 1px solid #323B4D; padding: 12px 16px 14px; overflow: auto; background: rgba(0,0,0,.14); }
+  .qbRightHead { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+  .qbRightHead b { font-size: 12px; color: #CBD5E1; text-transform: uppercase; letter-spacing: .04em; }
+  #qbModal .qbRightHead label { display: inline-flex; align-items: center; gap: 5px; margin: 0; font-weight: 500; cursor: pointer; }
+  .qbFoot { display: flex; align-items: center; gap: 8px; padding: 10px 18px; border-top: 1px solid #323B4D; background: #1F2633; position: relative; }
+  .qbFoot .qbGrow { flex: 1; }
+  .qbDetails { margin-top: 12px; }
+  .qbDetails > summary { cursor: pointer; color: #CBD5E1; font-weight: 600; font-size: 12px; }
+  .qbDetails .row { margin-top: 8px; }
+  .qbHelp.qbPanel { display: none; }
+  .qbHelp.qbPanel[open] { display: block; position: absolute; inset: 0; z-index: 20; overflow: auto; background: #1F2633; padding: 12px 16px 16px; margin: 0; }
+  .qbHelp.qbPanel > summary { display: none; }
+  .qbHelpHead { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
+  .qbHelpHead b { color: #F28C28; font-size: 13px; }
+  .qbChips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+  .qbChip { display: inline-block; padding: 3px 9px; border-radius: 11px; font-size: 11.5px; font-weight: 700; background: #2A313D; color: #CBD5E1; }
+  .qbChip.ok { background: #1F5E3A; color: #CFF5DD; }
+  .qbChip.warn { background: #6B5314; color: #FFE9A8; }
+  .qbChip.bad { background: #7A2630; color: #FFD3D8; }
+  .qbRow.qbHas { cursor: pointer; }
+  .qbRow.qbHas:hover td { background: #232B39; }
+  .qbName { display: inline-block; max-width: 330px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+  .qbRow.open .qbName, #qbPreview.qbAll .qbName { white-space: normal; max-width: none; }
+  .qbPn { display: inline-block; margin-left: 4px; padding: 0 6px; border-radius: 3px; background: #2A313D; color: #FFE9B8; font-family: Consolas, "Courier New", monospace; font-size: 11px; }
+  .qbMore2 { display: none; }
+  .qbRow.open .qbMore2, #qbPreview.qbAll .qbMore2 { display: block; }
+  @media (max-width: 900px) {
+    .qbBody { grid-template-columns: 1fr; overflow: auto; }
+    .qbRight { border-left: 0; border-top: 1px solid #323B4D; overflow: visible; }
+    .qbLeft { overflow: visible; }
+  }
   #qbModal button.qbX { background: transparent; border: 0; color: #94A3B8; font-size: 20px; line-height: 1; padding: 0 4px; }
   #qbModal button.qbX:hover { color: #fff; }
-  .qbSyms { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0 8px; font-size: 12px; }
+  .qbSyms { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; margin: 2px 0 6px; font-size: 12px; }
   #qbModal .qbSyms button, #qbModal .qbSteps button { padding: 3px 9px; font-family: Consolas, "Courier New", monospace; font-size: 12px; }
   .qbSteps td:first-child { width: 1%; white-space: nowrap; }
 </style>
@@ -194,21 +242,98 @@
   </div>
   <div id="qbBackdrop">
     <div id="qbModal">
-      <div class="qbHead"><h3>Quick Build</h3><button type="button" id="qbClose" class="qbX" title="Close. What you typed is kept.">&times;</button></div>
-      <p class="hint">Type ifm part numbers (suggestions appear as you type), check the preview, then build. Everything is capitalised for you.</p>
-      <div class="qbFiles">
-        <span class="qbDim">Scenarios:</span>
-        <select id="qbScenario" title="Ready-made systems from the team"><option value="">Choose a scenario...</option></select>
-        <button type="button" id="qbScenarioLoad" title="Fill the boxes with the chosen scenario">Load</button>
-        <span class="qbSep"></span>
-        <button type="button" id="qbOpenFile" title="Open a Quick Build file (.qb.json) a colleague sent you, or one you saved">Open file...</button>
-        <button type="button" id="qbSaveFile" title="Save what is typed as a small file you can keep or send by email or Teams">Save to file</button>
-        <label class="qbCheck" title="Off by default, so a file or link you pass on does not show the customer or your discount"><input type="checkbox" id="qbFilePrivate" style="width:auto;margin:0;" /> include customer and discount</label>
-        <input type="file" id="qbFileInput" accept=".json,application/json" style="display:none" />
+      <div class="qbHead">
+        <h3>Quick Build</h3>
+        <div class="qbTools">
+          <details class="qbMenu" id="qbMenu">
+            <summary>Start from</summary>
+            <div class="qbMenuBody">
+              <div class="qbGrp">Team scenario</div>
+              <div class="qbFiles">
+                <span class="qbDim">Scenarios:</span>
+                <select id="qbScenario" title="Ready-made systems from the team"><option value="">Choose a scenario...</option></select>
+                <button type="button" id="qbScenarioLoad" title="Fill the boxes with the chosen scenario">Load</button>
+              </div>
+              <div id="qbScenarioDesc"></div>
+              <div class="qbGrp">Example</div>
+        <div class="qbHelpBtns">
+            <button type="button" id="qbEx1">Basic system</button>
+          <button type="button" id="qbEx2">With cable part numbers</button>
+          <button type="button" id="qbEx3">Two masters, all features</button>
+          <button type="button" id="qbEx4">Splitters and Y cables</button>
+          <button type="button" id="qbEx5">Splitters with every cable</button>
+        </div>
+              <div class="qbGrp">File</div>
+              <div class="qbFiles">
+                <button type="button" id="qbOpenFile" title="Open a Quick Build file (.qb.json) a colleague sent you, or one you saved">Open file...</button>
+                <button type="button" id="qbSaveFile" title="Save what is typed as a small file you can keep or send by email or Teams">Save to file</button>
+                <label class="qbCheck" title="Off by default, so a file or link you pass on does not show the customer or your discount"><input type="checkbox" id="qbFilePrivate" style="width:auto;margin:0;" /> include customer and discount</label>
+                <input type="file" id="qbFileInput" accept=".json,application/json" style="display:none" />
+              </div>
+            </div>
+          </details>
+          <button type="button" id="qbHelpBtn" title="The one rule, the symbols and what each part is">Syntax help</button>
+        </div>
+        <button type="button" id="qbClose" class="qbX" title="Close. What you typed is kept.">&times;</button>
       </div>
-      <div id="qbScenarioDesc"></div>
-      <details class="qbHelp" id="qbHelp">
-        <summary>How to type it - cheat sheet, five steps and what each part is</summary>
+      <div class="qbBody">
+        <div class="qbLeft">
+          <div class="row">
+            <div>
+              <label for="qbPlc">PLC / Controller / Switch</label>
+              <input id="qbPlc" type="text" placeholder="ControlLogix, S7-1500, CR1203, AL3050" />
+            </div>
+            <div>
+              <label for="qbPsu">24V DC Power Supply</label>
+              <input id="qbPsu" type="text" placeholder="DN4012, DN4218" />
+            </div>
+          </div>
+          <div style="margin-bottom:10px;">
+            <label for="qbMaster">IO-Link Master(s)</label>
+            <input id="qbMaster" type="text" placeholder="AL1422, 2x AL1122" />
+          </div>
+          <label for="qbSensors">Sensors / Hubs / Devices</label>
+          <div class="qbSyms">
+        <span class="qbDim">Insert:</span>
+        <button type="button" data-ins="4x " title="Quantity: four of ...">4x</button>
+        <button type="button" data-ins="()" title="With ... on it: what hangs off the part before it">( )</button>
+        <button type="button" data-ins=" @ " title="Using cable ... (then type a cable part number, a length like 5m, or words)">@ cable</button>
+        <button type="button" data-ins=" | " title="Master: Ethernet cable first, then 24 V cable">|</button>
+        <button type="button" data-ins="+" title="On the same port (two sensors, or two signals)">+</button>
+        <button type="button" data-ins="-" title="Leave this port empty">- empty</button>
+        <button type="button" data-ins="DI" title="A plain digital input">DI</button>
+        <button type="button" data-ins="DO" title="A plain digital output">DO</button>
+        <button type="button" data-ins="AI" title="A plain analog input (needs a hub with analog inputs, e.g. AL2605)">AI</button>
+        <button type="button" data-ins="AO" title="A plain analog output (needs a hub with analog outputs, e.g. AL2350)">AO</button>
+      </div>
+          <textarea id="qbSensors" placeholder="PN2094 @ EVC108, SM6020, VVB306, O6D100, AL2301(4x IF6123)"></textarea>
+          <div class="qbDim" style="margin-top:3px;font-size:11.5px;">A plain list is placed on free ports automatically. <code style="background:#2A313D;padding:1px 5px;border-radius:3px;color:#FFE9B8;">( )</code> = what hangs off a part, <code style="background:#2A313D;padding:1px 5px;border-radius:3px;color:#FFE9B8;">@</code> = its cable. <b>Syntax help</b> (top right) has the rest.</div>
+          <details class="qbDetails" id="qbDetails">
+            <summary>Diagram details: title, customer, discount</summary>
+            <div class="row">
+              <div style="grid-column: 1 / -1;">
+                <label for="qbTitle">Diagram Title</label>
+                <input id="qbTitle" type="text" value="IO-Link System Architecture" />
+              </div>
+            </div>
+            <div class="row">
+              <div>
+                <label for="qbCustomer">Customer Name (optional)</label>
+                <input id="qbCustomer" type="text" placeholder="e.g. Acme Manufacturing" />
+              </div>
+              <div>
+                <label for="qbDiscount">Discount % (optional)</label>
+                <input id="qbDiscount" type="text" placeholder="e.g. 15" />
+              </div>
+            </div>
+          </details>
+        </div>
+        <div class="qbRight">
+          <div class="qbRightHead"><b>Preview</b><label title="Datasheet ports and cable descriptions for every part"><input type="checkbox" id="qbShowAll" style="width:auto;margin:0;" /> Show details</label></div>
+          <div id="qbPreview"></div>
+          <details class="qbHelp qbPanel" id="qbHelp">
+        <summary>How to type it</summary>
+        <div class="qbHelpHead"><b>How to type it - cheat sheet, five steps and what each part is</b><button type="button" id="qbHelpClose">Close</button></div>
         <div class="qbOneRule"><b>The one rule:</b> outside the brackets plugs into the master. Inside the brackets hangs off the part before it. <code>@</code> is the cable that part is connected with, going toward the master.<br>
           <code>AL2301(IF6123 @ EVC013) @ EVC108</code> = a hub connected to the master with EVC108, with an IF6123 on it, connected to the hub with EVC013.</div>
         <table class="qbHelpTable">
@@ -284,80 +409,28 @@
             <li>The full guide explains each of these in turn: cables, wirable cables, adapters, accessories and splitters are in section 2.</li>
           </ul>
         </details>
-        <div class="qbHelpBtns">
-          <span class="qbDim">Try an example:</span>
-          <button type="button" id="qbEx1">Basic system</button>
-          <button type="button" id="qbEx2">With cable part numbers</button>
-          <button type="button" id="qbEx3">Two masters, all features</button>
-          <button type="button" id="qbEx4">Splitters and Y cables</button>
-          <button type="button" id="qbEx5">Splitters with every cable</button>
-        </div>
         <div class="qbLinks">
           <a href="https://github.com/mandeepahuja/ifm-drawio-libraries/blob/main/QUICK-BUILD-CHEATSHEET.md" target="_blank" rel="noopener">One-page cheat sheet</a>
           <a href="https://github.com/mandeepahuja/ifm-drawio-libraries/blob/main/QUICK-BUILD-GUIDE.md" target="_blank" rel="noopener">Full guide</a>
         </div>
       </details>
-      <div class="qbSyms">
-        <span class="qbDim">Insert where you are typing:</span>
-        <button type="button" data-ins="4x " title="Quantity: four of ...">4x</button>
-        <button type="button" data-ins="()" title="With ... on it: what hangs off the part before it">( )</button>
-        <button type="button" data-ins=" @ " title="Using cable ... (then type a cable part number, a length like 5m, or words)">@ cable</button>
-        <button type="button" data-ins=" | " title="Master: Ethernet cable first, then 24 V cable">|</button>
-        <button type="button" data-ins="+" title="On the same port (two sensors, or two signals)">+</button>
-        <button type="button" data-ins="-" title="Leave this port empty">- empty</button>
-        <button type="button" data-ins="DI" title="A plain digital input">DI</button>
-        <button type="button" data-ins="DO" title="A plain digital output">DO</button>
-        <button type="button" data-ins="AI" title="A plain analog input (needs a hub with analog inputs, e.g. AL2605)">AI</button>
-        <button type="button" data-ins="AO" title="A plain analog output (needs a hub with analog outputs, e.g. AL2350)">AO</button>
-      </div>
-      <div class="section">
-        <div class="row">
-          <div>
-            <label for="qbPlc">PLC / Controller / Switch</label>
-            <input id="qbPlc" type="text" placeholder="ControlLogix, S7-1500, CR1203, AL3050" />
-          </div>
-          <div>
-            <label for="qbPsu">24V DC Power Supply</label>
-            <input id="qbPsu" type="text" placeholder="DN4012, DN4218" />
-          </div>
         </div>
-        <div class="row">
-          <div>
-            <label for="qbMaster">IO-Link Master(s)</label>
-            <input id="qbMaster" type="text" placeholder="AL1422, 2x AL1122" />
-          </div>
-          <div>
-            <label for="qbTitle">Diagram Title</label>
-            <input id="qbTitle" type="text" value="IO-Link System Architecture" />
-          </div>
-        </div>
-        <div class="row">
-          <div>
-            <label for="qbCustomer">Customer Name (optional)</label>
-            <input id="qbCustomer" type="text" placeholder="e.g. Acme Manufacturing" />
-          </div>
-          <div>
-            <label for="qbDiscount">Discount % (optional)</label>
-            <input id="qbDiscount" type="text" placeholder="e.g. 15" />
-          </div>
-        </div>
-        <label for="qbSensors">Sensors / Hubs / Devices</label>
-        <textarea id="qbSensors" placeholder="PN2094 @ EVC108, SM6020, VVB306, O6D100, AL2301(4x IF6123)"></textarea>
-        <div class="qbDim" style="margin-top:3px;font-size:11.5px;">A plain list is placed on free ports automatically. <code style="background:#2A313D;padding:1px 5px;border-radius:3px;color:#FFE9B8;">( )</code> = what hangs off a part, <code style="background:#2A313D;padding:1px 5px;border-radius:3px;color:#FFE9B8;">@</code> = its cable. Open <b>How to type it</b> above.</div>
       </div>
-      <div class="section">
-        <label>Preview</label>
-        <div id="qbPreview"></div>
-      </div>
-      <label style="display:flex;align-items:center;gap:7px;margin-top:10px;cursor:pointer;font-weight:500;">
-        <input id="qbAppend" type="checkbox" style="width:auto;margin:0;" />
-        Append as a new skid / zone next to the existing diagram (keep current canvas)
-      </label>
-      <label style="display:flex;align-items:center;gap:7px;margin-top:6px;cursor:pointer;font-weight:500;">
-        <input id="qbGuess" type="checkbox" style="width:auto;margin:0;" />
-        Use the closest catalog picture for part numbers that were not found (off = orange placeholder box)
-      </label>
-      <div class="actions">
+      <div class="qbFoot">
+        <details class="qbMenu" id="qbOpts">
+          <summary>Options</summary>
+          <div class="qbMenuBody up">
+            <label style="display:flex;align-items:center;gap:7px;cursor:pointer;font-weight:500;">
+              <input id="qbAppend" type="checkbox" style="width:auto;margin:0;" />
+              Append as a new skid / zone next to the existing diagram (keep current canvas)
+            </label>
+            <label style="display:flex;align-items:center;gap:7px;margin-top:8px;cursor:pointer;font-weight:500;">
+              <input id="qbGuess" type="checkbox" style="width:auto;margin:0;" />
+              Use the closest catalog picture for part numbers that were not found (off = orange placeholder box)
+            </label>
+          </div>
+        </details>
+        <span class="qbGrow" id="qbOptNote"></span>
         <button id="qbCancel">Cancel</button>
         <button id="qbCopyLink">Copy Share Link</button>
         <button id="qbBuild" class="primary">Build Diagram</button>
@@ -2328,6 +2401,7 @@
 
   function renderPreview() {
     var box = document.getElementById("qbPreview");
+    syncDetails();
     var spec = readSpec();
     var items = specToItems(spec);
     if (!items.length) { box.innerHTML = '<div class="qbEmpty">Nothing to build yet. Enter some part numbers above.</div>'; return; }
@@ -2353,16 +2427,18 @@
         var badge = it.acc ? ["ok", "Accessory"] : { exact: ["ok", "Exact"], family: ["warn", "Family"], guess: ["bad", "Not found"], none: ["bad", "Not found"] }[it.status];
         var detail = it.status === "exact" || it.status === "family" ? htmlEsc(it.matched)
           : (it.status === "guess" ? "Closest: " + htmlEsc(titleOfHit(idx, it.guessHit)) + (spec.allowGuess ? " (picture used)" : " (placeholder box used)") : "No catalog entry (placeholder box used)");
-        var cableHtml = "";
+        var cableHtml = "", pnChips = "";
         (it.cables || []).slice(0, linkNames(it.role).length).forEach(function (link, li) {
           link.forEach(function (p) {
+            pnChips += '<span class="qbPn" title="' + htmlEsc(linkNames(it.role)[li]) + '">' + htmlEsc(p.pn) + (p.meters ? " " + fmtNum(p.meters) + " m" : "") + "</span>";
             cableHtml += '<div class="qbCable"><b>' + htmlEsc(linkNames(it.role)[li]) + ":</b> " + htmlEsc(p.pn) + (p.meters ? " (" + fmtNum(p.meters) + " m)" : "") +
               (p.leg === "B" ? " - second leg of the same Y cable, counted once" : (p.auto ? " (added automatically: the display cannot be powered without it)" : "") + (p.rec ? " - " + htmlEsc(p.rec.d) + (p.rec.price ? " - $" + p.rec.price.toFixed(2) : "") : ' - <span class="qbBadge bad">Not found</span>')) + "</div>";
           });
         });
         var T0 = portTableCache[String(it.token).toUpperCase()];
         if (T0 && (it.status === "exact" || it.status === "family")) cableHtml = '<div class="qbCable"><b>Datasheet:</b> ' + htmlEsc(portSummary(T0)) + "</div>" + cableHtml;
-        html += '<tr><td>' + g.qty + '</td><td>' + htmlEsc(it.token) + (it.hubId ? ' <span class="qbDim">(on hub, standard sensor)</span>' : (it.viaId ? ' <span class="qbDim">(on ' + htmlEsc((items.filter(function (x) { return x.id === it.viaId; })[0] || {}).token || '') + ')</span>' : (it.portNo ? ' <span class="qbDim">(port X' + it.portNo + ')</span>' : ""))) + (it.pwrVia ? ' <span class="qbDim">(24 V from ' + htmlEsc((items.filter(function (x) { return x.id === it.pwrVia; })[0] || {}).token || '') + ')</span>' : "") + '</td><td>' + it.role + '</td><td><span class="qbBadge ' + badge[0] + '">' + badge[1] + "</span> " + detail + cableHtml + "</td></tr>";
+        var plain = detail.replace(/&[a-z#0-9]+;/g, " ");
+        html += '<tr class="qbRow' + (cableHtml ? " qbHas" : "") + '"><td>' + g.qty + '</td><td>' + htmlEsc(it.token) + (it.hubId ? ' <span class="qbDim">(on hub, standard sensor)</span>' : (it.viaId ? ' <span class="qbDim">(on ' + htmlEsc((items.filter(function (x) { return x.id === it.viaId; })[0] || {}).token || '') + ')</span>' : (it.portNo ? ' <span class="qbDim">(port X' + it.portNo + ')</span>' : ""))) + (it.pwrVia ? ' <span class="qbDim">(24 V from ' + htmlEsc((items.filter(function (x) { return x.id === it.pwrVia; })[0] || {}).token || '') + ')</span>' : "") + '</td><td>' + it.role + '</td><td><span class="qbBadge ' + badge[0] + '">' + badge[1] + '</span> <span class="qbName" title="' + htmlEsc(plain) + '">' + detail + "</span>" + pnChips + (cableHtml ? '<div class="qbMore2">' + cableHtml + "</div>" : "") + "</td></tr>";
       });
       html += "</table>";
 
@@ -2375,19 +2451,25 @@
         return { id: it.id, label: it.token, role: it.role, loose: !!((it.acc || it.libAcc) && !it.viaId), w: 60, h: 100, points: pts, hubId: it.hubId, viaId: it.viaId, accCable: !!(it.viaId && it.cables), masterId: it.masterId, portNo: it.portNo, pairOf: it.pairOf || null, pwrVia: it.pwrVia || null };
       });
       var unresolvedMaster = items.some(function (it) { return (it.role === "master" || it.role === "hub") && !it.hit; });
-      var msgs = [];
+      var caps = [], warns = [];
       if (!unresolvedMaster) {
         var plan = Engine.plan(nodes, { sequential: true, quick: true });
         plan.capacity.forEach(function (c) {
-          msgs.push('<div class="qbCap ' + (c.used > c.total ? "bad" : "") + '">' + htmlEsc(c.label) + " (" + c.role + "): " + c.used + " of " + c.total + (c.role === "hub" ? " ports used (standard sensors only)" : " IO-Link ports used") + "</div>");
+          caps.push('<span class="qbChip qbCap ' + (c.used > c.total ? "bad" : "ok") + '" title="' + htmlEsc(c.label + " (" + c.role + ")") + '">' + htmlEsc(c.label) + " " + c.used + "/" + c.total + (c.role === "hub" ? " ports" : " IO-Link ports") + "</span>");
         });
-        plan.warnings.forEach(function (w) { msgs.push('<div class="qbWarn">' + htmlEsc(w) + "</div>"); });
+        plan.warnings.forEach(function (w) { warns.push('<div class="qbWarn">' + htmlEsc(w) + "</div>"); });
       } else {
-        msgs.push('<div class="qbWarn">A master or hub was not found in the catalog, so port capacity cannot be checked.</div>');
+        warns.push('<div class="qbWarn">A master or hub was not found in the catalog, so port capacity cannot be checked.</div>');
       }
-      if (counts.none + counts.guess) msgs.push('<div class="qbWarn">' + (counts.none + counts.guess) + " part(s) not found. They appear as orange placeholder boxes with the part number you typed.</div>");
-      cableWarnings(items).forEach(function (w) { msgs.push('<div class="qbWarn">' + htmlEsc(w) + "</div>"); });
-      box.innerHTML = html + msgs.join("");
+      if (counts.none + counts.guess) warns.push('<div class="qbWarn">' + (counts.none + counts.guess) + " part(s) not found. They appear as orange placeholder boxes with the part number you typed.</div>");
+      cableWarnings(items).forEach(function (w) { warns.push('<div class="qbWarn">' + htmlEsc(w) + "</div>"); });
+      // what to look at first: the totals and the problems, then the list of parts
+      var nBad = counts.none + counts.guess, nOk = counts.exact + counts.family;
+      var chips = '<div class="qbChips"><span class="qbChip">' + items.length + " device" + (items.length === 1 ? "" : "s") + '</span>' +
+        '<span class="qbChip ' + (nBad ? "" : "ok") + '">' + nOk + " matched</span>" +
+        (nBad ? '<span class="qbChip bad">' + nBad + " not found</span>" : "") +
+        '<span class="qbChip ' + (warns.length ? "warn" : "ok") + '">' + (warns.length ? warns.length + " to check" : "no warnings") + "</span>" + caps.join("") + "</div>";
+      box.innerHTML = chips + warns.join("") + html;
     }).catch(function (e) { box.innerHTML = '<div class="qbWarn">Preview unavailable: ' + htmlEsc(e.message) + "</div>"; });
   }
 
@@ -2664,6 +2746,7 @@
       if (remember) { try { localStorage.setItem("ifm_whatsnew_seen", WHATS_NEW.id); } catch (e) { /* ignore */ } }
     }
     setTimeout(function () {
+      if (document.getElementById("qbBackdrop").style.display === "flex") return;
       btn.classList.add("qbNudge"); place(); tip.style.display = "block";
       window.addEventListener("resize", place);
       document.getElementById("topbar").addEventListener("scroll", place);
@@ -2680,13 +2763,41 @@
 
   document.getElementById("btnQuickBuild").addEventListener("click", function () {
     qbBackdrop.style.display = "flex";
-    // the help opens by itself the first time, so a new user sees the cheat sheet
     loadScenarios();
-    try {
-      if (!localStorage.getItem("ifm_qb_help_seen")) { document.getElementById("qbHelp").open = true; localStorage.setItem("ifm_qb_help_seen", "1"); }
-    } catch (e) { /* storage blocked: leave the help closed */ }
     renderPreview();
   });
+  // the syntax help is a panel over the preview, opened on demand (never by itself)
+  document.getElementById("qbHelpBtn").addEventListener("click", function () { var h = document.getElementById("qbHelp"); h.open = !h.open; });
+  document.getElementById("qbHelpClose").addEventListener("click", function () { document.getElementById("qbHelp").open = false; });
+  // the two menus (Start from, Options): one open at a time; a click outside, or on a button inside, closes them
+  document.addEventListener("click", function (e) {
+    Array.prototype.forEach.call(document.querySelectorAll(".qbMenu[open]"), function (m) {
+      if (!m.contains(e.target)) m.open = false;
+      else if (e.target.closest(".qbMenuBody button")) setTimeout(function () { m.open = false; }, 0);
+    });
+  });
+  Array.prototype.forEach.call(document.querySelectorAll(".qbMenu"), function (m) {
+    m.addEventListener("toggle", function () {
+      if (!m.open) return;
+      Array.prototype.forEach.call(document.querySelectorAll(".qbMenu[open]"), function (o) { if (o !== m) o.open = false; });
+    });
+  });
+  // details (ports, cables) under every part, for all rows at once; remembered
+  (function () {
+    var cb = document.getElementById("qbShowAll"), pv = document.getElementById("qbPreview");
+    try { cb.checked = localStorage.getItem("ifm_qb_showall") === "1"; } catch (e) { /* storage blocked */ }
+    function apply() { pv.classList.toggle("qbAll", cb.checked); try { localStorage.setItem("ifm_qb_showall", cb.checked ? "1" : "0"); } catch (e) { /* ignore */ } }
+    cb.addEventListener("change", apply); apply();
+    pv.addEventListener("click", function (e) { var tr = e.target.closest("tr.qbHas"); if (tr && !e.target.closest("a")) tr.classList.toggle("open"); });
+  })();
+  // the diagram details open by themselves when the customer, discount or a title of its own is filled in (a scenario or file brings them)
+  var qbDetailsTouched = false;
+  document.getElementById("qbDetails").addEventListener("toggle", function () { qbDetailsTouched = true; });
+  function syncDetails() {
+    if (qbDetailsTouched) return;
+    var d = document.getElementById("qbDetails");
+    if (document.getElementById("qbCustomer").value.trim() || document.getElementById("qbDiscount").value.trim() || document.getElementById("qbTitle").value.trim() !== QB_DEFAULT_TITLE) { d.open = true; qbDetailsTouched = false; }
+  }
   // the window closes only with these buttons: a click outside it does nothing, and what you typed stays in the boxes
   document.getElementById("qbCancel").addEventListener("click", function () { qbBackdrop.style.display = "none"; });
   document.getElementById("qbClose").addEventListener("click", function () { qbBackdrop.style.display = "none"; });

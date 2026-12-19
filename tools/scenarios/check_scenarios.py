@@ -51,6 +51,8 @@ def main():
             pg.goto("http://localhost/" + PAGE)
             pg.click("#btnQuickBuild")
             pg.wait_for_function("document.querySelectorAll('#qbScenario option').length > 1")
+            if pg.locator("#qbMenu").count():           # the scenario list sits in the "Start from" menu
+                pg.click("#qbMenu summary")
             pg.select_option("#qbScenario", str(idx))
             pg.click("#qbScenarioLoad")
             pg.wait_for_selector("#qbPreview table")
