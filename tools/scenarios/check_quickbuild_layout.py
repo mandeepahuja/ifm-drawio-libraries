@@ -6,7 +6,9 @@ At 1366x768 and 1100x700, with a real scenario loaded:
 - the syntax help is closed until asked for, opens as a panel and closes again;
 - the "Start from" menu lists the scenarios and examples, an example fills the boxes and closes the menu;
 - the preview shows totals first, the details under a part only when asked;
-- the diagram details (title, customer, discount) open by themselves when a scenario brings a title or customer.
+- the diagram details (title, customer, discount) open by themselves when a scenario brings a title or customer;
+- the draft diagram (pages that have one): it shows every device and cable, follows what is typed, lies out exactly as the build does (same x and y for every device),
+  can be enlarged and switched off.
 usage: python check_quickbuild_layout.py [page.html]      default quote-editor.html
 exit 1 when a case does not hold.
 """
@@ -28,6 +30,41 @@ GEOM = """() => { const q = id => document.getElementById(id), r = e => { const 
            helpShown: getComputedStyle(q('qbHelp')).display !== 'none', visible: vis, pageScroll: document.documentElement.scrollHeight > innerHeight + 1 } }"""
 
 
+def draft_checks(pg, check, tag, idx):
+    pg.click("#qbMenu summary"); pg.select_option("#qbScenario", str(idx)); pg.click("#qbScenarioLoad")
+    pg.wait_for_selector("#qbDraft svg g.qbN", timeout=20000)
+    pg.wait_for_function("!document.getElementById('qbDraft').classList.contains('stale')", timeout=20000)
+    n0 = pg.evaluate("document.querySelectorAll('#qbDraft g.qbN').length")
+    c0 = pg.evaluate("document.querySelectorAll('#qbDraft polyline.qbC').length")
+    items = pg.evaluate("document.querySelectorAll('#qbPreview tr.qbRow').length")
+    check(n0 >= 5 and c0 >= 4, "%s: the draft shows the devices and the cables (%d, %d)" % (tag, n0, c0), (n0, c0))
+    check(pg.evaluate("document.querySelectorAll('#qbDraft image').length") >= 3, "%s: the draft uses the library pictures" % tag)
+    # it follows what is typed
+    pg.fill("#qbSensors", pg.input_value("#qbSensors") + ", VVB306")
+    pg.wait_for_function("document.querySelectorAll('#qbDraft g.qbN').length > %d" % n0, timeout=20000)
+    check(True, "%s: the draft follows what is typed" % tag)
+    # laid out exactly as the build lays out
+    pg.wait_for_function("!document.getElementById('qbDraft').classList.contains('stale')", timeout=20000)
+    draft = pg.evaluate("Object.fromEntries(Array.from(document.querySelectorAll('#qbDraft g.qbN')).map(g => [g.dataset.id, [+g.dataset.x, +g.dataset.y]]))")
+    pg.evaluate("window.__built = false"); pg.click("#qbBuild"); pg.wait_for_function("window.__built", timeout=60000)
+    xml = pg.evaluate("window.__xml")
+    import re
+    built = {m.group(1): [int(m.group(2)), int(m.group(3))] for m in re.finditer(r'<mxCell id="(q\d+)"[^>]*vertex="1"[^>]*><mxGeometry x="(-?\d+)" y="(-?\d+)"', xml)}
+    common = [k for k in draft if k in built]
+    off = [(k, draft[k], built[k]) for k in common if abs(draft[k][0] - built[k][0]) > 1 or abs(draft[k][1] - built[k][1]) > 1]
+    check(len(common) >= 5 and not off, "%s: every device is where the build puts it (%d compared)" % (tag, len(common)), off[:3])
+    # enlarge, and switch off
+    pg.click("#btnQuickBuild"); pg.wait_for_timeout(300)
+    h0 = pg.evaluate("document.getElementById('qbDraftWrap').getBoundingClientRect().height")
+    pg.click("#qbDraftBig"); pg.wait_for_timeout(200)
+    h1 = pg.evaluate("document.getElementById('qbDraftWrap').getBoundingClientRect().height")
+    check(h1 > h0 + 80 and pg.evaluate("getComputedStyle(document.getElementById('qbPreview')).display === 'none'"), "%s: Enlarge makes the draft fill the preview (%d to %d)" % (tag, h0, h1))
+    pg.click("#qbDraftBig")
+    pg.uncheck("#qbDraftOn")
+    check(pg.evaluate("document.getElementById('qbDraftWrap').classList.contains('off')"), "%s: the draft can be switched off" % tag)
+    pg.check("#qbDraftOn")
+
+
 def main():
     bad = 0
 
@@ -47,7 +84,8 @@ def main():
                     return route.abort()
                 n = Path(unquote(u.path)).name
                 if n == PAGE:
-                    return route.fulfill(body=(REPO / n).read_text("utf-8"), content_type="text/html")
+                    b = (REPO / n).read_text("utf-8").replace("loadDiagramIntoEditor(xmlDoc, isAppend", "window.__xml = xmlDoc; window.__built = true; loadDiagramIntoEditor(xmlDoc, isAppend")
+                    return route.fulfill(body=b, content_type="text/html")
                 if n and (REPO / n).is_file():
                     return route.fulfill(path=REPO / n, headers={"access-control-allow-origin": "*"})
                 route.abort()
@@ -97,6 +135,9 @@ def main():
             check(pg.is_visible("#qbAppend") and pg.is_visible("#qbGuess"), "%s: Options shows the two choices" % tag)
             pg.click("#qbMenu summary")
             check(pg.evaluate("!document.querySelector('#qbOpts').open && document.querySelector('#qbMenu').open"), "%s: only one menu is open at a time" % tag)
+            pg.click("#qbMenu summary")
+            if pg.locator("#qbDraft").count() and w == 1366:
+                draft_checks(pg, check, tag, idx)
             pg.close()
         br.close()
     print("\n%d problems" % bad)

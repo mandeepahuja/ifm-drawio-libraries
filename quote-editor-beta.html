@@ -6,7 +6,7 @@
 <title>BETA - ifm Architecture &amp; Quote Generator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
-<script src="diagram-engine-v2.js?v=43"></script>
+<script src="diagram-engine-v2.js?v=44"></script>
 <style>
   :root {
     --ifm-orange: #F28C28;
@@ -185,7 +185,19 @@
   .qbMenuBody .qbHelpBtns { margin: 0 0 8px; }
   .qbBody { display: grid; grid-template-columns: minmax(360px, 5fr) minmax(0, 6fr); flex: 1; min-height: 0; overflow: hidden; }
   .qbLeft { padding: 12px 18px 14px; overflow: auto; }
-  .qbRight { position: relative; border-left: 1px solid #323B4D; padding: 12px 16px 14px; overflow: auto; background: rgba(0,0,0,.14); }
+  .qbRight { position: relative; border-left: 1px solid #323B4D; padding: 12px 16px 0; overflow: hidden; background: rgba(0,0,0,.14); display: flex; flex-direction: column; min-height: 0; }
+  #qbPreview { flex: 1; min-height: 0; overflow: auto; padding-bottom: 14px; margin-top: 8px; }
+  #qbDraftWrap { flex: 0 0 44%; min-height: 180px; max-height: 340px; position: relative; border: 1px solid #323B4D; border-radius: 6px; background: #fff; overflow: hidden; }
+  #qbDraftWrap.off { display: none; }
+  #qbDraft { position: absolute; inset: 0; }
+  #qbDraft svg { width: 100%; height: 100%; display: block; }
+  #qbDraft.stale svg { opacity: .4; }
+  .qbDraftEmpty { display: flex; align-items: center; justify-content: center; height: 100%; padding: 0 24px; text-align: center; color: #64748B; font-size: 12.5px; }
+  #qbDraftBig { position: absolute; right: 8px; top: 6px; z-index: 2; background: rgba(255,255,255,.92); border: 1px solid #CBD5E1; color: #334155; border-radius: 4px; padding: 2px 8px; font-size: 11px; font-weight: 600; cursor: pointer; }
+  #qbModal .qbRight.big #qbDraftWrap { flex: 1; max-height: none; }
+  #qbModal .qbRight.big #qbPreview { display: none; }
+  #qbDraftNote { position: absolute; right: 8px; bottom: 5px; font-size: 11px; color: #64748B; background: rgba(255,255,255,.85); padding: 1px 6px; border-radius: 3px; pointer-events: none; }
+  .qbRightHead .qbHeadOpts { display: flex; gap: 14px; align-items: center; }
   .qbRightHead { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
   .qbRightHead b { font-size: 12px; color: #CBD5E1; text-transform: uppercase; letter-spacing: .04em; }
   #qbModal .qbRightHead label { display: inline-flex; align-items: center; gap: 5px; margin: 0; font-weight: 500; cursor: pointer; }
@@ -213,7 +225,9 @@
   .qbRow.open .qbMore2, #qbPreview.qbAll .qbMore2 { display: block; }
   @media (max-width: 900px) {
     .qbBody { grid-template-columns: 1fr; overflow: auto; }
-    .qbRight { border-left: 0; border-top: 1px solid #323B4D; overflow: visible; }
+    .qbRight { border-left: 0; border-top: 1px solid #323B4D; overflow: visible; display: block; }
+    #qbDraftWrap { height: 260px; flex: none; }
+    #qbPreview { overflow: visible; }
     .qbLeft { overflow: visible; }
   }
   #qbModal button.qbX { background: transparent; border: 0; color: #94A3B8; font-size: 20px; line-height: 1; padding: 0 4px; }
@@ -329,7 +343,8 @@
           </details>
         </div>
         <div class="qbRight">
-          <div class="qbRightHead"><b>Preview</b><label title="Datasheet ports and cable descriptions for every part"><input type="checkbox" id="qbShowAll" style="width:auto;margin:0;" /> Show details</label></div>
+          <div class="qbRightHead"><b>Preview</b><span class="qbHeadOpts"><label title="A draft of the diagram, laid out as it will be built"><input type="checkbox" id="qbDraftOn" checked style="width:auto;margin:0;" /> Draft diagram</label><label title="Datasheet ports and cable descriptions for every part"><input type="checkbox" id="qbShowAll" style="width:auto;margin:0;" /> Show details</label></span></div>
+          <div id="qbDraftWrap"><div id="qbDraft"><div class="qbDraftEmpty">The draft diagram appears here as you type.</div></div><button type="button" id="qbDraftBig" title="Make the draft fill the preview, and back">Enlarge</button><span id="qbDraftNote"></span></div>
           <div id="qbPreview"></div>
           <details class="qbHelp qbPanel" id="qbHelp">
         <summary>How to type it</summary>
@@ -2404,7 +2419,7 @@
     syncDetails();
     var spec = readSpec();
     var items = specToItems(spec);
-    if (!items.length) { box.innerHTML = '<div class="qbEmpty">Nothing to build yet. Enter some part numbers above.</div>'; return; }
+    if (!items.length) { box.innerHTML = '<div class="qbEmpty">Nothing to build yet. Enter some part numbers above.</div>'; clearTimeout(draftTimer); draftToken++; setDraftEmpty("The draft diagram appears here as you type."); return; }
     Promise.all([fetchCatalogIndex(), hasCables(items) ? fetchCablesIndex().catch(function () { return null; }) : Promise.resolve(null)]).then(function (loaded) {
       var idx = loaded[0], cidx = loaded[1];
       resolveItems(idx, items, spec.allowGuess);
@@ -2470,6 +2485,7 @@
         (nBad ? '<span class="qbChip bad">' + nBad + " not found</span>" : "") +
         '<span class="qbChip ' + (warns.length ? "warn" : "ok") + '">' + (warns.length ? warns.length + " to check" : "no warnings") + "</span>" + caps.join("") + "</div>";
       box.innerHTML = chips + warns.join("") + html;
+      scheduleDraft(items, idx);
     }).catch(function (e) { box.innerHTML = '<div class="qbWarn">Preview unavailable: ' + htmlEsc(e.message) + "</div>"; });
   }
 
@@ -2553,6 +2569,150 @@
     return s;
   }
 
+  // The devices of a Quick Build as the layout engine wants them (size and snap points from the library picture), and which of them may be mirrored.
+  // Shared by the build and by the draft diagram, so both lay out the same way.
+  function quickNodes(items, byLib) {
+    var eligible = {}, orient = {};
+    var nodes = items.map(function (it) {
+      var meta = it.hit && byLib[it.hit[0]] && byLib[it.hit[0]][it.hit[1]] ? extractShapeMeta(byLib[it.hit[0]][it.hit[1]]) : (it.accMeta || null);
+      it.meta = meta;
+      var isPh = !meta;
+      var npts = meta ? meta.points : (it.role === "sensor" ? [[0.5, 0.0]] : []);
+      if (meta && it.role === "sensor" && !it.acc && !it.libAcc && npts.length === 1 && npts[0][1] > 0.7) eligible[it.id] = true;
+      if (meta && !it.acc && !it.libAcc && isOrientable(it.role, meta.w, meta.h, npts.length)) orient[it.id] = true;
+      return {
+        id: it.id, label: it.token, role: it.role, loose: !!((it.acc || it.libAcc) && !it.viaId), hubId: it.hubId, viaId: it.viaId, accCable: !!(it.viaId && it.cables), masterId: it.masterId, portNo: it.portNo, pairOf: it.pairOf || null, pwrVia: it.pwrVia || null,
+        w: meta ? meta.w : 90, h: meta ? meta.h : 64,
+        points: npts,
+        placeholder: isPh
+      };
+    });
+    return { nodes: nodes, eligible: eligible, orient: orient };
+  }
+
+  // ---------------------------------------------------------------------
+  // Draft diagram: the plan the build would make, drawn in the preview as you type. The layout runs in a Web Worker (it can take a second on a big system,
+  // and typing must not stall); a newer request ends the one still running. Where a worker cannot start, it runs on the page after a pause.
+  // ---------------------------------------------------------------------
+  var draftToken = 0, draftWorker = null, draftTimer = null, draftNoWorker = false, draftLast = "";
+  function draftWorkerSource(engineUrl) {
+    return "importScripts(" + JSON.stringify(engineUrl) + ");" +
+      "self.onmessage=function(e){var m=e.data;try{var E=self.IfmEngine;if(m.portTable)E.setPortTable(m.portTable);if(m.nio&&E.setNonIoLink)E.setNonIoLink(m.nio);" +
+      "var r=E.planAutoFlip(m.nodes,m.eligible,{},{sequential:true,orient:m.orient,flip:m.flip,orientForce:m.orientForce,flipBudget:m.budget});var p=r.plan;" +
+      "self.postMessage({id:m.id,nodes:p.nodes.map(function(n){return{id:n.id,label:n.label,role:n.role,x:n.x,y:n.y,w:n.w,h:n.h,labelSide:n.labelSide||null}}),cables:p.cables.map(function(c){return{kind:c.kind,color:c.color}}),routes:E.routes(p),flipped:r.flipped});}" +
+      "catch(err){self.postMessage({id:m.id,error:String(err&&err.message||err)});}};";
+  }
+  function computeDraft(payload) {
+    function onPage() {
+      return new Promise(function (resolve, reject) {
+        setTimeout(function () {
+          try {
+            if (payload.nio && Engine.setNonIoLink) Engine.setNonIoLink(payload.nio);
+            var r = Engine.planAutoFlip(payload.nodes, payload.eligible, {}, { sequential: true, orient: payload.orient, flip: payload.flip, orientForce: payload.orientForce, flipBudget: payload.budget });
+            var p = r.plan;
+            resolve({ id: payload.id, nodes: p.nodes.map(function (n) { return { id: n.id, label: n.label, role: n.role, x: n.x, y: n.y, w: n.w, h: n.h, labelSide: n.labelSide || null }; }),
+              cables: p.cables.map(function (c) { return { kind: c.kind, color: c.color }; }), routes: Engine.routes(p), flipped: r.flipped });
+          } catch (e) { reject(e); }
+        }, 0);
+      });
+    }
+    if (draftNoWorker || typeof Worker === "undefined") return onPage();
+    return new Promise(function (resolve, reject) {
+      var w;
+      try {
+        var sc = document.querySelector('script[src*="diagram-engine"]');
+        w = new Worker(URL.createObjectURL(new Blob([draftWorkerSource(sc.src)], { type: "text/javascript" })));
+      } catch (e) { draftNoWorker = true; onPage().then(resolve, reject); return; }
+      if (draftWorker) draftWorker.terminate();
+      draftWorker = w;
+      w.onmessage = function (e) { if (draftWorker === w) draftWorker = null; w.terminate(); if (e.data && e.data.error) reject(new Error(e.data.error)); else resolve(e.data); };
+      w.onerror = function () { if (draftWorker === w) draftWorker = null; w.terminate(); draftNoWorker = true; onPage().then(resolve, reject); };
+      w.postMessage(Object.assign({ portTable: portTableCache }, payload));
+    });
+  }
+
+  function draftImage(meta) {
+    var m = meta && /image=data:image\/png,([A-Za-z0-9+\/=]+)/.exec(meta.style || "");
+    return m ? "data:image/png;base64," + m[1] : null;
+  }
+  var DRAFT_BOX = { master: "#FDE7CE", hub: "#FDE7CE", sensor: "#E8EDF3", plc: "#E2E8F0", cr: "#E2E8F0", switch: "#E2E8F0", psu: "#FFF3E0", pwrsplit: "#E2E8F0", gateway: "#E2E8F0" };
+  function drawDraft(res, metaById) {
+    var minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    res.nodes.forEach(function (n) {
+      var half = Math.max(n.w, String(n.label || "").length * 9) / 2, cx = n.x + n.w / 2;
+      minX = Math.min(minX, cx - half); maxX = Math.max(maxX, cx + half); minY = Math.min(minY, n.y - 18); maxY = Math.max(maxY, n.y + n.h + 18);
+    });
+    res.routes.forEach(function (pl) { pl.forEach(function (p) { minX = Math.min(minX, p.x); minY = Math.min(minY, p.y); maxX = Math.max(maxX, p.x); maxY = Math.max(maxY, p.y); }); });
+    if (!isFinite(minX)) return "";
+    var pad = 24, vb = [Math.round(minX - pad), Math.round(minY - pad), Math.round(maxX - minX + 2 * pad), Math.round(maxY - minY + 2 * pad)];
+    var fs = Math.round(Math.max(12, Math.min(30, Math.max(vb[2], vb[3] * 1.6) / 85))), sw = Math.max(3.5, Math.round(Math.max(vb[2], vb[3] * 1.6) / 420 * 10) / 10);
+    var out = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="' + vb.join(" ") + '" preserveAspectRatio="xMidYMid meet" font-family="Segoe UI, Arial, sans-serif">';
+    res.nodes.forEach(function (n) {
+      var meta = metaById[n.id], img = draftImage(meta), st = (res.flipped && res.flipped[n.id]) || "", cx = n.x + n.w / 2, cy = n.y + n.h / 2;
+      var tr = st ? ' transform="translate(' + cx + " " + cy + ") scale(" + (st.indexOf("h") >= 0 ? -1 : 1) + " " + (st.indexOf("v") >= 0 ? -1 : 1) + ") translate(" + (-cx) + " " + (-cy) + ')"' : "";
+      out += '<g class="qbN" data-id="' + htmlEsc(n.id) + '" data-x="' + Math.round(n.x) + '" data-y="' + Math.round(n.y) + '">';
+      if (img) out += '<image href="' + img + '" x="' + n.x + '" y="' + n.y + '" width="' + n.w + '" height="' + n.h + '" preserveAspectRatio="xMidYMid meet"' + tr + "/>";
+      else out += '<rect x="' + n.x + '" y="' + n.y + '" width="' + n.w + '" height="' + n.h + '" rx="6" fill="' + (meta ? (DRAFT_BOX[n.role] || "#E8EDF3") : "#FFF3E0") + '" stroke="' + (meta ? "#64748B" : "#F28C28") + '" stroke-width="2"/>';
+      var side = n.labelSide || (n.role === "master" || n.role === "plc" || n.role === "cr" ? "top" : "bottom"), lx = cx, ly, anchor = "middle";
+      if (side === "top") ly = n.y - 5; else if (side === "bottom") ly = n.y + n.h + 14;
+      else { ly = cy + 4; lx = side === "left" ? n.x - 5 : n.x + n.w + 5; anchor = side === "left" ? "end" : "start"; }
+      out += '<text x="' + Math.round(lx) + '" y="' + Math.round(ly) + '" text-anchor="' + anchor + '" font-size="' + fs + '" font-weight="700" fill="#1A1A1A">' + htmlEsc(n.label) + "</text></g>";
+    });
+    res.routes.forEach(function (pl, i) {
+      var c = res.cables[i] || {};
+      out += '<polyline class="qbC" points="' + pl.map(function (p) { return Math.round(p.x) + "," + Math.round(p.y); }).join(" ") + '" fill="none" stroke="' + (c.color || "#2E2E2E") + '" stroke-width="' + sw + '" stroke-linejoin="round" stroke-linecap="round"/>';
+    });
+    return out + "</svg>";
+  }
+
+  function setDraftEmpty(msg) {
+    var d = document.getElementById("qbDraft");
+    d.classList.remove("stale"); d.innerHTML = '<div class="qbDraftEmpty">' + htmlEsc(msg) + "</div>"; draftLast = "";
+    document.getElementById("qbDraftNote").textContent = "";
+  }
+  function scheduleDraft(items, idx) {
+    var on = document.getElementById("qbDraftOn").checked;
+    document.getElementById("qbDraftWrap").classList.toggle("off", !on);
+    clearTimeout(draftTimer);
+    if (!on) return;
+    var d = document.getElementById("qbDraft");
+    if (draftLast) { d.innerHTML = draftLast; d.classList.add("stale"); }
+    document.getElementById("qbDraftNote").textContent = "updating...";
+    var token = ++draftToken;
+    draftTimer = setTimeout(function () {
+      var need = {};
+      items.forEach(function (it) { if (it.hit) need[it.hit[0]] = true; });
+      Promise.all(Object.keys(need).map(function (li) {
+        return fetchLibraryItems(idx.libs[Number(li)]).then(function (arr) { return { li: Number(li), arr: arr }; });
+      })).then(function (loaded) {
+        if (token !== draftToken) return null;
+        var byLib = {};
+        loaded.forEach(function (l) { byLib[l.li] = l.arr; });
+        var qn = quickNodes(items, byLib), metaById = {};
+        items.forEach(function (it) { metaById[it.id] = it.meta; });
+        return computeDraft({ id: token, nodes: qn.nodes, eligible: qn.eligible, orient: qn.orient, flip: FLIP_MODE, orientForce: SPLIT_FORCE, budget: 700, nio: idx.nio || null }).then(function (res) {
+          if (token !== draftToken) return;
+          var svg = drawDraft(res, metaById);
+          if (!svg) { setDraftEmpty("Nothing to draw yet."); return; }
+          draftLast = svg; d.innerHTML = svg; d.classList.remove("stale");
+          document.getElementById("qbDraftNote").textContent = res.nodes.length + " devices";
+        });
+      }).catch(function (e) {
+        if (token !== draftToken) return;
+        d.classList.add("stale"); document.getElementById("qbDraftNote").textContent = "draft unavailable";
+      });
+    }, 450);
+  }
+  document.getElementById("qbDraftBig").addEventListener("click", function () {
+    var big = document.querySelector(".qbRight").classList.toggle("big");
+    this.textContent = big ? "Back to list" : "Enlarge";
+  });
+  document.getElementById("qbDraftOn").addEventListener("change", function () {
+    try { localStorage.setItem("ifm_qb_draft", this.checked ? "1" : "0"); } catch (e) { /* ignore */ }
+    renderPreview();
+  });
+  try { if (localStorage.getItem("ifm_qb_draft") === "0") document.getElementById("qbDraftOn").checked = false; } catch (e) { /* storage blocked */ }
+
   function buildQuickDiagram(spec, existingXmlToAppend) {
     var items = specToItems(spec);
     var titleText = (spec.title || "IO-Link System Architecture").trim();
@@ -2582,21 +2742,8 @@
         var byLib = {};
         loaded.forEach(function (l) { if (l && l.arr) byLib[l.li] = l.arr; });
 
-        var eligible = {}, orient = {};
-        var nodes = items.map(function (it) {
-          var meta = it.hit && byLib[it.hit[0]] && byLib[it.hit[0]][it.hit[1]] ? extractShapeMeta(byLib[it.hit[0]][it.hit[1]]) : (it.accMeta || null);
-          it.meta = meta;
-          var isPh = !meta;
-          var npts = meta ? meta.points : (it.role === "sensor" ? [[0.5, 0.0]] : []);
-          if (meta && it.role === "sensor" && !it.acc && !it.libAcc && npts.length === 1 && npts[0][1] > 0.7) eligible[it.id] = true;
-          if (meta && !it.acc && !it.libAcc && isOrientable(it.role, meta.w, meta.h, npts.length)) orient[it.id] = true;
-          return {
-            id: it.id, label: it.token, role: it.role, loose: !!((it.acc || it.libAcc) && !it.viaId), hubId: it.hubId, viaId: it.viaId, accCable: !!(it.viaId && it.cables), masterId: it.masterId, portNo: it.portNo, pairOf: it.pairOf || null, pwrVia: it.pwrVia || null,
-            w: meta ? meta.w : 90, h: meta ? meta.h : 64,
-            points: npts,
-            placeholder: isPh
-          };
-        });
+        var qn = quickNodes(items, byLib);
+        var eligible = qn.eligible, orient = qn.orient, nodes = qn.nodes;
         var choice = planWithFlipChoice(nodes, eligible, {}, { sequential: true, orient: orient });
         var plan = choice.plan, flipped = choice.flipped;
 
