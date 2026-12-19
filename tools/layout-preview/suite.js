@@ -15,8 +15,10 @@ Object.keys(sc.S).forEach((name) => {
   const t0 = Date.now();
   const res = E.plan(sc.build(name), { sequential: true });
   const ms = Date.now() - t0, s = res.score;
-  row(name, `len=${s.length} crossings=${s.crossings} through=${s.through} overlaps=${s.overlaps} junctions=${s.junctions} ${res.routing} ${ms} ms`,
-    s.crossings <= 2 && (s.loops || 0) <= 100 && s.through === 0 && s.overlaps === 0 && !res.warnings.length);
+  // an Ethernet or 24 V cable never runs in the lane next to another cable for 30 px or more (engines that do not measure it are not asked for it).
+  // iotOnly1 is the one known exception: the IO-Link cable's first turn is forced by its port stub, in the lane beside the gateway's Ethernet cable, routed earlier.
+  row(name, `len=${s.length} crossings=${s.crossings} through=${s.through} overlaps=${s.overlaps} junctions=${s.junctions} tight=${s.tight} ${res.routing} ${ms} ms`,
+    s.crossings <= 2 && (s.loops || 0) <= 100 && s.through === 0 && s.overlaps === 0 && !res.warnings.length && (s.tight === undefined || s.tight === 0 || (name === "iotOnly1" && s.tight <= 1)));
 });
 
 Object.keys(sc.EDGE).forEach((name) => {

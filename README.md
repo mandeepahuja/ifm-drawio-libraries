@@ -66,6 +66,10 @@ Two panes: inputs left, result right; the Build button and the two menus (**Star
 
 Guards: `python tools/scenarios/check_quickbuild_layout.py [page]` (the window fits a laptop, Build in view, nothing resizes, the help is on demand, the draft shows every device and cable and puts each device where the build puts it) and `python tools/scenarios/check_quickbuild_ports.py [page]` (writing the text back from the cards is lossless for every guide example and scenario; every scenario builds the same drawing after the cards have written it back; the cards, Tab between boxes, add and remove a master).
 
+## Cables that run too close together
+
+Cables are routed on a 10 px grid, and until v56 a cable in the lane next to another's cost nothing, so a 24 V cable and the Ethernet cable (or two 24 V cables) often ran side by side with 6 px of air round each. The router now charges `PAR1` (15) per cell for running in the lane next to another cable's (and `PAR2`, 0, two lanes over) when an Ethernet or 24 V cable is one of the two, cables of the same net included; the layout score counts **tight pairs** (two stretches closer than 16 px for 30 px or more, one of them Ethernet or 24 V) at `TIGHT_COST` 800 each. Sensor cables are left out on purpose: the cables of a hub nest side by side by nature, and spreading them made the hub examples cross. The judge counts them independently (`node tools/layout-preview/loops_report.js`, "tight parallel pairs"; the named-system gate fails a system with more than the live engine), `suite.js` requires 0 (one known exception, `iotOnly1`). On 120 random systems: Ethernet/24 V pairs closer than 16 px fell from 150 in 77 systems to 45 in 25 (Ethernet beside 24 V from 53 to 2), at 1.27 to 1.31 ugly cables per system and the same crossings and loops. What is left is mostly two 24 V cables and pairs whose first turn is forced by a port stub. `TUNE_PAR1`, `TUNE_PAR2`, `TUNE_TIGHT` sweep the weights.
+
 ## Updates
 New sensors and devices added to existing `.xml` libraries sync automatically — no need to repeat setup.
 

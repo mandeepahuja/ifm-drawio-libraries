@@ -1642,7 +1642,20 @@
       var o = Math.max(0, lo[0] - mn[0] - LOOP_MARGIN) + Math.max(0, mn[1] - lo[1] - LOOP_MARGIN) + Math.max(0, lo[2] - mn[2] - LOOP_MARGIN) + Math.max(0, mn[3] - lo[3] - LOOP_MARGIN);
       if (o > 0) { loops += o; loopCables++; }
     });
-    var crossings = 0, soft = 0, mixed = 0, through = 0, overlaps = 0;
+    var crossings = 0, soft = 0, mixed = 0, through = 0, overlaps = 0, tight = 0;
+    // tight: stretches of two different cables, one of them Ethernet or 24 V, that run parallel closer than TIGHT_GAP px for TIGHT_LEN px or more (the same line is a bus or an overlap, counted elsewhere)
+    for (i = 0; i < segs.length; i++) {
+      for (j = i + 1; j < segs.length; j++) {
+        if (segs[i].ci === segs[j].ci || horiz(segs[i]) !== horiz(segs[j])) continue;
+        var ki = res.cables[segs[i].ci].kind, kj = res.cables[segs[j].ci].kind;
+        if (ki !== "eth" && ki !== "pwr" && kj !== "eth" && kj !== "pwr") continue;      // sensor cables nest side by side by nature
+        var hz = horiz(segs[i]), gap = hz ? Math.abs(segs[i].a.y - segs[j].a.y) : Math.abs(segs[i].a.x - segs[j].a.x);
+        if (gap < 0.5 || gap > TIGHT_GAP) continue;
+        var l1 = hz ? Math.min(segs[i].a.x, segs[i].b.x) : Math.min(segs[i].a.y, segs[i].b.y), h1 = hz ? Math.max(segs[i].a.x, segs[i].b.x) : Math.max(segs[i].a.y, segs[i].b.y);
+        var l2 = hz ? Math.min(segs[j].a.x, segs[j].b.x) : Math.min(segs[j].a.y, segs[j].b.y), h2 = hz ? Math.max(segs[j].a.x, segs[j].b.x) : Math.max(segs[j].a.y, segs[j].b.y);
+        if (Math.min(h1, h2) - Math.max(l1, l2) >= TIGHT_LEN) tight++;
+      }
+    }
     for (i = 0; i < segs.length; i++) {
       for (j = i + 1; j < segs.length; j++) {
         if (segs[i].ci === segs[j].ci || horiz(segs[i]) === horiz(segs[j])) continue;
@@ -1691,8 +1704,8 @@
     // the diagram is shown on a 16:9 slide: the smaller it has to be shrunk to fit, the harder it is to read
     var fit = Math.min(1, 1280 / res.bounds.w, 720 / res.bounds.h);
     return {
-      length: Math.round(length), detour: Math.round(detour), wiggle: wiggle, loops: Math.round(loops), loopCables: loopCables, crossings: crossings, junctions: soft + mixed, through: through, overlaps: overlaps, labels: labels, order: order, area: Math.round(area), fit: Math.round(fit * 100) / 100,
-      cost: CROSS_COST * crossings + 6000 * (through + overlaps) + 1800 * labels + ORDER_COST * order - (res.tiered ? TIER_BONUS : 0) + 600 * soft + 150 * mixed + LOOP_COST * loops + DETOUR_COST * detour + BEND_COST * wiggle + length + 0.0004 * area + 6000 * (1 - fit)
+      length: Math.round(length), detour: Math.round(detour), wiggle: wiggle, loops: Math.round(loops), loopCables: loopCables, crossings: crossings, junctions: soft + mixed, through: through, overlaps: overlaps, labels: labels, order: order, tight: tight, area: Math.round(area), fit: Math.round(fit * 100) / 100,
+      cost: CROSS_COST * crossings + 6000 * (through + overlaps) + 1800 * labels + ORDER_COST * order + TIGHT_COST * tight - (res.tiered ? TIER_BONUS : 0) + 600 * soft + 150 * mixed + LOOP_COST * loops + DETOUR_COST * detour + BEND_COST * wiggle + length + 0.0004 * area + 6000 * (1 - fit)
     };
   }
 
@@ -1743,9 +1756,12 @@
   // that are already routed. Devices are obstacles; ports are entered along their own direction.
   // ------------------------------------------------------------------
   var GRID = 10, TURN = 40, CROSS = 400, SOFT_CROSS = 20, OVERLAP = 1500, STUB = 14, NEAR = 22, CLEAR = 8;
+  // a cable running in the lane next to another cable's (10 px, so 6 px of air round a 4 px cable) or two lanes over (20 px) costs extra per cell: parallel cables
+  // keep a gap where there is room. Cables of the same net (the Ethernet bus, the 24 V bus) may still share one lane, but not sit in neighbouring ones.
+  var PAR1 = 15, PAR2 = 0;
   // cost of one crossing of two cables in the layout score (the router's own CROSS is the same idea, in grid steps). A crossing is drawn as a hop (the page
   // gives every cable jumpStyle=arc), so it is a small blemish, not a fault: what it must be worth is the detour a cable would otherwise make round a device.
-  var CROSS_COST = 900, LOOP_COST = 20, LOOP_MARGIN = 40, DETOUR_COST = 2, BEND_COST = 40, DETOUR_FREE = 80, BENDS_FREE = 3, ORDER_COST = 500, TIER_BONUS = 3500, FORCE_TOP = null;
+  var CROSS_COST = 900, LOOP_COST = 20, LOOP_MARGIN = 40, DETOUR_COST = 2, BEND_COST = 40, DETOUR_FREE = 80, BENDS_FREE = 3, ORDER_COST = 500, TIER_BONUS = 3500, TIGHT_COST = 800, TIGHT_GAP = 16, TIGHT_LEN = 30, FORCE_TOP = null;
   function setTune(o) {
     if (o.cross != null) CROSS = o.cross;
     if (o.crossCost != null) CROSS_COST = o.crossCost;
@@ -1754,6 +1770,9 @@
     if (o.detourCost != null) DETOUR_COST = o.detourCost;
     if (o.bendCost != null) BEND_COST = o.bendCost;
     if (o.forceTop !== undefined) FORCE_TOP = o.forceTop;
+    if (o.par1 != null) PAR1 = o.par1;
+    if (o.par2 != null) PAR2 = o.par2;
+    if (o.tightCost != null) TIGHT_COST = o.tightCost;
   }
   var DX = [1, 0, -1, 0], DY = [0, 1, 0, -1]; // east, south, west, north
   function dirIndex(name) { return name === "east" ? 0 : name === "south" ? 1 : name === "west" ? 2 : 3; }
@@ -1872,6 +1891,17 @@
           } else {
             if (useH[ncell] && useH[ncell] !== net) step += crossOf(useH[ncell]);
             if (useV[ncell] && useV[ncell] !== net) step += OVERLAP;
+          }
+          // parallel neighbours: for a move along a row, the rows above and below (a move along a column: the columns beside) that another net uses in the same direction
+          // (only where an Ethernet or 24 V cable is one of the two: the sensor cables of a hub nest in neighbouring lanes by nature)
+          var use = nd === 0 || nd === 2 ? useH : useV, o1 = nd === 0 || nd === 2 ? W : 1;
+          if (PAR1 || PAR2) {
+            var inb = nd === 0 || nd === 2 ? ny : nx, lim = nd === 0 || nd === 2 ? H : W, a1 = inb - 1 >= 0 ? use[ncell - o1] : 0, b1 = inb + 1 < lim ? use[ncell + o1] : 0;
+            if (a1 || b1) { if (net <= 2 || (a1 && a1 <= 2) || (b1 && b1 <= 2)) step += PAR1; }
+            else {
+              var a2 = inb - 2 >= 0 ? use[ncell - 2 * o1] : 0, b2 = inb + 2 < lim ? use[ncell + 2 * o1] : 0;
+              if (((a2 && a2 !== net) || (b2 && b2 !== net)) && (net <= 2 || (a2 && a2 <= 2) || (b2 && b2 <= 2))) step += PAR2;
+            }
           }
           var ns = ncell * 4 + nd, ng = g + step;
           if (ng < dist[ns]) {
