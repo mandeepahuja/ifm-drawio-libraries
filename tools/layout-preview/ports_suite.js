@@ -233,6 +233,13 @@ const has = (r, re) => r.warnings.some((w) => re.test(w));
   check("818405: a second L-coded master stays on the supply, warned", fed.filter((s) => s === sp3.id).length === 1 && fed.filter((s) => s === psu3.id).length === 1 &&
     has(r3, /818405 has one L-coded pass-through socket: AL1422 is powered straight from DN4237/), r3.warnings.join(" | ").slice(0, 160));
   check("818405 / 818182: classified as power splitters", E.classifyLabel("818405") === "pwrsplit" && E.classifyLabel("818182") === "pwrsplit");
+  // two splitters typed side by side (no brackets): each is fed from the supply, the second never takes over the first one's input, and each takes its own
+  // supply socket (the DN4237 has two: Ch1/Ch2 and Ch3/Ch4)
+  const y = n("E12787", "pwrsplit"), b = n("818405", "pwrsplit"), psu4 = n("DN4237", "psu");
+  const r4 = plan([n("CONTROLLOGIX", "plc"), psu4, y, b, n("AL1422", "master"), n("AL1422", "master"), n("AL1322", "master")]);
+  const toY = r4.cables.filter((c) => c.kind === "pwr" && c.tgt === y.id)[0], toB = r4.cables.filter((c) => c.kind === "pwr" && c.tgt === b.id)[0];
+  check("E12787 + 818405 unbracketed: both fed from the supply", !!toY && toY.src === psu4.id && !!toB && toB.src === psu4.id, `E12787 from ${toY && toY.src}, 818405 from ${toB && toB.src}`);
+  check("E12787 + 818405 unbracketed: on different supply sockets", toY && toB && (toY.ex !== toB.ex || toY.ey !== toB.ey), toY && toB ? `${toY.ex},${toY.ey} / ${toB.ex},${toB.ey}` : "");
 }
 // the outputs of a distributor are handed out by where the devices sit: an output leaves on the side its device is on, so a cable never turns back round the module
 {

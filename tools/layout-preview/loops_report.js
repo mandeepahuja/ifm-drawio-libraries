@@ -6,6 +6,7 @@ const fs = require("fs"), path = require("path");
 const E = require(process.env.ENGINE || path.join(__dirname, "..", "..", "diagram-engine-v2.js"));
 E.setPortTable(JSON.parse(fs.readFileSync(path.join(__dirname, "..", "..", "ports-table.json"), "utf8")).p);
 if (E.setTune && (process.env.TUNE_PAR1 || process.env.TUNE_PAR2 || process.env.TUNE_TIGHT)) E.setTune({ par1: process.env.TUNE_PAR1 != null ? +process.env.TUNE_PAR1 : undefined, par2: process.env.TUNE_PAR2 != null ? +process.env.TUNE_PAR2 : undefined, tightCost: process.env.TUNE_TIGHT != null ? +process.env.TUNE_TIGHT : undefined });
+if (E.setTune && process.env.TUNE_PWRNET) E.setTune({ pwrNet: +process.env.TUNE_PWRNET });
 if (E.setTune && process.env.TUNE_AUXTOP) E.setTune({ auxTop: process.env.TUNE_AUXTOP === "1" });
 if (E.setTune && process.env.TUNE_TOP) E.setTune({ forceTop: process.env.TUNE_TOP === 'true' ? true : false });
 if (E.setTune && (process.env.TUNE_CROSS || process.env.TUNE_COST || process.env.TUNE_LOOP || process.env.TUNE_DETOUR || process.env.TUNE_BEND)) E.setTune({ cross: +process.env.TUNE_CROSS || undefined, crossCost: +process.env.TUNE_COST || undefined, detourCost: process.env.TUNE_DETOUR != null ? +process.env.TUNE_DETOUR : undefined, bendCost: process.env.TUNE_BEND != null ? +process.env.TUNE_BEND : undefined, loopCost: process.env.TUNE_LOOP != null ? +process.env.TUNE_LOOP : undefined });
@@ -44,7 +45,7 @@ function simplify(pl) {
   return out;
 }
 const TIGHT = 16, TIGHTLEN = 30;
-function tightPairs(polys, kinds) {
+function tightPairs(polys, kinds, srcs) {
   const segs = [];
   polys.forEach((pl, ci) => { for (let i = 1; i < pl.length; i++) { const a = pl[i - 1], b = pl[i]; if (Math.abs(a.x - b.x) < 0.5 && Math.abs(a.y - b.y) < 0.5) continue; segs.push({ ci, h: Math.abs(a.y - b.y) < 0.5, c: Math.abs(a.y - b.y) < 0.5 ? a.y : a.x, lo: Math.min(Math.abs(a.y - b.y) < 0.5 ? a.x : a.y, Math.abs(a.y - b.y) < 0.5 ? b.x : b.y), hi: Math.max(Math.abs(a.y - b.y) < 0.5 ? a.x : a.y, Math.abs(a.y - b.y) < 0.5 ? b.x : b.y) }); } });
   let n = 0;
@@ -54,6 +55,7 @@ function tightPairs(polys, kinds) {
     const gap = Math.abs(p.c - q.c);
     if (gap < 0.5 || gap > TIGHT) continue;                    // the same line is a shared bus (or an overlap, counted elsewhere)
     if (kinds && !/^(eth|pwr)$/.test(kinds[p.ci]) && !/^(eth|pwr)$/.test(kinds[q.ci])) continue;   // sensor cables nest side by side by nature
+    if (kinds && srcs && kinds[p.ci] === "pwr" && kinds[q.ci] === "pwr" && srcs[p.ci] === srcs[q.ci]) continue;   // two 24 V cables of one device (neighbouring sockets)
     if (Math.min(p.hi, q.hi) - Math.max(p.lo, q.lo) >= TIGHTLEN) {
       n++;
       if (kinds) { const k = [kinds[p.ci], kinds[q.ci]].sort().join("/"); global.__tk = global.__tk || {}; global.__tk[k] = (global.__tk[k] || 0) + 1; }
@@ -65,7 +67,7 @@ const KIND = {}, WHY = {}, SENS = {};
 function loopsOfWith(Eng, nodes) {
   const res = Eng.plan(nodes, { sequential: true });
   let ugly = 0, loops = 0, excess = 0, bends = 0;
-  const tightN = tightPairs(Eng.routes(res).map(simplify), res.cables.map((c) => c.kind));
+  const tightN = tightPairs(Eng.routes(res).map(simplify), res.cables.map((c) => c.kind), res.cables.map((c) => c.src));
   Eng.routes(res).map(simplify).forEach((pl) => {
     const a = pl[0], b = pl[pl.length - 1], x0 = Math.min(a.x, b.x), x1 = Math.max(a.x, b.x), y0 = Math.min(a.y, b.y), y1 = Math.max(a.y, b.y);
     const ex = [x0 - Math.min(...pl.map((p) => p.x)), Math.max(...pl.map((p) => p.x)) - x1, y0 - Math.min(...pl.map((p) => p.y)), Math.max(...pl.map((p) => p.y)) - y1];
@@ -98,7 +100,7 @@ function loopsOf(res) {
     }
     sum += o; if (o > 0) cnt++; worst = Math.max(worst, o); bends += Math.max(0, pl.length - 2); len += l; excess += Math.max(0, l - (Math.abs(a.x - b.x) + Math.abs(a.y - b.y)));
   });
-  const tight = tightPairs(E.routes(res).map(simplify), res.cables.map((c) => c.kind));
+  const tight = tightPairs(E.routes(res).map(simplify), res.cables.map((c) => c.kind), res.cables.map((c) => c.src));
   global.__tight = (global.__tight || 0) + tight; global.__tightSys = (global.__tightSys || 0) + (tight ? 1 : 0);
   return { ugly, loops: Math.round(sum), loopCables: cnt, worst: Math.round(worst), bends, excess: Math.round(excess), cables: res.cables.length, tight };
 }
