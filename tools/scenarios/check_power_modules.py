@@ -114,8 +114,20 @@ with sync_playwright() as pw:
     w = preview(pg, "CONTROLLOGIX", "DN4218, AC2950(AL1322, AL1322, AL1322, AL1322, AL1322)", "", "")
     check("AC2950: five devices on four outputs are warned", any("AC2950 has 4 outputs, but 5 devices are listed under it" in t for t in w), w)
 
+    # Banner L-to-A splitters (third-party library): an L-coded supply, A-coded drops, the L-coded device on the pass-through
+    x5, rows5, warns = build(pg, "CONTROLLOGIX", "DN4237, 818182(AL1322(PN2094), AL1322, AL2605(PN2094))", "", "")
+    f = feeds(x5)
+    check("818182: DN4237 feeds it, it feeds both masters and the hub AUX", f.get("DN4237") == ["818182"] and f.get("818182") == ["AL1322", "AL1322", "AL2605"], f)
+    check("818182: no coding warning", not any("coded" in w for w in warns), warns)
+    check("818182: drawn with its library picture", bool(re.search(r'value="818182" style="[^"]*image=data:image/png', x5)))
+    match = pg.evaluate("Array.from(document.querySelectorAll('#qbPreview .qbTable tr')).filter(r => r.cells[1] && r.cells[1].innerText.trim() === '818182').map(r => r.cells[3].innerText)")
+    check("818182: the preview matches it to the Banner library entry", any("Banner R95" in m for m in match), match)
+    x6, rows, warns = build(pg, "CONTROLLOGIX", "DN4237, 818405(AL1322, AL1422)", "", "PN2094")
+    f = feeds(x6)
+    check("818405: feeds the A-coded and the L-coded master, no coding warning", f.get("818405") == ["AL1322", "AL1422"] and not any("coded" in w for w in warns), (f, warns))
+
     # Auto-Wire gives the same wiring back
-    for name, x in (("automatic", x1), ("listed", x2), ("EBF017", x3)):
+    for name, x in (("automatic", x1), ("listed", x2), ("EBF017", x3), ("818182", x5), ("818405", x6)):
         out = autowire(pg, x)
         check("Auto-Wire keeps the 24 V wiring (%s)" % name, feeds(out) == feeds(x), (feeds(x), feeds(out)))
 

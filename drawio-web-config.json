@@ -101,6 +101,12 @@
             },
             {
               "title": {
+                "main": "Third-party - Power distribution"
+              },
+              "url": "https://mandeepahuja.github.io/ifm-drawio-libraries/Third-party%20-%20Power%20distribution.xml"
+            },
+            {
+              "title": {
                 "main": "ifm - Cables & connectors"
               },
               "url": "https://mandeepahuja.github.io/ifm-drawio-libraries/ifm%20-%20Cables%20%26%20connectors.xml"

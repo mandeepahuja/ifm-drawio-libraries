@@ -6,7 +6,7 @@
 <title>BETA - ifm Architecture &amp; Quote Generator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
-<script src="diagram-engine-v2.js?v=49"></script>
+<script src="diagram-engine-v2.js?v=50"></script>
 <style>
   :root {
     --ifm-orange: #F28C28;
@@ -539,6 +539,7 @@
     "ifm - Mobile automation.xml",
     "ifm - Display, signalling & converters.xml",
     "ifm - Power supplies & distribution.xml",
+    "Third-party - Power distribution.xml",
     "ifm - Cables & connectors.xml",
     "ifm - Starter kits.xml",
     "ifm - M12 cables.xml",
@@ -1465,7 +1466,8 @@
   // Small devices whose ports can face any way (a power splitter) are mirrored (flipH / flipV) when that gives the cleaner drawing; ?flipsplit=0 switches it off.
   var SPLIT_FLIP = !/[?&]flipsplit=0\b/.test(location.search);
   var SPLIT_FORCE = (location.search.match(/[?&]flipsplit=(hv|h|v)\b/) || [])[1] || "";
-  function isOrientable(role, w, h, nPoints) { return SPLIT_FLIP && role === "pwrsplit" && nPoints >= 2 && w <= 100 && h <= 100; }
+  // small splitters lying flat (E12787 / E12788, the Banner L-to-A blocks): the tall distribution modules (69 x 175 px and more) keep their orientation
+  function isOrientable(role, w, h, nPoints) { return SPLIT_FLIP && role === "pwrsplit" && nPoints >= 2 && w <= 170 && h <= 100; }
   function flipState(v) { return v === true ? "v" : (v || ""); }
   function flipStyle(v) { var st = flipState(v); return (st.indexOf("h") >= 0 ? "flipH=1;" : "") + (st.indexOf("v") >= 0 ? "flipV=1;" : ""); }
   // the cable ends on mirrored pictures: draw.io mirrors the stored point, so the unmirrored coordinate is written
@@ -2321,7 +2323,8 @@
     if (T.inp) parts.push("IO-Link in (M12 " + T.inp.c + (T.need ? ", needs a Class " + T.need + " master port" : "") + ")");
     if (T.pin) parts.push("24 V in (" + sock(T.pin.c) + ")" + (T.pout ? ", out (" + sock(T.pout.c) + ")" : ""));
     if (T.aux) parts.push("AUX 24 V (M12 " + T.aux.c + ")");
-    if (T.outs) parts.push(T.outs.n + " output socket" + (T.outs.n === 1 ? "" : "s") + " (M12 " + T.outs.c + ")");
+    if (T.outs) parts.push(T.outs.n + " output socket" + (T.outs.n === 1 ? "" : "s") + " (M12 " + T.outs.c + (T.outs.pins ? ", pins " + T.outs.pins : "") + ")");
+    if (T.thru) parts.push("pass-through socket (M12 " + T.thru.c + ")");
     if (T.io) {
       // the ports and what the pins of each carry, as the datasheet gives them
       var gs = T.io.g || [], at = 0, segs = [], sg = [];

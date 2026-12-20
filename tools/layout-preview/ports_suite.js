@@ -210,6 +210,30 @@ const has = (r, re) => r.warnings.some((w) => re.test(w));
   const r2 = plan([n("CONTROLLOGIX", "plc"), n("AC2950", "pwrsplit"), n("AL1340", "master")]);
   check("AC2950 with no supply: says it needs one", has(r2, /AC2950 needs a 24 V power supply/));
 }
+// Banner 818405 / 818182: L-coded plug in, A-coded drops, an L-coded pass-through socket (the last snap point)
+{
+  const outOf = (r, sp, m) => { const c = r.cables.filter((x) => x.kind === "pwr" && x.tgt === m.id)[0]; return c && c.src === sp.id ? sp.points.findIndex((p) => Math.abs(p[0] - c.ex) < 0.001 && Math.abs(p[1] - c.ey) < 0.001) : -1; };
+  // an L-coded supply steps down to A-coded masters through the drops: no coding warning
+  const sp = n("818182", "pwrsplit"), psu = n("DN4237", "psu"), ms = [0, 1, 2, 3].map(() => n("AL1322", "master", { pwrVia: sp.id }));
+  const r = plan([n("CONTROLLOGIX", "plc"), psu, sp].concat(ms));
+  const toSp = r.cables.filter((c) => c.kind === "pwr" && c.tgt === sp.id)[0];
+  check("818182: the L-coded supply feeds the splitter", !!toSp && toSp.src === psu.id);
+  const outs = ms.map((m) => outOf(r, sp, m));
+  check("818182: four A-coded masters on the four drops", outs.every((i) => i >= 1 && i <= 4) && new Set(outs).size === 4, "snap points " + outs.join(","));
+  check("818182: L in, A out, no coding warning", !has(r, /-coded/), r.warnings.join(" | ").slice(0, 160));
+  // an L-coded master takes the pass-through, the A-coded ones the drops; a second L-coded master stays on the supply
+  const sp2 = n("818405", "pwrsplit"), psu2 = n("DN4237", "psu"), a1 = n("AL1322", "master", { pwrVia: sp2.id }), l1 = n("AL1422", "master", { pwrVia: sp2.id }), a2 = n("AL1322", "master", { pwrVia: sp2.id });
+  const r2 = plan([n("CONTROLLOGIX", "plc"), psu2, sp2, a1, l1, a2]);
+  check("818405: the L-coded master is on the pass-through", outOf(r2, sp2, l1) === 3, "snap point " + outOf(r2, sp2, l1));
+  check("818405: the A-coded masters are on the drops", [outOf(r2, sp2, a1), outOf(r2, sp2, a2)].sort().join() === "1,2");
+  check("818405: no coding warning", !has(r2, /-coded outputs/), r2.warnings.join(" | ").slice(0, 160));
+  const sp3 = n("818405", "pwrsplit"), psu3 = n("DN4237", "psu"), l2 = n("AL1422", "master", { pwrVia: sp3.id }), l3 = n("AL1422", "master", { pwrVia: sp3.id });
+  const r3 = plan([n("CONTROLLOGIX", "plc"), psu3, sp3, l2, l3]);
+  const fed = [l2, l3].map((m) => r3.cables.filter((c) => c.kind === "pwr" && c.tgt === m.id)[0]).map((c) => c && c.src);
+  check("818405: a second L-coded master stays on the supply, warned", fed.filter((s) => s === sp3.id).length === 1 && fed.filter((s) => s === psu3.id).length === 1 &&
+    has(r3, /818405 has one L-coded pass-through socket: AL1422 is powered straight from DN4237/), r3.warnings.join(" | ").slice(0, 160));
+  check("818405 / 818182: classified as power splitters", E.classifyLabel("818405") === "pwrsplit" && E.classifyLabel("818182") === "pwrsplit");
+}
 // the outputs of a distributor are handed out by where the devices sit: an output leaves on the side its device is on, so a cable never turns back round the module
 {
   const sp = n("AC2951", "pwrsplit"), l = [n("CONTROLLOGIX", "plc"), n("DN4218", "psu"), sp];

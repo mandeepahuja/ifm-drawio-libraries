@@ -13,9 +13,13 @@ right cable; the picture only tells where the sockets are drawn.
   io    {"n": ports, "c": coding, "cls": "BBBBAAAA" (master; X = either, set per port), "spp": signal pins per port,
          "fn": "IIIIOOOO" (I = input port, O = output port, B = both), "ai": pin carrying the analog input, "pins": {pin: text}}
   outs  {"n": sockets, "c": coding}   output sockets of a power supply
+  thru  {"c": coding}                 pass-through socket of a power splitter (third-party L-to-A splitters: the last snap point of the picture)
   cap   {"di","do","ai","ao"}         signals of the whole part (product page)
   need  "A" | "B"                     master port class a hub needs
   warn  things the reader could not decide: review these by hand (an empty coding is "?", never guessed)
+
+Third-party parts have no ifm datasheet: their entries are hand-entered from the maker's manual in third_party_ports.json (add_third_party_power.py) and
+merged in here, so a rebuild keeps them.
 
 usage:  python build_ports_table.py     (reads ports-map.json, writes ports-table.json in the repository root)
 """
@@ -304,6 +308,9 @@ def build(part, v):
 def main():
     m = json.loads((HERE / "ports-map.json").read_text(encoding="utf-8"))
     table = {p: build(p, v) for p, v in m["p"].items()}
+    tp = HERE / "third_party_ports.json"
+    if tp.exists():
+        table.update(json.loads(tp.read_text(encoding="utf-8")))
     (REPO / "ports-table.json").write_text(json.dumps({"asof": m["asof"], "p": table}, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     warned = [p for p, v in table.items() if v.get("warn")]
     print(len(table), "parts,", len(warned), "with something to review by hand")

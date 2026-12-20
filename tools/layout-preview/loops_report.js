@@ -27,7 +27,7 @@ const PLAN = (nodes) => {
   const el = {}, orient = {};
   nodes.forEach((n) => {
     if (process.env.FLIP === "auto" && n.role === "sensor" && n.points.length === 1 && n.points[0][1] > 0.7) el[n.id] = true;
-    if (process.env.ORIENT === "1" && n.role === "pwrsplit" && n.w <= 100 && n.h <= 100 && n.points.length >= 2) orient[n.id] = true;
+    if (process.env.ORIENT === "1" && n.role === "pwrsplit" && n.w <= 170 && n.h <= 100 && n.points.length >= 2) orient[n.id] = true;
   });
   const r = E.planAutoFlip(nodes, el, {}, { sequential: true, flip: process.env.FLIP === "auto" ? "auto" : "0", orient });
   global.__flips = (global.__flips || 0) + Object.keys(r.flipped).length;

@@ -1,0 +1,51 @@
+{
+ "818405": {
+  "t": "pdm",
+  "title": "power splitter, L-code to A-code (Banner R50)",
+  "pin": {
+   "c": "L",
+   "k": 5
+  },
+  "outs": {
+   "n": 2,
+   "c": "A",
+   "k": 4
+  },
+  "thru": {
+   "c": "L",
+   "k": 5
+  },
+  "cap": {
+   "di": 0,
+   "do": 0,
+   "ai": 0,
+   "ao": 0
+  },
+  "src": "Banner manual 247576"
+ },
+ "818182": {
+  "t": "pdm",
+  "title": "power splitter, L-code to A-code (Banner R95)",
+  "pin": {
+   "c": "L",
+   "k": 5
+  },
+  "outs": {
+   "n": 4,
+   "c": "A",
+   "k": 4,
+   "pins": "1, 3"
+  },
+  "thru": {
+   "c": "L",
+   "k": 5
+  },
+  "cap": {
+   "di": 0,
+   "do": 0,
+   "ai": 0,
+   "ao": 0
+  },
+  "src": "Banner manual 253886"
+ }
+}
