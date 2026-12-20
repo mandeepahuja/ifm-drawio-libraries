@@ -6,6 +6,7 @@ const fs = require("fs"), path = require("path");
 const E = require(process.env.ENGINE || path.join(__dirname, "..", "..", "diagram-engine-v2.js"));
 E.setPortTable(JSON.parse(fs.readFileSync(path.join(__dirname, "..", "..", "ports-table.json"), "utf8")).p);
 if (E.setTune && (process.env.TUNE_PAR1 || process.env.TUNE_PAR2 || process.env.TUNE_TIGHT)) E.setTune({ par1: process.env.TUNE_PAR1 != null ? +process.env.TUNE_PAR1 : undefined, par2: process.env.TUNE_PAR2 != null ? +process.env.TUNE_PAR2 : undefined, tightCost: process.env.TUNE_TIGHT != null ? +process.env.TUNE_TIGHT : undefined });
+if (E.setTune && process.env.TUNE_AUXTOP) E.setTune({ auxTop: process.env.TUNE_AUXTOP === "1" });
 if (E.setTune && process.env.TUNE_TOP) E.setTune({ forceTop: process.env.TUNE_TOP === 'true' ? true : false });
 if (E.setTune && (process.env.TUNE_CROSS || process.env.TUNE_COST || process.env.TUNE_LOOP || process.env.TUNE_DETOUR || process.env.TUNE_BEND)) E.setTune({ cross: +process.env.TUNE_CROSS || undefined, crossCost: +process.env.TUNE_COST || undefined, detourCost: process.env.TUNE_DETOUR != null ? +process.env.TUNE_DETOUR : undefined, bendCost: process.env.TUNE_BEND != null ? +process.env.TUNE_BEND : undefined, loopCost: process.env.TUNE_LOOP != null ? +process.env.TUNE_LOOP : undefined });
 const shapes = JSON.parse(fs.readFileSync(path.join(__dirname, "shapes.json"), "utf8"));
@@ -164,7 +165,9 @@ for (let i = 0; i < total; i++) {
   const nodes = gen(), t0 = Date.now();
   let res; try { res = PLAN(nodes); } catch (e) { S.bad++; continue; }
   const m = loopsOf(res);
-  const want = process.env.CAUSE ? global.__hit : m.ugly >= 3;
+  if (process.env.PERSYS) console.log("sys " + i + " ugly=" + m.ugly + " loops=" + m.loops + " detour=" + m.excess);
+  // DUMPIDX=13,22: dump exactly those systems (the same random systems with another engine or setting, for a before/after render)
+  const want = process.env.DUMPIDX ? process.env.DUMPIDX.split(",").indexOf(String(i)) >= 0 : process.env.CAUSE ? global.__hit : m.ugly >= 3;
   global.__hit = false;
   if (process.env.DUMP && want && (global.__dumped = (global.__dumped || 0) + 1) <= 6) {
     fs.writeFileSync(path.join(process.env.DUMP, "ugly" + i + ".json"), JSON.stringify({ bounds: res.bounds, nodes: res.nodes.map((n) => ({ x: n.x, y: n.y, w: n.w, h: n.h, label: n.label, role: n.role })), cables: res.cables.map((c) => ({ kind: c.kind })), routes: E.routes(res), score: res.score, variant: res.variant, routing: res.routing }));

@@ -165,6 +165,13 @@
         out.ethOut = null; out.pwrIn = null; out.pwrOut = null; out.io = [];
       }
     } else if (n.role === "hub") {
+      // the AUX socket sits in the top row, level with the IO-Link input, with only the blank housing end above it: with AUXTOP its cable arrives from above
+      // like the IO-Link cable, instead of circling the hub to reach the side the socket faces
+      var auxPort = function (q, virtual) {
+        var p = { x: q[0], y: q[1], dir: AUXTOP && q[1] < 0.3 ? "north" : (q[0] < 0.5 ? "west" : "east"), m12: true };
+        if (virtual) p.virtual = true;
+        return p;
+      };
       out.inPort = len ? sidePort(pts[0]) : null;
       // the hub IN cable arrives from above, like any top-connector device
       out.entry = len ? { x: pts[0][0], y: pts[0][1], dir: "north", m12: true } : { x: 0.255, y: 0.19, dir: "north", m12: true };
@@ -181,10 +188,10 @@
       if (th && th.t === "hub" && th.io && len) {
         var base = (th.inp ? 1 : 0) + th.io.n, hasAux = !!th.aux;
         if (!hasAux && len === base) { skipTo = 1; lastPort = len - 1; }
-        else if (hasAux && len === base + 1) { skipTo = 2; lastPort = len - 1; out.aux = sidePort(pts[1]); }
+        else if (hasAux && len === base + 1) { skipTo = 2; lastPort = len - 1; out.aux = auxPort(pts[1]); }
         else if (hasAux && len === base) {
           skipTo = 1; lastPort = len - 1;
-          out.aux = { x: 1 - pts[0][0], y: pts[0][1], dir: 1 - pts[0][0] < 0.5 ? "west" : "east", m12: true, virtual: true };
+          out.aux = auxPort([1 - pts[0][0], pts[0][1]], true);
         }
       }
       for (i = skipTo; i <= lastPort; i++) out.io.push(sidePort(pts[i]));
@@ -1758,7 +1765,7 @@
   var GRID = 10, TURN = 40, CROSS = 400, SOFT_CROSS = 20, OVERLAP = 1500, STUB = 14, NEAR = 22, CLEAR = 8;
   // a cable running in the lane next to another cable's (10 px, so 6 px of air round a 4 px cable) or two lanes over (20 px) costs extra per cell: parallel cables
   // keep a gap where there is room. Cables of the same net (the Ethernet bus, the 24 V bus) may still share one lane, but not sit in neighbouring ones.
-  var PAR1 = 15, PAR2 = 0;
+  var PAR1 = 15, PAR2 = 0, AUXTOP = true;
   // cost of one crossing of two cables in the layout score (the router's own CROSS is the same idea, in grid steps). A crossing is drawn as a hop (the page
   // gives every cable jumpStyle=arc), so it is a small blemish, not a fault: what it must be worth is the detour a cable would otherwise make round a device.
   var CROSS_COST = 900, LOOP_COST = 20, LOOP_MARGIN = 40, DETOUR_COST = 2, BEND_COST = 40, DETOUR_FREE = 80, BENDS_FREE = 3, ORDER_COST = 500, TIER_BONUS = 3500, TIGHT_COST = 800, TIGHT_GAP = 16, TIGHT_LEN = 30, FORCE_TOP = null;
@@ -1772,6 +1779,7 @@
     if (o.forceTop !== undefined) FORCE_TOP = o.forceTop;
     if (o.par1 != null) PAR1 = o.par1;
     if (o.par2 != null) PAR2 = o.par2;
+    if (o.auxTop != null) AUXTOP = o.auxTop;
     if (o.tightCost != null) TIGHT_COST = o.tightCost;
   }
   var DX = [1, 0, -1, 0], DY = [0, 1, 0, -1]; // east, south, west, north
