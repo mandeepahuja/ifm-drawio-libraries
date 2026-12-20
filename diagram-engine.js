@@ -88,7 +88,9 @@
   // Splitters and Y cables of the ifm US connection-technology catalog (categories 280_030_020_010 and 280_010_020_030, 2026-12).
   // kind: "s" signal splitter (A-coded: one plug to the port, sockets A and B for two sensors; plug pin 4 goes to A and pin 2 to B),
   // "p" L-coded power splitter (one plug from the supply, two or three sockets to the devices), "x" PNI T splitter (one 8-pin sensor to two ports).
-  var SPLIT = {"E10802":["s",2,"plug 4p A, socket 3p A"],"E11566":["x",2,""],"E11569":["s",2,""],"E11696":["x",2,""],"E12269":["s",2,"plug 4p A, socket 3p A"],"AC2950":["p",4,"plug 4p A, socket 5p A"],"AC2951":["p",8,"plug 4p A, socket 5p A"],"AC5050":["p",4,"plug 4p A, socket 5p A"],"AC5051":["p",8,"plug 4p A, socket 5p A"],"EBC171":["p",7,"plug 5p L, socket 5p L"],"EBF017":["p",7,"plug 5p L, socket 5p L"],"E12787":["p",2,"plug 5p L, socket 5p L"],"E12788":["p",2,"plug 5p L, socket 5p L"],"E12789":["p",3,"plug 5p L, socket 5p L"],"EBC112":["s",2,"plug 4p A, socket 3p A"],"EBC113":["s",2,"plug 4p A, socket 3p A"],"EBC114":["s",2,"plug 5p A, socket 5p A"],"EBC115":["s",2,"plug 5p A, socket 4p A"],"EBC116":["s",2,"plug 5p A, socket 5p A"],"EBC117":["s",2,"plug 5p A, socket 4p A"],"EBC118":["s",2,"plug 4p A, socket 4p A"],"EBC162":["s",2,"plug 4p A, socket 5p A"],"EBF006":["s",2,"plug 4p A, socket 3p A"],"EBF007":["s",2,"plug 5p A, socket 5p A"],"EBF008":["s",2,"plug 5p A, socket 5p A"],"EBF009":["s",2,"plug 5p A, socket 5p A"],"EBF010":["s",2,"plug 5p A, socket 4p A"],"EBF011":["s",2,"plug 5p A, socket 5p A"],"EBF012":["s",2,"plug 4p A, socket 3p A"],"EBT006":["s",2,"plug 4p A, socket 3p A"],"EBT010":["s",2,"plug 5p A, socket 4p A"],"EBT012":["s",2,"plug 4p A, socket 3p A"]};
+  var SPLIT = {"E10802":["s",2,"plug 4p A, socket 3p A"],"E11566":["x",2,""],"E11569":["s",2,""],"E11696":["x",2,""],"E12269":["s",2,"plug 4p A, socket 3p A"],"AC2950":["p",4,"plug 4p A, socket 5p A"],"AC2951":["p",8,"plug 4p A, socket 5p A"],"AC5050":["p",4,"plug 4p A, socket 5p A"],"AC5051":["p",8,"plug 4p A, socket 5p A"],"EBC171":["p",7,"plug 5p L, socket 5p L"],"EBF017":["p",7,"plug 5p L, socket 5p L"],"E12787":["p",2,"plug 5p L, socket 5p L"],"E12788":["p",2,"plug 5p L, socket 5p L"],"E12789":["p",3,"plug 5p L, socket 5p L"],"EBC112":["s",2,"plug 4p A, socket 3p A"],"EBC113":["s",2,"plug 4p A, socket 3p A"],"EBC114":["s",2,"plug 5p A, socket 5p A"],"EBC115":["s",2,"plug 5p A, socket 4p A"],"EBC116":["s",2,"plug 5p A, socket 5p A"],"EBC117":["s",2,"plug 5p A, socket 4p A"],"EBC118":["s",2,"plug 4p A, socket 4p A"],"EBC162":["s",2,"plug 4p A, socket 5p A"],"EBF006":["s",2,"plug 4p A, socket 3p A"],"EBF007":["s",2,"plug 5p A, socket 5p A"],"EBF008":["s",2,"plug 5p A, socket 5p A"],"EBF009":["s",2,"plug 5p A, socket 5p A"],"EBF010":["s",2,"plug 5p A, socket 4p A"],"EBF011":["s",2,"plug 5p A, socket 5p A"],"EBF012":["s",2,"plug 4p A, socket 3p A"],"EBT006":["s",2,"plug 4p A, socket 3p A"],"EBT010":["s",2,"plug 5p A, socket 4p A"],"EBT012":["s",2,"plug 4p A, socket 3p A"],
+    // third-party L-to-A power splitters (Banner, manuals 247576 / 253886): L-coded plug in, A-coded 4-pin drops, and an L-coded pass-through socket (ports-table "thru")
+    "818405":["p",3,"plug 5p L, sockets 2x 4p A + 5p L pass-through"],"818182":["p",5,"plug 5p L, sockets 4x 4p A + 5p L pass-through"]};
   var YCABLE = {"E11228":1,"E12068":1,"E12405":1,"E12546":1,"E12547":1,"E12548":1,"E12552":1,"E12553":1,"E12554":1,"E12561":1,"E12562":1,"E12563":1,"E12640":1,"E12682":1,"E12683":1,"E12684":1,"E12685":1,"E12686":1,"E12687":1,"E12723":1,"E3R100":1,"E3R101":1,"E3R102":1,"E3R109":1,"E70203":1,"EC3148":1,"EVC431":1,"EVC432":1,"EVC433":1,"EVC434":1,"EVC435":1,"EVC436":1,"EVC437":1,"EVC438":1,"EVC439":1,"EVC496":1,"EVC503":1,"EVC504":1,"EVC508":1,"EVC510":1,"EVC517":1,"EVC519":1,"EVC522":1,"EVC614":1,"EVC618":1,"EVC619":1,"EVC621":1,"EVC623":1,"EVC642":1,"EVC682":1,"EVC693":1,"EVC694":1,"EVC695":1,"EVC696":1,"EVC801":1,"EVC808":1,"EVC843":1,"EVC847":1,"EVC848":1,"EVC854":1,"EVC862":1,"EVCA04":1,"EVCA47":1,"EVCA52":1,"EVCC58":1,"EVCC59":1,"EVCC60":1,"EVCC61":1,"EVCC62":1,"EVCC63":1,"EVCC64":1,"EVCC65":1,"EVCC66":1,"EVCC67":1,"EVCC68":1,"EVCC69":1,"EVCC70":1,"EVCC73":1,"EVCC92":1,"EVF329":1,"EVF330":1,"EVF331":1,"EVF332":1,"EVF333":1,"EVF334":1,"EVF651":1,"EVF693":1,"EVF694":1,"EVF695":1,"EVF696":1,"EVF770":1,"EVF771":1,"EVF772":1,"EVF773":1,"EVF774":1,"EVF775":1,"EVF776":1,"EVM062":1,"EVM063":1,"EVM064":1,"EVM093":1,"EVM122":1,"EVM123":1,"EVT329":1,"EVT330":1,"EVT331":1,"EVT332":1,"EVT333":1,"EVT334":1,"EVT335":1,"EVT336":1,"EVT337":1,"EVT338":1,"EVT339":1,"EVT340":1,"EVT341":1,"EVT346":1,"EVT347":1,"EVT348":1,"EVT440":1,"EVW108":1,"EVW110":1,"EVW164":1,"EY5053":1,"EY5054":1};
 
   function splitterInfo(label) {
@@ -213,10 +215,12 @@
     } else if (n.role === "psu") {
       out.outs = [];
       if (/^DN42\w\w$/.test(label) && len >= 3) {
-        // IP67 field power supplies: left-most socket is mains (AC in), next is IO-Link communication, the rest are 24 V outputs
+        // IP67 field power supplies: left-most socket is mains (AC in), then the IO-Link communication socket when the picture has one, the rest are
+        // 24 V outputs. The datasheet's output count decides: the DN4237 picture has mains + 2 outputs (Ch1/Ch2, Ch3/Ch4) and no point on Com
+        var pst = tableFor(label), nOut = pst && pst.outs && pst.outs.n, comm = !(nOut && len === 1 + nOut);
         out.acIn = vertPort(pts[0]);
-        out.comm = vertPort(pts[1]);
-        for (i = 2; i < len; i++) out.outs.push(vertPort(pts[i]));
+        if (comm) out.comm = vertPort(pts[1]);
+        for (i = comm ? 2 : 1; i < len; i++) out.outs.push(vertPort(pts[i]));
       }
       else if (len >= 4) { for (i = 1; i < len; i++) out.outs.push(vertPort(pts[i])); out.acIn = vertPort(pts[0]); }
       else if (len >= 2) out.outs.push(vertPort(pts[0]));
@@ -248,6 +252,10 @@
       out.inP = len ? edgePort(pts[0]) : { x: 0.9, y: 0.4, dir: "east", m12: true };
       out.outs = [];
       for (i = 1; i < len; i++) out.outs.push(edgePort(pts[i]));
+      // each output knows its coding; a splitter with a pass-through (ports-table "thru": Banner L-to-A) has it as its last snap point
+      var spt = out.table;
+      if (spt && spt.outs) out.outs.forEach(function (o) { o.c = spt.outs.c; });
+      if (spt && spt.thru && out.outs.length) { out.outs[out.outs.length - 1].c = spt.thru.c; out.outs[out.outs.length - 1].thru = true; }
     } else {
       out.entry = len ? vertPort(pts[0]) : { x: 0.5, y: 0.02, dir: "north", m12: true };
       // inline adapters (DP2200 and friends): the other end of the housing takes the sensor that sits behind it.
@@ -1076,6 +1084,32 @@
       });
       return { cost: cost, map: map };
     }
+    // the coding of the socket a device is powered on (its 24 V input, a hub's AUX socket), when its datasheet table gives one
+    function feedCoding(n) {
+      var tt = n && tableFor(n.label), s = tt && (n.role === "hub" ? tt.aux : tt.pin);
+      return s && s.c && s.c !== "?" && s.c !== "terminal" ? s.c : null;
+    }
+    // assignOuts for a splitter that also has a pass-through socket: the first device with the pass-through's coding takes it, the others share the drops.
+    // codes[k] is the coding of target k (or null). A target that gets no output has no entry in map.
+    function assignCoded(sp, gx, gy, targets, codes) {
+      var outs = sp.ports.outs, ti = -1;
+      outs.forEach(function (o, i) { if (o.thru) ti = i; });
+      if (ti < 0) return assignOuts(sp, gx, gy, targets);
+      var map = [], cost = 0, rest = [], restK = [], used = false, dropC = (outs.filter(function (o) { return !o.thru; })[0] || {}).c;
+      targets.forEach(function (t, k) {
+        if (!used && codes[k] && codes[k] === outs[ti].c) {
+          used = true; map[k] = ti;
+          cost += Math.abs(gx + sp.w * outs[ti].x - t.x) + Math.abs(gy + sp.h * outs[ti].y - t.y);
+        } else if (codes[k] && codes[k] === outs[ti].c && dropC && dropC !== codes[k]) {
+          // a second device of the pass-through's coding does not fit a drop: it stays on the supply (no adapter cable needed)
+        } else { rest.push(t); restK.push(k); }
+      });
+      var drops = [];
+      outs.forEach(function (o, i) { if (i !== ti) drops.push(i); });
+      var r = assignOuts({ w: sp.w, h: sp.h, ports: { outs: drops.map(function (i) { return outs[i]; }) } }, gx, gy, rest.slice(0, drops.length));
+      r.map.forEach(function (j, q) { map[restK[q]] = drops[j]; });
+      return { cost: cost + r.cost, map: map };
+    }
 
     // power splitters sit where the cable from the supply and the cables to the devices it will feed are shortest
     pwrsplits.forEach(function (sp, si) {
@@ -1101,6 +1135,7 @@
       feeds = feeds.slice(0, sp.ports.outs.length);
       var po = psu.ports.outs[0], from = { x: psu.x + psu.w * po.x, y: psu.y + psu.h * po.y };
       var tos = feeds.map(function (f) { return { x: f.n.x + f.n.w * f.p.x, y: f.n.y + f.n.h * f.p.y, dir: f.p.dir, w: f.n.w, h: f.n.h }; });
+      var tosC = feeds.map(function (f) { return feedCoding(f.n); });
       var best = null, bestCost = Infinity, top = [];
       // only the area round the supply and the devices it feeds is searched, and a candidate whose plain distances already cost more than the best so far is skipped
       var bx0 = from.x, bx1 = from.x, by0 = from.y, by1 = from.y;
@@ -1122,7 +1157,7 @@
           });
           if (blocked) continue;
           if (sp.ports.inP && sp.ports.inP.dir === "west" && from.x > gx + sp.w * sp.ports.inP.x) cost += 2 * sp.w + 160;
-          cost += assignOuts(sp, gx, gy, tos).cost;
+          cost += assignCoded(sp, gx, gy, tos, tosC).cost;
           if (top.length < 40 || cost < top[top.length - 1].cost) {
             top.push({ x: gx, y: gy, cost: cost }); top.sort(function (a, b) { return a.cost - b.cost; });
             if (top.length > 40) top.pop();
@@ -1359,16 +1394,32 @@
       cables[cables.length - 1].needsRoute = true;      // the socket is on the far side of the hub: only the grid router finds a way round, so an unrouted one counts against a layout
     });
     // power splitters (L-coded Y / H): the supply feeds the splitter and the splitter feeds the first devices the supply would have powered directly
+    // the codings a splitter's outputs have: the datasheet table (outputs and pass-through), else the catalog text ("socket 5p L")
+    function splitCodes(sp) {
+      var t = sp.ports.table, out = [];
+      if (t && t.outs && t.outs.c) out.push(t.outs.c);
+      if (t && t.thru && t.thru.c) out.push(t.thru.c);
+      if (!out.length) { var si = splitterInfo(sp.label), m = si && /socket \d*p? ?([A-Z])\b/.exec(si.info); if (m) out.push(m[1]); }
+      return out;
+    }
     pwrsplits.forEach(function (sp, si) {
       var psu = psus.length ? psus[si % psus.length] : null;
       if (!psu) { warnings.push(sp.label + " needs a 24 V power supply to be fed from."); return; }
       var take = [], outsN = sp.ports.outs.length, assigned = nodes.some(function (o) { return o.pwrVia === sp.id; });
       var fedByOther = function (c) { var t = byId[c.tgt]; return !!(t && t.pwrVia && t.pwrVia !== sp.id); };
+      // with no devices listed, a device whose socket coding this splitter's outputs do not have is left to another splitter on the same supply that has it
+      var myCodes = splitCodes(sp);
+      var betterElsewhere = function (t) {
+        var tc = feedCoding(t);
+        if (!tc || !myCodes.length || myCodes.indexOf(tc) >= 0) return false;
+        return pwrsplits.some(function (o, oi) { return o !== sp && psus[oi % psus.length] === psu && splitCodes(o).indexOf(tc) >= 0; });
+      };
       cables.forEach(function (c) {
         if (c.kind !== "pwr" || c.src !== psu.id || take.length >= outsN) return;
         var t = byId[c.tgt];
-        // a distributor with devices listed under it feeds exactly those; one with none takes the first devices the supply would have powered
-        if (assigned ? (t && t.pwrVia === sp.id) : !fedByOther(c)) take.push(c);
+        // a distributor with devices listed under it feeds exactly those; one with none takes the first devices the supply would have powered,
+        // but never the input of another distributor (that one is fed from the supply: two splitters typed side by side are not chained)
+        if (assigned ? (t && t.pwrVia === sp.id) : (!fedByOther(c) && !(t && t.role === "pwrsplit") && !betterElsewhere(t))) take.push(c);
       });
       if (assigned) {
         var listed = nodes.filter(function (o) { return o.pwrVia === sp.id; }).length;
@@ -1380,19 +1431,41 @@
       var known = function (c) { return !!c && c !== "?" && c !== "terminal"; };
       if (spT && spT.pin && known(spT.pin.c) && pT && pT.outs && known(pT.outs.c) && pT.outs.c !== spT.pin.c)
         warnings.push(psu.label + " has " + pT.outs.c + "-coded outputs, but the power input of " + sp.label + " is " + spT.pin.c + "-coded. Use a cable with " + pT.outs.c + "-coded plug and " + spT.pin.c + "-coded socket.");
-      if (spT && spT.outs && known(spT.outs.c)) take.forEach(function (c) {
-        var t = byId[c.tgt], tt = t && tableFor(t.label);
-        var sock = tt && (t.role === "hub" ? tt.aux : tt.pin), cc = sock && sock.c;
-        if (known(cc) && cc !== spT.outs.c)
-          warnings.push(sp.label + " has " + spT.outs.c + "-coded outputs, but the " + (t.role === "hub" ? "AUX socket" : "24 V input") + " of " + t.label + " is " + cc + "-coded. Use a cable with " + spT.outs.c + "-coded plug and " + cc + "-coded socket" + (cc === "L" ? ", or power " + t.label + " straight from an L-coded supply (e.g. DN4237)" : "") + ".");
-      });
-      var first = take[0];
-      cables = cables.filter(function (c) { return take.indexOf(c) < 0; });
-      stats.pwr -= take.length;
-      cable("pwr", psu, sp, COLORS.pwr, { x: first.ex, y: first.ey, dir: first.srcDir, m12: first.plugStart }, sp.ports.inP, []);
-      var asg = assignOuts(sp, sp.x, sp.y, take.map(function (c) { var t = byId[c.tgt]; return { x: t.x + t.w * c.enx, y: t.y + t.h * c.eny, dir: c.tgtDir, w: t.w, h: t.h }; }));
+      var asg = assignCoded(sp, sp.x, sp.y, take.map(function (c) { var t = byId[c.tgt]; return { x: t.x + t.w * c.enx, y: t.y + t.h * c.eny, dir: c.tgtDir, w: t.w, h: t.h }; }),
+        take.map(function (c) { return feedCoding(byId[c.tgt]); }));
+      // a splitter with a pass-through: a device that gets no output (a second device of the pass-through's coding, or more devices than drops) stays on the supply
+      var kept = [], keptOut = [];
       take.forEach(function (c, i) {
-        cable("pwr", sp, byId[c.tgt], COLORS.pwr, sp.ports.outs[asg.map[i]], { x: c.enx, y: c.eny, dir: c.tgtDir, m12: c.plugEnd }, []);
+        var t = byId[c.tgt];
+        if (asg.map[i] == null) {
+          var thru = sp.ports.outs.filter(function (o) { return o.thru; })[0], tc = feedCoding(t);
+          warnings.push(sp.label + (thru && tc === thru.c ? " has one " + thru.c + "-coded pass-through socket" : " has " + (sp.ports.outs.length - (thru ? 1 : 0)) + " " + ((sp.ports.outs.filter(function (o) { return !o.thru; })[0] || {}).c || "") + "-coded power drops") +
+            ": " + t.label + " is powered straight from " + psu.label + ".");
+          return;
+        }
+        kept.push(c); keptOut.push(sp.ports.outs[asg.map[i]]);
+      });
+      if (!kept.length) return;
+      kept.forEach(function (c, i) {
+        var t = byId[c.tgt], tt = t && tableFor(t.label), oc = keptOut[i].c || (spT && spT.outs && spT.outs.c);
+        var sock = tt && (t.role === "hub" ? tt.aux : tt.pin), cc = sock && sock.c;
+        if (known(oc) && known(cc) && cc !== oc)
+          warnings.push(sp.label + " has " + oc + "-coded outputs, but the " + (t.role === "hub" ? "AUX socket" : "24 V input") + " of " + t.label + " is " + cc + "-coded. Use a cable with " + oc + "-coded plug and " + cc + "-coded socket" + (cc === "L" ? ", or power " + t.label + " straight from an L-coded supply (e.g. DN4237)" : "") + ".");
+      });
+      var first = kept[0];
+      cables = cables.filter(function (c) { return kept.indexOf(c) < 0; });
+      stats.pwr -= kept.length;
+      // the splitter takes over the supply socket of the first cable it replaces, unless another cable still leaves from that socket (a second
+      // distributor on the same supply): then it takes a free output of the supply, where there is one
+      var inFrom = { x: first.ex, y: first.ey, dir: first.srcDir, m12: first.plugStart }, usedP = {};
+      cables.forEach(function (c) { if (c.kind === "pwr" && c.src === psu.id) usedP[c.ex + "," + c.ey] = true; });
+      if (usedP[first.ex + "," + first.ey]) {
+        var freeOut = (psu.ports.outs || []).filter(function (o) { return !usedP[o.x + "," + o.y]; })[0];
+        if (freeOut) inFrom = freeOut;
+      }
+      cable("pwr", psu, sp, COLORS.pwr, inFrom, sp.ports.inP, []);
+      kept.forEach(function (c, i) {
+        cable("pwr", sp, byId[c.tgt], COLORS.pwr, keptOut[i], { x: c.enx, y: c.eny, dir: c.tgtDir, m12: c.plugEnd }, []);
       });
     });
     if (!psus.length && masters.length) warnings.push("No 24 V DC power supply: master power ports are left open.");
@@ -1655,6 +1728,8 @@
         if (segs[i].ci === segs[j].ci || horiz(segs[i]) !== horiz(segs[j])) continue;
         var ki = res.cables[segs[i].ci].kind, kj = res.cables[segs[j].ci].kind;
         if (ki !== "eth" && ki !== "pwr" && kj !== "eth" && kj !== "pwr") continue;      // sensor cables nest side by side by nature
+        // two 24 V cables of one source device leave neighbouring sockets (DN4237: Ch1/Ch2 and Ch3/Ch4, 15 px apart): they start side by side by nature
+        if (ki === "pwr" && kj === "pwr" && res.cables[segs[i].ci].src === res.cables[segs[j].ci].src) continue;
         var hz = horiz(segs[i]), gap = hz ? Math.abs(segs[i].a.y - segs[j].a.y) : Math.abs(segs[i].a.x - segs[j].a.x);
         if (gap < 0.5 || gap > TIGHT_GAP) continue;
         var l1 = hz ? Math.min(segs[i].a.x, segs[i].b.x) : Math.min(segs[i].a.y, segs[i].b.y), h1 = hz ? Math.max(segs[i].a.x, segs[i].b.x) : Math.max(segs[i].a.y, segs[i].b.y);
@@ -1764,7 +1839,7 @@
   var GRID = 10, TURN = 40, CROSS = 400, SOFT_CROSS = 20, OVERLAP = 1500, STUB = 14, NEAR = 22, CLEAR = 8;
   // a cable running in the lane next to another cable's (10 px, so 6 px of air round a 4 px cable) or two lanes over (20 px) costs extra per cell: parallel cables
   // keep a gap where there is room. Cables of the same net (the Ethernet bus, the 24 V bus) may still share one lane, but not sit in neighbouring ones.
-  var PAR1 = 15, PAR2 = 0, AUXTOP = true;
+  var PAR1 = 15, PAR2 = 0, AUXTOP = true, PWRNET = 2;
   // cost of one crossing of two cables in the layout score (the router's own CROSS is the same idea, in grid steps). A crossing is drawn as a hop (the page
   // gives every cable jumpStyle=arc), so it is a small blemish, not a fault: what it must be worth is the detour a cable would otherwise make round a device.
   var CROSS_COST = 900, LOOP_COST = 20, LOOP_MARGIN = 40, DETOUR_COST = 2, BEND_COST = 40, DETOUR_FREE = 80, BENDS_FREE = 3, ORDER_COST = 500, TIER_BONUS = 3500, TIGHT_COST = 800, TIGHT_GAP = 16, TIGHT_LEN = 30, FORCE_TOP = null;
@@ -1779,6 +1854,7 @@
     if (o.par1 != null) PAR1 = o.par1;
     if (o.par2 != null) PAR2 = o.par2;
     if (o.auxTop != null) AUXTOP = o.auxTop;
+    if (o.pwrNet != null) PWRNET = o.pwrNet;
     if (o.tightCost != null) TIGHT_COST = o.tightCost;
   }
   var DX = [1, 0, -1, 0], DY = [0, 1, 0, -1]; // east, south, west, north
@@ -1830,7 +1906,17 @@
       if (d === 0 || d === 2) return { x: d === 0 ? Math.ceil((n.x + n.w + STUB - ox) / GRID) : Math.floor((n.x - STUB - ox) / GRID), y: cellY(p.y) };
       return { x: cellX(p.x), y: d === 1 ? Math.ceil((n.y + n.h + STUB - oy) / GRID) : Math.floor((n.y - STUB - oy) / GRID) };
     }
-    function netOf(c, ci) { return (c.kind === "eth" || c.kind === "pwr") ? (c.kind === "eth" ? 1 : 2) : 3 + ci; }
+    // nets: Ethernet = 1 (one bus), each sensor cable its own (3 + index), 24 V one per source device (1000 + n): the cables of one supply may share a
+    // lane (a bus), but a cable from a splitter output or a master's power out may not run on the supply's lanes, or it would look joined to them
+    var pwrNet = {};
+    function netOf(c, ci) {
+      if (c.kind === "eth") return 1;
+      if (c.kind !== "pwr") return 3 + ci;
+      var k = PWRNET === 0 ? "" : PWRNET === 1 ? c.src + "|" + c.ex + "," + c.ey : c.src;
+      if (pwrNet[k] == null) pwrNet[k] = 1000 + Object.keys(pwrNet).length;
+      return pwrNet[k];
+    }
+    function isTrunk(n) { return n === 1 || n >= 1000; }
     // reserve the straight stub from every port before anything is routed, so no cable crosses another's stub
     function markLine(p, g, d, net) {
       var horiz = d === 0 || d === 2, x = cellX(p.x), y = cellY(p.y);
@@ -1891,7 +1977,7 @@
           if (!isFree(nx, ny)) continue;
           var ncell = ny * W + nx, step = GRID + (nd !== d ? TURN : 0) + (near[ncell] ? CLEAR : 0);
           // a 24 V cable crossing the Ethernet bus (or the reverse) is an accepted crossover, far cheaper than crossing a sensor cable
-          function crossOf(owner) { return owner <= 2 && net <= 2 ? SOFT_CROSS : CROSS; }
+          function crossOf(owner) { return isTrunk(owner) && isTrunk(net) ? SOFT_CROSS : CROSS; }
           if (nd === 0 || nd === 2) {
             if (useV[ncell] && useV[ncell] !== net) step += crossOf(useV[ncell]);
             if (useH[ncell] && useH[ncell] !== net) step += OVERLAP;
@@ -1904,10 +1990,10 @@
           var use = nd === 0 || nd === 2 ? useH : useV, o1 = nd === 0 || nd === 2 ? W : 1;
           if (PAR1 || PAR2) {
             var inb = nd === 0 || nd === 2 ? ny : nx, lim = nd === 0 || nd === 2 ? H : W, a1 = inb - 1 >= 0 ? use[ncell - o1] : 0, b1 = inb + 1 < lim ? use[ncell + o1] : 0;
-            if (a1 || b1) { if (net <= 2 || (a1 && a1 <= 2) || (b1 && b1 <= 2)) step += PAR1; }
+            if (a1 || b1) { if (isTrunk(net) || (a1 && isTrunk(a1)) || (b1 && isTrunk(b1))) step += PAR1; }
             else {
               var a2 = inb - 2 >= 0 ? use[ncell - 2 * o1] : 0, b2 = inb + 2 < lim ? use[ncell + 2 * o1] : 0;
-              if (((a2 && a2 !== net) || (b2 && b2 !== net)) && (net <= 2 || (a2 && a2 <= 2) || (b2 && b2 <= 2))) step += PAR2;
+              if (((a2 && a2 !== net) || (b2 && b2 !== net)) && (isTrunk(net) || (a2 && isTrunk(a2)) || (b2 && isTrunk(b2)))) step += PAR2;
             }
           }
           var ns = ncell * 4 + nd, ng = g + step;
