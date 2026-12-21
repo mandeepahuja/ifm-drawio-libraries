@@ -223,6 +223,8 @@
         var pst = tableFor(label), nOut = pst && pst.outs && pst.outs.n, comm = !(nOut && len === 1 + nOut);
         out.acIn = vertPort(pts[0]);
         if (comm) out.comm = vertPort(pts[1]);
+        // the Com socket of the DN4217 / DN4218 / DN4237 is an IO-Link device port (diagnostics: load, voltage, temperature); the datasheet table has it as inp
+        if (comm && pst && pst.inp) out.iol = out.comm;
         for (i = comm ? 2 : 1; i < len; i++) out.outs.push(vertPort(pts[i]));
       }
       else if (len >= 4) { for (i = 1; i < len; i++) out.outs.push(vertPort(pts[i])); out.acIn = vertPort(pts[0]); }
@@ -334,7 +336,8 @@
     masters.forEach(function (m) { m.cap = m.ports.io.length; });
     hubs.forEach(function (h) { h.cap = h.ports.io.length; });
 
-    function free(p) { return p.cap - p.kids.length; }
+    // free ports of a master or hub: its kids and the ports kept for a supply's IO-Link socket (_resv)
+    function free(p) { return p.cap - p.kids.length - (p._resv ? p._resv.length : 0); }
     function dist(a, b) {
       return Math.abs((a._ox + a.w / 2) - (b._ox + b.w / 2)) + Math.abs((a._oy + a.h / 2) - (b._oy + b.h / 2));
     }
@@ -357,6 +360,33 @@
         } else taken[tk] = true;
       }
       pm.kids.push(n); n.parent = pm; n._fixed = true;
+    });
+
+    // 0b. the IO-Link socket of a supply (psu.iol, opt-in: Quick Build option, or a cable drawn by hand for Auto-Wire) goes to a master port before the other
+    // devices are placed: the port drawn by hand (iolMaster / iolPort), else X1 when free, else the first free Class A port, else any free port
+    var iolLinks = [];
+    psus.forEach(function (p) {
+      if (!p.iol) return;
+      if (!p.ports.iol) { warnings.push(p.label + " has no IO-Link port, so it is not wired to a master."); return; }
+      var own = p.iolMaster && byId[p.iolMaster] && byId[p.iolMaster].role === "master" ? byId[p.iolMaster] : null;
+      var pick = null;
+      (own ? [own] : masters).forEach(function (m) {
+        if (pick || m.ports.fbio || free(m) <= 0) return;
+        var n = m.ports.io.length, used = {}, i, port = 0;
+        m.kids.forEach(function (k) { if (k.portNo) used[k.portNo] = true; });
+        (m._resv || []).forEach(function (q) { used[q] = true; });
+        var cls = m.ports.table && m.ports.table.io && m.ports.table.io.cls;
+        var isA = function (q) { return !cls || /[AX?]/.test(cls[q - 1] || "?"); };
+        if (own && p.iolPort && p.iolPort <= n && !used[p.iolPort]) port = p.iolPort;
+        if (!port && !used[1]) port = 1;
+        for (i = 1; !port && i <= n; i++) if (!used[i] && isA(i)) port = i;
+        for (i = 1; !port && i <= n; i++) if (!used[i]) port = i;
+        if (port) pick = { m: m, port: port };
+      });
+      if (!pick) { warnings.push(p.label + ": its IO-Link port is not wired, " + (masters.some(function (m) { return !m.ports.fbio; }) ? "no IO-Link master has a free port." : "there is no IO-Link master.")); return; }
+      (pick.m._resv = pick.m._resv || []).push(pick.port);
+      p._iol = { master: pick.m.id, port: pick.port };
+      iolLinks.push({ psu: p, m: pick.m, port: pick.port });
     });
 
     // 1. hubs consume one master IO-Link port each
@@ -461,6 +491,18 @@
       unplaced = freeSensors.slice();
     }
     unplaced = unplaced.concat(orphanHubs);
+    // the IO-Link socket of a supply is a nice-to-have: when sensors are left without a port, it gives its port back to them
+    for (var ri = iolLinks.length - 1; ri >= 0; ri--) {
+      var ui = -1;
+      unplaced.forEach(function (u, i) { if (ui < 0 && u.role !== "hub") ui = i; });
+      if (ui < 0) break;
+      var rl = iolLinks[ri], dev = unplaced.splice(ui, 1)[0];
+      rl.m._resv.splice(rl.m._resv.indexOf(rl.port), 1);
+      rl.m.kids.push(dev); dev.parent = rl.m;
+      delete rl.psu._iol;
+      iolLinks.splice(ri, 1);
+      warnings.push(rl.psu.label + ": its IO-Link port is not wired, the master ports are all used by devices.");
+    }
     stats.unplaced = unplaced.length;
     soloHubs.forEach(function (h) {
       warnings.push(masters.length
@@ -484,6 +526,7 @@
       var noDo = false, noFreeB = false, tooMany = [], doOnA = [], takenPort = {};
       function isDig(k) { return /^(DI|DO|AI|AO)(\+(DI|DO|AI|AO))*$/.test(String(k.label).toUpperCase()); }
       m.kids.forEach(function (k) { if (k.portNo) takenPort[k.portNo] = true; });
+      (m._resv || []).forEach(function (q) { takenPort[q] = true; });
       m.kids.forEach(function (k) {
         if (!isDig(k)) return;
         var sig = String(k.label).toUpperCase().split("+"), nDo = sig.filter(function (s) { return s === "DO"; }).length;
@@ -568,6 +611,7 @@
       if (!T || !T.io) return;
       var n = m.ports.io.length, taken = {};
       m.kids.forEach(function (k) { if (k.portNo && k.portNo <= n) taken[k.portNo] = true; });
+      (m._resv || []).forEach(function (q) { taken[q] = true; });
       function nextPort(ok) { for (var i = 1; i <= n; i++) if (!taken[i] && ok(i)) { taken[i] = true; return i; } return 0; }
       m.kids.forEach(function (k) {
         if (k.portNo || k.role !== "hub") return;
@@ -711,6 +755,7 @@
       // sensors with a port number of their own: each goes to its socket, the rest fill the free sockets in order
       if (P.role === "master" && P.kids.some(function (k) { return k.portNo; })) {
         var ioP = P.ports.io, usedIdx = {}, entries = [];
+        (P._resv || []).forEach(function (q) { usedIdx[q - 1] = true; });
         P.kids.forEach(function (k) { if (k.portNo) { usedIdx[k.portNo - 1] = true; entries.push({ k: k, port: ioP[k.portNo - 1] }); } });
         var nextIdx = 0;
         P.kids.forEach(function (k) {
@@ -726,8 +771,10 @@
           left: wE.map(function (e) { return e.k; }), right: eE.map(function (e) { return e.k; })
         };
       }
-      var east = P.ports.io.filter(function (p) { return p.dir === "east"; }).sort(function (a, b) { return a.y - b.y; });
-      var west = P.ports.io.filter(function (p) { return p.dir === "west"; }).sort(function (a, b) { return a.y - b.y; });
+      // a port kept for a supply's IO-Link socket takes no device
+      var ioFree = P.ports.io.filter(function (p, i) { return !(P._resv && P._resv.indexOf(i + 1) >= 0); });
+      var east = ioFree.filter(function (p) { return p.dir === "east"; }).sort(function (a, b) { return a.y - b.y; });
+      var west = ioFree.filter(function (p) { return p.dir === "west"; }).sort(function (a, b) { return a.y - b.y; });
       var top = [], bottom = [];
       var topOk = allowTop && !(useV && V.topRow === false);
       P.kids.forEach(function (k) {
@@ -1556,6 +1603,14 @@
     // stand-alone hubs: their sensors are wired, the IO-Link input stays open
     soloHubs.forEach(function (h) { if (h._part) ioCables(h, h._part, true); });
 
+    // the IO-Link socket of a supply to its master port (black IO-Link cable; the grid router finds the way from the bottom of the supply)
+    iolLinks.forEach(function (l) {
+      cable("io", l.psu, l.m, COLORS.io, l.psu.ports.iol, l.m.ports.io[l.port - 1], []);
+      cables[cables.length - 1].needsRoute = true;
+      var use = l.m._use || (l.m._use = {});
+      (use[l.port - 1] = use[l.port - 1] || []).push({ k: l.psu, sigs: ["IOL"] });
+    });
+
     // the signals on each port against the pins of that port (datasheet): one pin per signal, and only a pin that can carry it
     var SIGNAME = { IOL: "an IO-Link device", IN: "a sensor", DI: "a DI", DO: "a DO", AI: "an AI", AO: "an AO" };
     masters.concat(placedHubs).forEach(function (P) {
@@ -1595,7 +1650,7 @@
 
     // hub entry cables already created through the master's partition (entry port = ports.inPort)
     var capacity = masters.concat(placedHubs).map(function (p) {
-      return { id: p.id, label: p.label, role: p.role, used: p.kids.length, total: p.cap };
+      return { id: p.id, label: p.label, role: p.role, used: p.kids.length + (p._resv ? p._resv.length : 0), total: p.cap };
     });
 
     // page bounds (include lanes margin)

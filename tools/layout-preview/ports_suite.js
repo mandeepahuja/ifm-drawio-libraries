@@ -323,5 +323,32 @@ const has = (r, re) => r.warnings.some((w) => re.test(w));
   check("AL5340 on a master: IO-Link cable to its M12 plug", !!io && io.kind === "io" && io.src === m.id && Math.abs(io.eny - 0.985) < 0.001, io ? `${io.kind} from ${io.src}` : "no cable");
   check("M580: Ethernet cable to the master, no warning", !!eth && eth.tgt === m.id && !r.warnings.length, r.warnings.join(" | ").slice(0, 160));
 }
+// the IO-Link socket (Com) of a DN4217 / DN4218 / DN4237, opt-in (psu.iol): X1 if free, else the first free Class A port; sensors keep priority
+{
+  const sys = (psuOpts, extra, psuLabel) => {
+    const m = n("AL1422", "master"), psu = n(psuLabel || "DN4218", "psu", psuOpts);
+    const list = [n("CONTROLLOGIX", "plc"), psu, m].concat(extra(m));
+    const r = plan(list), mm = r.nodes.find((x) => x.id === m.id), ports = mm.ports.io;
+    const at = (x, y) => ports.findIndex((p) => Math.abs(p.x - x) < 0.001 && Math.abs(p.y - y) < 0.001) + 1;
+    const toPsu = r.cables.filter((c) => c.kind === "io" && c.src === psu.id)[0];
+    return { r, m, psu, port: toPsu ? at(toPsu.enx, toPsu.eny) : 0, cable: toPsu, kidPorts: r.cables.filter((c) => c.src === m.id && c.kind === "io").map((c) => at(c.ex, c.ey)) };
+  };
+  const three = () => [n("PN2094", "sensor"), n("SM6020", "sensor"), n("O6D100", "sensor")];
+  let t = sys({}, three);
+  check("supply IO-Link: off by default, no cable", t.port === 0 && t.r.capacity[0].used === 3);
+  t = sys({ iol: true }, three);
+  check("supply IO-Link: on, DN4218 Com socket to X1", t.port === 1 && t.cable.ex === t.psu.points[1][0] && t.kidPorts.indexOf(1) < 0 && t.r.capacity[0].used === 4, `X${t.port}, sensors on ${t.kidPorts.join(",")}`);
+  t = sys({ iol: true }, (m) => [n("PN2094", "sensor", { masterId: m.id, portNo: 1 }), n("SM6020", "sensor")]);
+  check("supply IO-Link: X1 typed for a sensor, the first free Class A port (AL1422 X5)", t.port === 5 && t.kidPorts.indexOf(5) < 0, `X${t.port}`);
+  t = sys({ iol: true }, () => Array.from({ length: 8 }, () => n("PN2094", "sensor")));
+  check("supply IO-Link: a full master keeps its sensors, the supply is not wired (note)", t.port === 0 && t.kidPorts.length === 8 && has(t.r, /DN4218: its IO-Link port is not wired, the master ports are all used/), t.r.warnings.join(" | ").slice(0, 160));
+  t = sys({ iol: true }, three, "DN4237");
+  check("supply IO-Link: DN4237 from its Com socket (second snap point)", t.port === 1 && Math.abs(t.cable.ex - 0.43) < 0.001, t.cable ? `${t.cable.ex}` : "no cable");
+  const own = n("AL1422", "master"), psu2 = n("DN4218", "psu", { iol: true, iolMaster: own.id, iolPort: 3 });
+  const r2 = plan([n("CONTROLLOGIX", "plc"), psu2, own, n("PN2094", "sensor")]), p2 = r2.nodes.find((x) => x.id === own.id).ports.io, c2 = r2.cables.filter((c) => c.src === psu2.id && c.kind === "io")[0];
+  check("supply IO-Link: a port drawn by hand stays (X3)", !!c2 && p2.findIndex((p) => Math.abs(p.x - c2.enx) < 0.001 && Math.abs(p.y - c2.eny) < 0.001) === 2);
+  const r3 = plan([n("CONTROLLOGIX", "plc"), Object.assign(n("DN4237", "psu", { iol: true }), { label: "DN4234", points: [[0.275, 0.98], [0.64, 0.98], [0.8, 0.98]] }), n("AL1422", "master")]);
+  check("supply IO-Link: DN4234 has none, said so", has(r3, /DN4234 has no IO-Link port/), r3.warnings.join(" | ").slice(0, 160));
+}
 console.log(failed ? `\n${failed} failed` : "\nall passed");
 process.exit(failed ? 1 : 0);
