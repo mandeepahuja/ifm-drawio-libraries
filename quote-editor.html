@@ -5,7 +5,7 @@
 <title>ifm Architecture &amp; Quote Generator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
-<script src="diagram-engine.js?v=60"></script>
+<script src="diagram-engine.js?v=61"></script>
 <style>
   :root {
     --ifm-orange: #F28C28;
@@ -479,6 +479,10 @@
             <label style="display:flex;align-items:center;gap:7px;margin-top:8px;cursor:pointer;font-weight:500;">
               <input id="qbGuess" type="checkbox" style="width:auto;margin:0;" />
               Use the closest catalog picture for part numbers that were not found (off = orange placeholder box)
+            </label>
+            <label style="display:flex;align-items:center;gap:7px;margin-top:8px;cursor:pointer;font-weight:500;">
+              <input id="qbPsuIol" type="checkbox" style="width:auto;margin:0;" />
+              Wire the IO-Link port of the power supply (DN4217, DN4218, DN4237: load and diagnostics) to an IO-Link master: X1 when free
             </label>
           </div>
         </details>
@@ -1603,8 +1607,12 @@
       edgeIds[c.getAttribute("id") || ""] = true;
       var lbl = c.getAttribute("value");
       if (lbl && c.getAttribute("source") && c.getAttribute("target")) {
-        cableLabels[c.getAttribute("source") + "|" + c.getAttribute("target")] = lbl;
-        cableLabels[c.getAttribute("target") + "|" + c.getAttribute("source")] = lbl;
+        // the label belongs to the kind of cable it is on (two devices can have a 24 V and an IO-Link cable between them: a supply and its master). Only the tool's
+        // own cables have a colour that says their kind; a cable drawn by hand (default colour) keeps its label for whatever cable replaces it
+        var stc = (c.getAttribute("style") || "").match(/strokeColor=(#[0-9A-Fa-f]{6})/), kc = stc && { "#5FB98E": "eth", "#FF0000": "pwr", "#2E2E2E": "io", "#1F6FD1": "sio" }[stc[1].toUpperCase()];
+        var kp = kc && autoEdgeId.test(c.getAttribute("id") || "") ? kc + ":" : "";
+        cableLabels[kp + c.getAttribute("source") + "|" + c.getAttribute("target")] = lbl;
+        cableLabels[kp + c.getAttribute("target") + "|" + c.getAttribute("source")] = lbl;
       }
       if (c.getAttribute("source") && c.getAttribute("target") && !autoEdgeId.test(c.getAttribute("id") || "")) {
         manualLinks.push([c.getAttribute("source"), c.getAttribute("target"), c.getAttribute("style") || ""]);
@@ -1667,7 +1675,8 @@
       var role = it.role || Engine.classifyLabel(it.val) || (it.points.length >= 10 ? "master" : (it.points.length ? "sensor" : ((tag("via") || manualIds[it.id]) ? "sensor" : null)));
       if (!role) return;
       nodes.push({ id: it.id, label: it.val, role: role, w: it.w, h: it.h, x: it.x, y: it.y, points: it.points, hubId: tag("hub"), viaId: tag("via"),
-        accCable: tag("acc") === "1", masterId: tag("master"), portNo: tag("port") ? parseInt(tag("port"), 10) : null, pairOf: tag("pair"), pwrVia: tag("pwr"), _it: it });
+        accCable: tag("acc") === "1", masterId: tag("master"), portNo: tag("port") ? parseInt(tag("port"), 10) : null, pairOf: tag("pair"), pwrVia: tag("pwr"),
+        iol: !!tag("iol"), iolMaster: tag("iolm"), iolPort: tag("iolp") ? parseInt(tag("iolp"), 10) : null, _it: it });
     });
     // relations the user drew by hand (cables not made by this tool): hub membership, adapter / accessory on a sensor, and the master port
     var nodeById = {};
@@ -1710,6 +1719,18 @@
         dev.masterId = m.id;
         if (port && !usedPort[m.id + ":" + port]) { dev.portNo = port; usedPort[m.id + ":" + port] = true; }
       }
+      // a cable drawn between a supply and a master, at an IO-Link port of the master or at the supply's IO-Link (Com) socket: the supply's IO-Link port is wired
+      // (a 24 V cable drawn by hand lands on the master's power input and the supply's outputs, so it is not read as one)
+      if (m && dev.role === "psu" && !dev.iolMaster) {
+        var mp = masterPortOf(m, style, m === nodeById[l[0]]), pp = Engine.portsFor(dev).iol;
+        var px = parseFloat((style.match(new RegExp((dev === nodeById[l[0]] ? "exit" : "entry") + "X=([\\d.]+)")) || [])[1]);
+        var py = parseFloat((style.match(new RegExp((dev === nodeById[l[0]] ? "exit" : "entry") + "Y=([\\d.]+)")) || [])[1]);
+        var atCom = !!pp && !isNaN(px) && !isNaN(py) && Math.hypot(pp.x - px, pp.y - py) < 0.06;
+        if (pp && (mp || atCom)) {
+          dev.iol = true; dev.iolMaster = m.id;
+          if (mp && !usedPort[m.id + ":" + mp]) { dev.iolPort = mp; usedPort[m.id + ":" + mp] = true; }
+        }
+      }
     });
     // an accessory or a sensor behind an adapter that already had a cable to its parent keeps it (diagrams made before the qbacc tag existed)
     nodes.forEach(function (n) {
@@ -1742,7 +1763,7 @@
 
     // remember the relations on the devices themselves, so the next Auto-Wire keeps them after the hand-drawn cables are replaced
     nodes.forEach(function (n) {
-      var st = (n._it.cell.getAttribute("style") || "").replace(/qb(?:hub|via|acc|master|port|pair|pwr)=[^;]*;?/g, "");
+      var st = (n._it.cell.getAttribute("style") || "").replace(/qb(?:hub|via|acc|master|port|pair|pwr|iol|iolm|iolp)=[^;]*;?/g, "");
       if (st && !/;$/.test(st)) st += ";";
       var tags = "";
       if (n.hubId) tags += "qbhub=" + n.hubId + ";";
@@ -1750,6 +1771,11 @@
       if (n.masterId) tags += "qbmaster=" + n.masterId + ";" + (n.portNo ? "qbport=" + n.portNo + ";" : "");
       if (n.pairOf) tags += "qbpair=" + n.pairOf + ";";
       if (n.pwrVia) tags += "qbpwr=" + n.pwrVia + ";";
+      // the supply's IO-Link port: the master and port the plan gave it, so the next Auto-Wire keeps the same port
+      if (n.iol) {
+        var pn = plan.nodes.filter(function (x) { return x.id === n.id; })[0], at = pn && pn._iol;
+        tags += "qbiol=1;" + (at ? "qbiolm=" + at.master + ";qbiolp=" + at.port + ";" : "");
+      }
       n._it.cell.setAttribute("style", st + tags);
     });
     plan.nodes.forEach(function (n) {
@@ -1766,7 +1792,7 @@
 
     var prefix = "aw" + Date.now().toString(36) + "_";
     var xmlCables = plan.cables.map(function (c, i) {
-      var lbl = cableLabels[c.src + "|" + c.tgt];
+      var lbl = cableLabels[c.kind + ":" + c.src + "|" + c.tgt] || cableLabels[c.src + "|" + c.tgt];
       if (!lbl && c.kind === "pwr") {
         var ends = [c.src, c.tgt].map(function (id) { return (plan.nodes.filter(function (n) { return n.id === id; })[0] || {}).label; });
         ends.forEach(function (tok) { var pn = tok && powerCordsetFor(catalogIndexCache, String(tok).toUpperCase()); if (pn) lbl = pn; });
@@ -2005,6 +2031,8 @@
     function add(token, fieldRole, hubId, cables, viaId, masterId, portNo, pwrVia) {
       var role = Engine.classifyLabel(token) || fieldRole;
       var it = { id: "q" + (seq++), token: token, role: role, field: pwrVia ? "pwr" : fieldRole, hubId: hubId || null, viaId: viaId || null, masterId: masterId || null, portNo: portNo || null, cables: cables || null, pwrVia: pwrVia || null };
+      // Options: the IO-Link port of the supply goes to a master (the engine skips a supply that has none)
+      if (role === "psu" && spec.psuIol) it.iol = true;
       items.push(it);
       return it;
     }
@@ -2085,7 +2113,8 @@
       title: document.getElementById("qbTitle").value,
       customer: document.getElementById("qbCustomer").value,
       discount: document.getElementById("qbDiscount").value,
-      allowGuess: document.getElementById("qbGuess").checked
+      allowGuess: document.getElementById("qbGuess").checked,
+      psuIol: document.getElementById("qbPsuIol").checked
     };
   }
 
@@ -2139,7 +2168,10 @@
     if (s && s.role === "gateway" && s.cables && s.cables[0]) return cableLabelHtml(s.cables[0]);
     var t = itemById[c.tgt];
     if (!t || !t.cables) return "";
-    var link = t.cables[(t.role === "master" || t.role === "switch" || t.role === "cr" || t.role === "hub") && c.kind === "pwr" ? 1 : 0];
+    // the first cable labels the Ethernet link (the IO-Link link of a hub), the second the 24 V link; any other cable into it (the IO-Link cable of a supply) has none
+    var trunk = t.role === "master" || t.role === "switch" || t.role === "cr";
+    var li = c.kind === "pwr" && (trunk || t.role === "hub") ? 1 : (trunk ? (c.kind === "eth" ? 0 : -1) : (t.role === "hub" ? (c.kind === "io" || c.kind === "sio" ? 0 : -1) : 0));
+    var link = li >= 0 ? t.cables[li] : null;
     return link ? cableLabelHtml(link) : "";
   }
   function cableLabelHtml(link) {
@@ -2512,7 +2544,7 @@
         if (t) np = t[1];
         var pts = []; for (var i = 0; i < np; i++) pts.push([i % 2 ? 0.75 : 0.25, 0.1 + i * 0.05]);
         if (it.role === "sensor") for (var j = 1; j < np; j++) pts[j] = [0.5, 0.98];
-        return { id: it.id, label: it.token, role: it.role, loose: !!((it.acc || it.libAcc) && !it.viaId), w: 60, h: 100, points: pts, hubId: it.hubId, viaId: it.viaId, accCable: !!(it.viaId && it.cables), masterId: it.masterId, portNo: it.portNo, pairOf: it.pairOf || null, pwrVia: it.pwrVia || null };
+        return { id: it.id, label: it.token, role: it.role, loose: !!((it.acc || it.libAcc) && !it.viaId), w: 60, h: 100, points: pts, hubId: it.hubId, viaId: it.viaId, accCable: !!(it.viaId && it.cables), masterId: it.masterId, portNo: it.portNo, pairOf: it.pairOf || null, pwrVia: it.pwrVia || null, iol: !!it.iol };
       });
       var unresolvedMaster = items.some(function (it) { return (it.role === "master" || it.role === "hub") && !it.hit; });
       var caps = [], warns = [];
@@ -2604,6 +2636,8 @@
     if (it.masterId) s += "qbmaster=" + idPrefix + it.masterId + ";" + (it.portNo ? "qbport=" + it.portNo + ";" : "");
     if (it.pairOf) s += "qbpair=" + idPrefix + it.pairOf + ";";
     if (it.pwrVia) s += "qbpwr=" + idPrefix + it.pwrVia + ";";
+    // qbiol: the supply's IO-Link port is wired to a master, so Auto-Wire draws it again
+    if (it.iol) s += "qbiol=1;";
     return s;
   }
 
@@ -2631,7 +2665,7 @@
       if (meta && it.role === "sensor" && !it.acc && !it.libAcc && npts.length === 1 && npts[0][1] > 0.7) eligible[it.id] = true;
       if (meta && !it.acc && !it.libAcc && isOrientable(it.role, meta.w, meta.h, npts.length)) orient[it.id] = true;
       return {
-        id: it.id, label: it.token, role: it.role, loose: !!((it.acc || it.libAcc) && !it.viaId), hubId: it.hubId, viaId: it.viaId, accCable: !!(it.viaId && it.cables), masterId: it.masterId, portNo: it.portNo, pairOf: it.pairOf || null, pwrVia: it.pwrVia || null,
+        id: it.id, label: it.token, role: it.role, loose: !!((it.acc || it.libAcc) && !it.viaId), hubId: it.hubId, viaId: it.viaId, accCable: !!(it.viaId && it.cables), masterId: it.masterId, portNo: it.portNo, pairOf: it.pairOf || null, pwrVia: it.pwrVia || null, iol: !!it.iol,
         w: meta ? meta.w : 90, h: meta ? meta.h : 64,
         points: npts,
         placeholder: isPh
@@ -3012,9 +3046,9 @@
   // the window closes only with these buttons: a click outside it does nothing, and what you typed stays in the boxes
   document.getElementById("qbCancel").addEventListener("click", function () { qbBackdrop.style.display = "none"; });
   document.getElementById("qbClose").addEventListener("click", function () { qbBackdrop.style.display = "none"; });
-  QB_FIELDS.concat(["qbGuess"]).forEach(function (id) {
+  QB_FIELDS.concat(["qbGuess", "qbPsuIol"]).forEach(function (id) {
     var el = document.getElementById(id);
-    if (el) el.addEventListener(id === "qbGuess" ? "change" : "input", schedulePreview);
+    if (el) el.addEventListener(id === "qbGuess" || id === "qbPsuIol" ? "change" : "input", schedulePreview);
   });
   // ---------------------------------------------------------------------
   // Type-ahead: part numbers in every field, cable part numbers after "@", "|" or "+"
@@ -3581,6 +3615,7 @@
     if (spec.master.trim()) params.set("master", spec.master.trim());
     if (spec.sensors.trim()) params.set("sensors", spec.sensors.trim().replace(/[\r\n]+/g, ","));
     if (spec.title.trim() && spec.title.trim() !== "IO-Link System Architecture") params.set("title", spec.title.trim());
+    if (spec.psuIol) params.set("psuiol", "1");
     var withPrivate = document.getElementById("qbFilePrivate").checked;
     if (withPrivate && spec.customer.trim()) params.set("customer", spec.customer.trim());
     if (withPrivate && String(spec.discount).trim()) params.set("discount", String(spec.discount).trim().replace(/%/g, ""));
@@ -3592,7 +3627,7 @@
     }
   });
 
-  // URL auto-builder: ?plc=&psu=&master=&sensors=&title=&customer=&discount=
+  // URL auto-builder: ?plc=&psu=&master=&sensors=&title=&customer=&discount=&psuiol=1
   (function checkUrlQuickBuild() {
     var params = new URLSearchParams(window.location.search);
     if (!(params.has("master") || params.has("sensors") || params.has("plc") || params.has("psu"))) return;
@@ -3600,6 +3635,7 @@
     set("qbPlc", params.get("plc")); set("qbPsu", params.get("psu")); set("qbMaster", params.get("master"));
     set("qbSensors", params.get("sensors")); set("qbTitle", params.get("title") || "IO-Link System Architecture");
     set("qbCustomer", params.get("customer")); set("qbDiscount", params.get("discount"));
+    document.getElementById("qbPsuIol").checked = params.get("psuiol") === "1";
     buildQuickDiagram(readSpec());
   })();
 })();
