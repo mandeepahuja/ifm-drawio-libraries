@@ -313,5 +313,15 @@ const has = (r, re) => r.warnings.some((w) => re.test(w));
   const r = plan([n("CONTROLLOGIX", "plc"), n("DN4012", "psu"), n("AL1422", "master"), n("PN2094", "sensor")]);
   check("plain system: master, power, one IO-Link cable", r.stats.pwr === 1 && r.stats.io === 1 && !r.warnings.length, `pwr=${r.stats.pwr} io=${r.stats.io} ${r.warnings.join("|")}`);
 }
+// AL5340 (IO-Link pushbutton module) is an IO-Link device on a master port, not a hub; a Schneider M580 is a PLC
+{
+  check("AL5340 / M580: classified", E.classifyLabel("AL5340") === null && E.classifyLabel("AL5141") === "hub" &&
+    ["M580", "SCHNEIDER M580", "MODICON M580", "BMEP582040"].every((s) => E.classifyLabel(s) === "plc"));
+  const plc = Object.assign(n("CONTROLLOGIX", "plc"), { label: "M580" }), m = n("AL1322", "master"), b = n("AL5340", "sensor", { masterId: m.id });
+  const r = plan([plc, n("DN4218", "psu"), m, b]);
+  const io = r.cables.filter((c) => c.tgt === b.id)[0], eth = r.cables.filter((c) => c.kind === "eth" && c.src === plc.id)[0];
+  check("AL5340 on a master: IO-Link cable to its M12 plug", !!io && io.kind === "io" && io.src === m.id && Math.abs(io.eny - 0.985) < 0.001, io ? `${io.kind} from ${io.src}` : "no cable");
+  check("M580: Ethernet cable to the master, no warning", !!eth && eth.tgt === m.id && !r.warnings.length, r.warnings.join(" | ").slice(0, 160));
+}
 console.log(failed ? `\n${failed} failed` : "\nall passed");
 process.exit(failed ? 1 : 0);

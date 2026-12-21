@@ -40,7 +40,7 @@ Above the master box there are two tabs. **Type it** is the text box (everything
 
 | Box | What goes in it | Example |
 |---|---|---|
-| PLC / Controller / Switch | The controller or Ethernet switch | `CONTROLLOGIX`, `CR1203`, `AL3050` |
+| PLC / Controller / Switch | The controller or Ethernet switch (PLCs from the Controllers library: `CONTROLLOGIX`, `S7-1500`, `S7-1200`, `LOGO`, `M580` / `SCHNEIDER M580`) | `CONTROLLOGIX`, `CR1203`, `AL3050` |
 | 24V DC Power Supply | The power supply (and power splitters) | `DN4012` |
 | IO-Link Master(s) | One or more masters | `AL1422`, `2x AL1422` |
 | Sensors / Hubs / Devices | Everything else | `PN2094, SM6020, 2x VVB306` |

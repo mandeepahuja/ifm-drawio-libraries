@@ -83,7 +83,7 @@
     // plain digital inputs / outputs (DI, DO, DI+DO) are standard devices, not the DI5xxx IO-Link family
     if (/^(DI|DO|AI|AO)(\+(DI|DO|AI|AO))*$/.test(s.replace(/\s+/g, ""))) return false;
     if (NOIOL[s.replace(/\s+/g, "")]) return false;
-    return /^(PN|PQ|SM|SA|SB|SD|SF|SI|SU|SV|SL|SP|TW|TN|TA|TV|TM|TD|TT|TP|LR|LMT|LMC|LDL|LDH|LK|LT|VVB|VVQ|VSA|VSE|VSP|O6D|O5D|O3D|O2D|O1D|OGD|R1D|JN|DI|DP)\w*/.test(s) || /IO-LINK/.test(s);
+    return /^(PN|PQ|SM|SA|SB|SD|SF|SI|SU|SV|SL|SP|TW|TN|TA|TV|TM|TD|TT|TP|LR|LMT|LMC|LDL|LDH|LK|LT|VVB|VVQ|VSA|VSE|VSP|O6D|O5D|O3D|O2D|O1D|OGD|R1D|JN|DI|DP|AL534)\w*/.test(s) || /IO-LINK/.test(s);
   }
 
   // Splitters and Y cables of the ifm US connection-technology catalog (categories 280_030_020_010 and 280_010_020_030, 2026-12).
@@ -103,8 +103,10 @@
 
   function classifyOne(s) {
     if (SPLIT[s] && SPLIT[s][0] === "p") return "pwrsplit";    if (/\bMANAGED SWITCH\b|\bETHERNET SWITCH\b|^AL3[01]\w\w$/.test(s)) return "switch";
+    // AL534x: IO-Link illuminated pushbutton modules, an IO-Link device on a master port (not an IO-Link hub like the rest of AL5xxx)
+    if (/^AL534\d$/.test(s)) return null;
     if (/^CR1\d{3}$|^E2M\w{3}$/.test(s)) return "cr";
-    if (/CONTROLLOGIX|ROCKWELL|SIEMENS|S7-1[25]00|LOGO!|SINUMERIK|EDGE PC|\bPLC\b/.test(s) ||
+    if (/CONTROLLOGIX|ROCKWELL|SIEMENS|S7-1[25]00|LOGO!|SINUMERIK|EDGE PC|\bPLC\b|SCHNEIDER|MODICON|\bM580\b|^BMEP58\w+$/.test(s) ||
         /^CR(7\d\d|4\d\d|0\d{3}|25\d\d)S?$/.test(s) || /^AE(31|34)\w\w$|^QHA2\w\w$/.test(s)) return "plc";
     // AE21xx / AE24xx are IoT gateways: they connect to the IoT port of an IO-Link master, not to the fieldbus
     if (/^AE(21|24)\w\w$/.test(s)) return "gateway";
