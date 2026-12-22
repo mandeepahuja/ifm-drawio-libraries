@@ -6,7 +6,7 @@
 <title>BETA - ifm Architecture &amp; Quote Generator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
-<script src="diagram-engine-v2.js?v=54"></script>
+<script src="diagram-engine-v2.js?v=55"></script>
 <style>
   :root {
     --ifm-orange: #F28C28;
@@ -714,6 +714,18 @@
   }
   // a file can have several pages (<diagram> elements): the model of page idx (0 = first), or of the only model when there are no pages
   var lastExportPage = 0, reopenPage = 0;
+  // the file hostXml with the drawing of newXml (a one-page file) on its open page (lastExportPage), the other pages as they were; null when hostXml has a
+  // single page (then the new file simply replaces it, page name and all)
+  function intoOpenPage(hostXml, newXml) {
+    var host = new DOMParser().parseFromString(hostXml, "text/xml"), pages = host.getElementsByTagName("diagram");
+    if (pages.length < 2) return null;
+    var page = pages[Math.min(Math.max(0, lastExportPage), pages.length - 1)];
+    var nm = new DOMParser().parseFromString(newXml, "text/xml").getElementsByTagName("mxGraphModel")[0];
+    if (!nm) return null;
+    while (page.firstChild) page.removeChild(page.firstChild);
+    page.appendChild(host.importNode(nm, true));
+    return new XMLSerializer().serializeToString(host);
+  }
   function pageModelOf(doc, idx) {
     var pages = doc.getElementsByTagName("diagram");
     if (!pages.length) return doc.querySelector("mxGraphModel");
@@ -830,6 +842,11 @@
         var specToRun = pendingQuickBuildSpec;
         pendingQuickBuildSpec = null;
         if (specToRun) buildQuickDiagram(specToRun, msg.xml);
+      } else if (pendingExportMode === "quickbuild-page") {
+        pendingExportMode = "quote";
+        var specPage = pendingQuickBuildSpec;
+        pendingQuickBuildSpec = null;
+        if (specPage) buildQuickDiagram(specPage, null, msg.xml);
       } else {
         handleExportedXml(msg.xml);
       }
@@ -2927,7 +2944,7 @@
   });
   try { if (localStorage.getItem("ifm_qb_draft") === "0") document.getElementById("qbDraftOn").checked = false; } catch (e) { /* storage blocked */ }
 
-  function buildQuickDiagram(spec, existingXmlToAppend) {
+  function buildQuickDiagram(spec, existingXmlToAppend, hostXml) {
     var items = specToItems(spec);
     var titleText = (spec.title || "IO-Link System Architecture").trim();
     var customerText = (spec.customer || "").trim();
@@ -3054,8 +3071,11 @@
         }
 
         document.getElementById("restoreBanner").style.display = "none";
-        reopenPage = isAppend ? lastExportPage : 0;
-        loadDiagramIntoEditor(xmlDoc, isAppend ? currentDocTitle : titleText.replace(/[^A-Za-z0-9_-]+/g, "-"));
+        // a file with several pages keeps them: the new diagram replaces the open page only, and the editor goes back to it
+        var intoPage = !isAppend && hostXml ? intoOpenPage(hostXml, xmlDoc) : null;
+        if (intoPage) xmlDoc = intoPage;
+        reopenPage = isAppend || intoPage ? lastExportPage : 0;
+        loadDiagramIntoEditor(xmlDoc, isAppend || intoPage ? currentDocTitle : titleText.replace(/[^A-Za-z0-9_-]+/g, "-"));
         var notFound = items.filter(function (it) { return !it.hit && !it.generic && !it.meta && !it.acc; }).map(function (it) { return it.token; });
         var msg = (isAppend ? "Zone appended. " : "Diagram built. ") + planSummary(plan) + flipNote(plan, flipped);
         var extra = plan.warnings.slice().concat(cableWarnings(items));
@@ -3709,6 +3729,11 @@
       qbBackdrop.style.display = "none";
       if (document.getElementById("qbAppend").checked && ready) {
         pendingExportMode = "quickbuild-append";
+        pendingQuickBuildSpec = spec;
+        post({ action: "export", format: "xml" });
+      } else if (ready) {
+        // the open file is read first: with several pages, the new diagram goes on the open page only and the other pages stay
+        pendingExportMode = "quickbuild-page";
         pendingQuickBuildSpec = spec;
         post({ action: "export", format: "xml" });
       } else {
