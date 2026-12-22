@@ -1098,7 +1098,15 @@
       var wantGap = Math.max(90, 60 + 10 * nLeft);
       srcShift = Math.round(m0.x - wantGap - srcRight);
       if (srcShift > 0) srcNodes.forEach(function (n) { n.x += srcShift; });
-      else srcShift = 0;
+      else {
+        // the sources are wider than the room left of the first master (a wide supply such as the DN4217 and no sensors on the master's left): the master side
+        // moves right instead, so the 24 V and Ethernet cables can rise between the two columns rather than loop round the supply
+        var lack = -srcShift, srcSet = {};
+        srcNodes.concat(displays).forEach(function (n) { srcSet[n.id] = true; });
+        var m0Hub = (m0.kids || []).some(function (k) { return k.role === "hub"; });
+        if (lack > 0 && nLeft === 0 && !pwrsplits.length && !m0Hub) nodes.forEach(function (n) { if (!srcSet[n.id] && n.role !== "pwrsplit" && n.x != null) n.x += lack; });
+        srcShift = 0;
+      }
     }
 
     // The outputs of a power splitter / distributor are handed to the devices it feeds by where they sit: a device east of it gets an output on its east side, a
@@ -1370,7 +1378,10 @@
         else if (op.dir === "north") wps = [{ x: oa.x, y: ta.y }];
         else {
           var by = psu.y + psu.h + 26 + k * 12;
-          wps = [{ x: oa.x, y: by }, { x: target.x - 90, y: by }, { x: target.x - 90, y: ta.y }];
+          // up the gap in front of the master; where the supply column ends right at that lane, midway between supply and master
+          var lane = target.x - 90, pr = psu.x + psu.w;
+          if (pr + 20 > lane && pr < target.x - 40) lane = Math.round((pr + target.x) / 2);
+          wps = [{ x: oa.x, y: by }, { x: lane, y: by }, { x: lane, y: ta.y }];
         }
       } else {
         busUsed = true;

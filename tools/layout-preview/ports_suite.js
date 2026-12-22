@@ -350,5 +350,12 @@ const has = (r, re) => r.warnings.some((w) => re.test(w));
   const r3 = plan([n("CONTROLLOGIX", "plc"), Object.assign(n("DN4237", "psu", { iol: true }), { label: "DN4234", points: [[0.275, 0.98], [0.64, 0.98], [0.8, 0.98]] }), n("AL1422", "master")]);
   check("supply IO-Link: DN4234 has none, said so", has(r3, /DN4234 has no IO-Link port/), r3.warnings.join(" | ").slice(0, 160));
 }
+// a supply wider than the room left of a master with nothing on its left (DN4217 + AL1590, Auto-Wire): the master moves right, the 24 V cable rises between them
+{
+  const psu = Object.assign(n("DN4217", "psu"), { x: 40, y: 200 }), m = Object.assign(n("AL1590", "master"), { x: 180, y: 40 });
+  const r = E.plan([psu, m], { sequential: false }), pn = r.nodes.find((x) => x.id === psu.id), mn = r.nodes.find((x) => x.id === m.id);
+  const pl = E.routes(r)[0], minX = Math.min(...pl.map((p) => p.x));
+  check("DN4217 + AL1590: a gap between supply and master, no loop round the supply", mn.x - (pn.x + pn.w) >= 60 && minX >= pn.x + pn.w * 0.5 && r.score.loops === 0, `gap ${mn.x - pn.x - pn.w}, route min x ${minX}, loops ${r.score.loops}`);
+}
 console.log(failed ? `\n${failed} failed` : "\nall passed");
 process.exit(failed ? 1 : 0);

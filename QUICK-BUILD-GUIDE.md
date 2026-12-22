@@ -67,7 +67,8 @@ Above the master box there are two tabs. **Type it** is the text box (everything
 
 - **Several of one part:** `4x PN2094`.
 - **Build it up step by step.** You do not need the whole system first. Type a hub with its sensors (`AL2384(4x TSM201)`) and build: the sensors are wired to the hub, and the preview says the hub's IO-Link input is open. Add an IO-Link master and build again: the hub is wired to it. Then add the power supply and the controller the same way. At every step the tool wires what it can and tells you what is still missing. Auto-Wire works the same on a canvas that is only partly drawn.
-- **Add to an existing diagram:** tick *Append as a new skid / zone*. Your current diagram stays and the new zone is added beside it.
+- **Messages:** results and warnings appear at the top right as a short title and a list. Point at a message to keep it open; the cross closes it. Missed one? Click the **bell** at the right of the top bar: it keeps every result and warning since you opened the page, and its red number counts the ones you have not seen.
+- **Add to an existing diagram:** tick *Append as a new skid / zone*. Your current diagram stays and the new zone is added beside it, on the page you have open.
 - **The IO-Link port of the power supply:** the DN4217, DN4218 and DN4237 have an IO-Link socket (Com) for load and diagnostics in the PLC. Tick *Wire the IO-Link port of the power supply* under **Options** and the supply gets an IO-Link cable to X1 of the first master. If X1 is taken by a device you typed, it uses the first free Class A port; if the masters are full, your devices keep their ports and the supply is not wired (a note says so). The port counts in the capacity chip. Off by default. A share link keeps the setting (`psuiol=1`).
 - **Keep your work:** see [Save, open and share](#9-save-open-and-share).
 
@@ -332,6 +333,7 @@ Drew the diagram by hand, or dragged shapes from the library? Click **Auto-Wire*
 - **Sensors are never put on a hub automatically.** They go to IO-Link master ports. A hub only gets a sensor if you put it in the hub's brackets in Quick Build, or if you drew that cable to the hub yourself before clicking Auto-Wire.
 - **It checks the cables you labelled.** A cable with a part number on it (`EVC013`, one per line, optional length `(2 m)`) is checked against the sockets it plugs into, exactly as Quick Build checks the cables you type: coding (an A-coded cable on an L-coded 24 V input), a connector on both ends (a cordset used as a port cable), an RJ45 socket that needs an RJ45 cable, a cabinet master that needs a cordset. The supply is checked against the power sockets of every device, with or without labels. The problems are listed in the message after the layout. A cable with no label gets no check and no part, except the power cable of an AMP-connector display.
 - It needs at least one controller, IO-Link master, hub, switch or power supply on the canvas.
+- **It works on the page you have open.** With several pages in one drawing, Auto-Wire arranges and wires the open page only, and stays on it.
 
 **Cable colours:**
 

@@ -5,7 +5,7 @@
 <title>ifm Architecture &amp; Quote Generator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
-<script src="diagram-engine.js?v=61"></script>
+<script src="diagram-engine.js?v=62"></script>
 <style>
   :root {
     --ifm-orange: #F28C28;
@@ -87,10 +87,30 @@
     padding: 12px 14px; border-radius: 6px; font-size: 13px; box-shadow: 0 4px 14px rgba(0,0,0,.3);
     display: none;
   }
-  #toast { white-space: pre-line; }
+  #toast { max-height: 60vh; overflow: auto; line-height: 1.4; }
+  #toast .tHead { display: flex; align-items: flex-start; gap: 8px; }
+  #toast .tTitle { font-weight: 600; flex: 1; }
+  #toast .tX, #notifPanel .tX { background: transparent; border: 0; color: #94A3B8; font-size: 18px; line-height: 1; cursor: pointer; padding: 0 2px; }
+  #toast .tX:hover, #notifPanel .tX:hover { color: #fff; }
+  #toast ul, #notifPanel ul { margin: 6px 0 0; padding-left: 18px; }
+  #toast li, #notifPanel li { margin: 3px 0; }
+  #toast .tMore { margin-top: 6px; color: #94A3B8; font-size: 12px; }
   #toast.error { border-left-color: #D32F2F; }
   #toast.success { border-left-color: #2E9E5B; }
   #toast.warn { border-left-color: #E8A317; }
+  #topbar button#btnNotif { position: relative; padding-left: 10px; padding-right: 10px; }
+  #btnNotif .nBadge { position: absolute; top: -6px; right: -6px; min-width: 17px; height: 17px; border-radius: 9px; background: #D32F2F; color: #fff; font-size: 11px; font-weight: 700; line-height: 17px; text-align: center; padding: 0 4px; display: none; }
+  #notifPanel { position: fixed; top: 52px; right: 16px; width: 440px; max-width: calc(100vw - 32px); max-height: 70vh; overflow: auto; z-index: 60;
+    background: #202833; color: #fff; border-radius: 8px; box-shadow: 0 8px 28px rgba(0,0,0,.4); font-size: 13px; display: none; }
+  #notifPanel .nHead { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid #323B4D; position: sticky; top: 0; background: #202833; }
+  #notifPanel .nHead b { flex: 1; }
+  #notifPanel .nHead button.nClear { background: #3C4454; color: #fff; border: 0; border-radius: 4px; padding: 4px 8px; font-size: 12px; cursor: pointer; }
+  #notifPanel .nItem { padding: 10px 14px; border-bottom: 1px solid #2B3443; border-left: 4px solid var(--ifm-orange); }
+  #notifPanel .nItem.error { border-left-color: #D32F2F; }
+  #notifPanel .nItem.success { border-left-color: #2E9E5B; }
+  #notifPanel .nItem.warn { border-left-color: #E8A317; }
+  #notifPanel .nTime { color: #94A3B8; font-size: 11px; margin-bottom: 2px; }
+  #notifPanel .nEmpty { padding: 18px 14px; color: #94A3B8; }
   #restoreBanner .actions { margin-top: 8px; display: flex; gap: 8px; }
   #restoreBanner button {
     background: var(--ifm-orange); color: #fff; border: 0; border-radius: 4px;
@@ -274,6 +294,11 @@
     <button id="btnExportPng">Export Diagram (.png)</button>
     <button id="btnRequestPart">Request Missing Part</button>
     <button id="btnQuote" class="primary">Generate Quote (.xlsx)</button>
+    <button id="btnNotif" title="Messages: the results and warnings of Quick Build, Auto-Wire and the quote" aria-label="Messages">&#128276;<span class="nBadge" id="notifBadge"></span></button>
+  </div>
+  <div id="notifPanel" role="dialog" aria-label="Messages">
+    <div class="nHead"><b>Messages</b><button type="button" class="nClear" id="notifClear">Clear</button><button type="button" class="tX" id="notifClose" title="Close" aria-label="Close">&times;</button></div>
+    <div id="notifList"></div>
   </div>
   <div id="qbTip" role="dialog" aria-label="What is new in Quick Build">
     <span class="qbTipArrow" id="qbTipArrow"></span>
@@ -591,17 +616,83 @@
   }
 
   // ---------------------------------------------------------------------
-  // Toast helper
+  // Toast helper. A message is a title line and, on the next lines, its details (one warning per line): the details are shown as a list. Every result and
+  // warning (not the short "working..." notes) is also kept in the Messages panel (the bell in the top bar), newest first, for this browser tab.
   // ---------------------------------------------------------------------
   var toastEl = document.getElementById("toast");
-  var toastTimer = null;
+  var toastTimer = null, toastHold = false, toastMs = 0;
+  var notifs = [], notifUnread = 0;
+  function msgParts(msg) {
+    var lines = String(msg == null ? "" : msg).split(/\n+/).map(function (s) { return s.trim(); }).filter(Boolean);
+    return { title: lines[0] || "", items: lines.slice(1).map(function (s) { return s.replace(/^Warning:\s*/i, ""); }) };
+  }
+  function renderMsg(box, p, maxItems) {
+    var ul, shown = maxItems ? p.items.slice(0, maxItems) : p.items;
+    if (shown.length) {
+      ul = document.createElement("ul");
+      shown.forEach(function (t) { var li = document.createElement("li"); li.textContent = t; ul.appendChild(li); });
+      box.appendChild(ul);
+    }
+    if (shown.length < p.items.length) {
+      var more = document.createElement("div");
+      more.className = "tMore";
+      more.textContent = "+ " + (p.items.length - shown.length) + " more. Click the bell (top right) to see them all.";
+      box.appendChild(more);
+    }
+  }
+  function hideToast() { toastEl.style.display = "none"; clearTimeout(toastTimer); }
+  function armToast() { clearTimeout(toastTimer); if (!toastHold) toastTimer = setTimeout(hideToast, toastMs); }
   function toast(msg, kind, ms) {
-    toastEl.textContent = msg;
+    var p = msgParts(msg);
+    toastEl.innerHTML = "";
+    var head = document.createElement("div"), title = document.createElement("div"), x = document.createElement("button");
+    head.className = "tHead"; title.className = "tTitle"; title.textContent = p.title;
+    x.className = "tX"; x.type = "button"; x.title = "Close"; x.setAttribute("aria-label", "Close"); x.innerHTML = "&times;";
+    x.addEventListener("click", hideToast);
+    head.appendChild(title); head.appendChild(x); toastEl.appendChild(head);
+    renderMsg(toastEl, p, 6);
     toastEl.className = kind || "";
     toastEl.style.display = "block";
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(function () { toastEl.style.display = "none"; }, ms || 5000);
+    // longer messages stay longer: a few seconds more per warning
+    toastMs = Math.max(ms || 5000, 5000 + 2500 * Math.min(p.items.length, 8));
+    armToast();
+    if (kind) addNotif(p, kind);
   }
+  // the toast stays while the pointer is over it, so it can be read
+  toastEl.addEventListener("mouseenter", function () { toastHold = true; clearTimeout(toastTimer); });
+  toastEl.addEventListener("mouseleave", function () { toastHold = false; armToast(); });
+
+  var notifPanel = document.getElementById("notifPanel"), notifBadge = document.getElementById("notifBadge");
+  function addNotif(p, kind) {
+    notifs.unshift({ p: p, kind: kind, at: new Date() });
+    if (notifs.length > 50) notifs.length = 50;
+    if (notifPanel.style.display === "block") renderNotifs();
+    else if (kind === "error" || kind === "warn" || p.items.length) { notifUnread++; syncBadge(); }
+  }
+  function syncBadge() {
+    notifBadge.textContent = notifUnread > 9 ? "9+" : String(notifUnread);
+    notifBadge.style.display = notifUnread ? "block" : "none";
+  }
+  function renderNotifs() {
+    var list = document.getElementById("notifList");
+    list.innerHTML = "";
+    if (!notifs.length) { var e = document.createElement("div"); e.className = "nEmpty"; e.textContent = "No messages yet. The results and warnings of Quick Build, Auto-Wire and the quote appear here."; list.appendChild(e); return; }
+    notifs.forEach(function (n) {
+      var d = document.createElement("div"), t = document.createElement("div"), h = document.createElement("div");
+      d.className = "nItem " + n.kind;
+      t.className = "nTime"; t.textContent = n.at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+      h.style.fontWeight = "600"; h.textContent = n.p.title;
+      d.appendChild(t); d.appendChild(h); renderMsg(d, n.p, 0);
+      list.appendChild(d);
+    });
+  }
+  document.getElementById("btnNotif").addEventListener("click", function () {
+    var open = notifPanel.style.display === "block";
+    notifPanel.style.display = open ? "none" : "block";
+    if (!open) { renderNotifs(); notifUnread = 0; syncBadge(); hideToast(); }
+  });
+  document.getElementById("notifClose").addEventListener("click", function () { notifPanel.style.display = "none"; });
+  document.getElementById("notifClear").addEventListener("click", function () { notifs = []; notifUnread = 0; syncBadge(); renderNotifs(); });
 
   // ---------------------------------------------------------------------
   // postMessage plumbing to the embedded editor (proto=json)
@@ -619,6 +710,14 @@
 
   function hasDiagramCells(xml) {
     return Boolean(xml && (/\b(vertex|edge)="1"/.test(xml) || /<diagram[^>]*>[^<\s]{20,}/.test(xml)));
+  }
+  // a file can have several pages (<diagram> elements): the model of page idx (0 = first), or of the only model when there are no pages
+  var lastExportPage = 0, reopenPage = 0;
+  function pageModelOf(doc, idx) {
+    var pages = doc.getElementsByTagName("diagram");
+    if (!pages.length) return doc.querySelector("mxGraphModel");
+    var p = pages[Math.min(Math.max(0, idx || 0), pages.length - 1)];
+    return p.getElementsByTagName("mxGraphModel")[0] || null;
   }
 
   // PowerPoint widescreen slide (13.33 x 7.5 in at 96 dpi): the page every new diagram starts on
@@ -713,7 +812,13 @@
       }
     } else if (msg.event === "autosave") {
       stashAutosave(msg.xml);
+    } else if (msg.event === "load") {
+      // after Auto-Wire or an appended zone the file is loaded again and draw.io shows its first page: go back to the page the user was on
+      var back = reopenPage; reopenPage = 0;
+      for (var pg = 0; pg < back; pg++) post({ action: "invokeAction", actionName: "nextPage" });
     } else if (msg.event === "export" && msg.format === "xml") {
+      // the page that is open in the editor: Auto-Wire and an appended zone work on it, not on page 1
+      lastExportPage = typeof msg.currentPage === "number" && msg.currentPage > 0 ? msg.currentPage : 0;
       if (pendingExportMode === "autowire") {
         pendingExportMode = "quote";
         // the catalog index tells Auto-Wire which sensors are standard and which displays need a power cordset
@@ -1582,9 +1687,10 @@
 
   function autoWireDiagramXml(xml) {
     var doc = new DOMParser().parseFromString(xml, "text/xml");
-    var model = doc.querySelector("mxGraphModel");
+    var awPage = lastExportPage;
+    var model = pageModelOf(doc, awPage);
     var root = model && model.querySelector("root");
-    if (!root) { toast("Auto-Wire could not read the diagram XML.", "error", 5000); return; }
+    if (!root) { toast("Auto-Wire could not read the diagram XML" + (awPage ? " of this page (page " + (awPage + 1) + ")." : "."), "error", 5000); return; }
 
     // drop every existing cable (and its connector dots) so stale waypoints never survive a re-layout;
     // cable part-number labels are remembered per device pair and put back on the re-routed cable
@@ -1813,11 +1919,12 @@
     var slide = fitPage(plan.bounds.w, plan.bounds.h);
     model.setAttribute("pageWidth", String(slide.w));
     model.setAttribute("pageHeight", String(slide.h));
+    reopenPage = awPage;
     loadDiagramIntoEditor(new XMLSerializer().serializeToString(doc), currentDocTitle);
 
     var msg = "Auto-arranged. " + planSummary(plan) + flipNote(plan, flipped);
     var allWarn = plan.warnings.concat(cableChecks);
-    if (allWarn.length) toast(msg + "\n" + allWarn.join("\n"), "error", 12000);
+    if (allWarn.length) toast(msg + "\n" + allWarn.join("\n"), "warn", 12000);
     else toast(msg, "success", 5000);
   }
 
@@ -2858,7 +2965,7 @@
         var isAppend = wantAppend;
         if (isAppend) {
           existingDoc = new DOMParser().parseFromString(existingXmlToAppend, "text/xml");
-          existingModel = existingDoc.querySelector("mxGraphModel");
+          existingModel = pageModelOf(existingDoc, lastExportPage);
           existingRoot = existingModel && existingModel.querySelector("root");
           if (existingRoot) {
             var maxRight = 0;
@@ -2946,6 +3053,7 @@
         }
 
         document.getElementById("restoreBanner").style.display = "none";
+        reopenPage = isAppend ? lastExportPage : 0;
         loadDiagramIntoEditor(xmlDoc, isAppend ? currentDocTitle : titleText.replace(/[^A-Za-z0-9_-]+/g, "-"));
         var notFound = items.filter(function (it) { return !it.hit && !it.generic && !it.meta && !it.acc; }).map(function (it) { return it.token; });
         var msg = (isAppend ? "Zone appended. " : "Diagram built. ") + planSummary(plan) + flipNote(plan, flipped);
@@ -2953,7 +3061,7 @@
         if (notFound.length) extra.push("Placeholder used for: " + Array.from(new Set(notFound)).join(", "));
         var accBad = Array.from(new Set(items.filter(function (it) { return it.accFailed; }).map(function (it) { return it.token; })));
         if (accBad.length) extra.push("Could not load the ifm.com picture for " + accBad.join(", ") + " (no internet connection?). An orange box is used instead.");
-        if (extra.length) toast(msg + "\n" + extra.join("\n"), "error", 9000);
+        if (extra.length) toast(msg + "\n" + extra.join("\n"), "warn", 9000);
         else toast(msg, "success", 5000);
       });
     }).catch(function (err) {
@@ -2967,11 +3075,12 @@
   // "What is new" pointer. Change WHATS_NEW.id and text for each release that deserves attention: everyone sees it once more.
   // Open the page with ?tour=1 to see it again.
   var WHATS_NEW = {
-    id: "2026-12-quickbuild-window",
-    html: "<b>Quick Build has a new window.</b> You type on the left and see a live draft of the diagram on the right. Build is always in view, the syntax help opens only when you ask, and <b>Port by port</b> gives each master a card with a row for every port."
+    id: "2026-12-messages",
+    anchor: "btnNotif",
+    html: "<b>Messages are easier to read.</b> Warnings are shown as a list, and stay while you point at them. Missed one? Click the <b>bell</b> at the top right to see every result and warning again. Auto-Wire now works on the page you are on."
   };
   (function () {
-    var tip = document.getElementById("qbTip"), btn = document.getElementById("btnQuickBuild"), seen = "";
+    var tip = document.getElementById("qbTip"), btn = document.getElementById(WHATS_NEW.anchor || "btnQuickBuild"), seen = "";
     try { seen = localStorage.getItem("ifm_whatsnew_seen") || ""; } catch (e) { /* storage blocked: show it every time */ }
     var forced = /[?&]tour=1\b/.test(location.search);
     if (seen === WHATS_NEW.id && !forced) return;
