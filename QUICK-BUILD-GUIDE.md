@@ -68,6 +68,7 @@ Above the master box there are two tabs. **Type it** is the text box (everything
 - **Several of one part:** `4x PN2094`.
 - **Build it up step by step.** You do not need the whole system first. Type a hub with its sensors (`AL2384(4x TSM201)`) and build: the sensors are wired to the hub, and the preview says the hub's IO-Link input is open. Add an IO-Link master and build again: the hub is wired to it. Then add the power supply and the controller the same way. At every step the tool wires what it can and tells you what is still missing. Auto-Wire works the same on a canvas that is only partly drawn.
 - **Search Parts (top bar):** type a part number or a few words (`PN2094`, `pressure 10 bar`, `IO-Link master EtherNet/IP`) and click a result, or press Enter. The part is put on the page you have open with its exact part number, ready for Auto-Wire and the quote. Use it instead of dragging a family picture from the library, which arrives labelled `PNxxxx` and has to be retyped.
+- **Search Parts inside Quick Build** (beta page for now; top right of the window, next to *Syntax help*): the same search, but a click types the part number into the box it belongs in. Each result says where: a controller or switch into *PLC / Controller / Switch*, a supply or power splitter into *24V DC Power Supply*, a master into *IO-Link Master(s)* (in *Port by port*: a new card), and a sensor, hub or splitter into the sensors box. If your cursor was in a port of a master card, or inside the brackets of a hub, the sensor goes right there. The panel stays open, so you can add one part after another.
 - **Messages:** results and warnings appear at the top right as a short title and a list. Point at a message to keep it open; the cross closes it. Missed one? Click the **bell** at the right of the top bar: it keeps every result and warning since you opened the page, and its red number counts the ones you have not seen.
 - **Add to an existing diagram:** tick *Append as a new skid / zone*. Your current diagram stays and the new zone is added beside it, on the page you have open.
 - **Several pages:** Quick Build builds on the page you have open. The other pages of the drawing stay as they are.
@@ -338,6 +339,17 @@ Drew the diagram by hand, or dragged shapes from the library? Click **Auto-Wire*
 - It needs at least one controller, IO-Link master, hub, switch or power supply on the canvas.
 - **It works on the page you have open.** With several pages in one drawing, Auto-Wire arranges and wires the open page only, and stays on it.
 - **Check Drawing** (next to Auto-Wire) looks for problems without moving anything: unfinished or wrong part numbers, loose cables, cables not in a socket, two cables in one socket, devices without a cable, masters without Ethernet or 24 V, hubs not on a master, and the same wiring rules as Auto-Wire (coding, port classes). Click a problem in the list to see it on the drawing.
+
+### Wire in Place (beta page for now)
+
+Arranged the page the way you want it? Click **Wire in Place** (next to Auto-Wire). It draws every cable and **leaves every device exactly where you put it**. Nothing is moved, turned round or resized.
+
+- **Each device goes on what it is drawn beside.** A sensor goes on the nearest IO-Link master with a free port. A standard sensor (no IO-Link) or a `DI` / `DO` drawn closer to a hub than to any master goes on that hub. An IO-Link sensor stays on a master, where it keeps its IO-Link.
+- **Ports follow the drawing.** A sensor to the right of a master gets a port on the master's right side, one to the left a port on the left side, and the ports are ordered so the cables do not cross. A 24 V cable takes the supply output nearest to the device.
+- **What you drew by hand wins.** A cable you plugged into a specific port keeps that port. A relation remembered from an earlier Quick Build or Auto-Wire (which hub or master a sensor belongs to) is kept only while the sensor still sits nearest to that hub or master: move a sensor next to another master and Wire in Place wires it there.
+- **The same rules and checks as Auto-Wire:** coding, port classes, outputs per port, cable labels, power splitters and modules, the IO-Link port of the supply.
+- **Devices drawn touching each other:** a cable with no room between them is left for draw.io to route, and the message says so. Move the devices apart a little and click Wire in Place again.
+- Use **Auto-Wire** when you want the tool to arrange the page for you; use **Wire in Place** when the arrangement is yours.
 
 **Cable colours:**
 

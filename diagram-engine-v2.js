@@ -7,7 +7,8 @@
  * plan(nodes, opts) -> { nodes, cables, warnings, stats, capacity, bounds }
  *   node: { id, label, role, w, h, points:[[x,y],..], x, y, hubId?, isCr? }
  *   role: plc | cr | psu | switch | master | hub | sensor
- *   opts: { sequential: true when nodes have no meaningful positions (Quick Build) }
+ *   opts: { sequential: true when nodes have no meaningful positions (Quick Build),
+ *           keep: true to leave every node where it is and only choose ports and route the cables (Wire in Place, planKeep) }
  */
 (function (root, factory) {
   if (typeof module === "object" && module.exports) module.exports = factory();
@@ -332,6 +333,18 @@
     var hubs = R.hub.slice().sort(byPos);
     var psus = R.psu.slice().sort(byPos);
     var switches = R.switch.slice().sort(byPos);
+    // wire in place (opts.keep): the Ethernet chain runs from the master nearest the switch / controller to the next nearest, not left to right
+    if (opts.keep && masters.length > 1) {
+      var chainFrom = switches[0] || plcs[0] || psus[0], rest = masters.slice(), chain = [];
+      var at = chainFrom ? { _ox: chainFrom._ox, _oy: chainFrom._oy, w: chainFrom.w, h: chainFrom.h } : rest.slice().sort(function (a, b) { return (a._ox + a._oy) - (b._ox + b._oy); })[0];
+      while (rest.length) {
+        var bi = 0;
+        rest.forEach(function (m, i) { if (dist(at, m) < dist(at, rest[bi])) bi = i; });
+        at = rest.splice(bi, 1)[0];
+        chain.push(at);
+      }
+      masters = chain;
+    }
 
     masters.forEach(function (m) { m.cap = m.ports.io.length; });
     hubs.forEach(function (h) { h.cap = h.ports.io.length; });
@@ -343,6 +356,18 @@
     }
 
     // 0. devices the user put on a specific master (AL1422(PN2094, -, SM6020)): they go there, on their port number if given
+    // wire in place: a relation remembered from an earlier build (n.softRel: the tags Quick Build and Auto-Wire leave on the drawing, not a cable drawn by
+    // hand) holds only while the device is still nearest to that master or hub; a device moved next to another one is wired to where it now sits
+    if (opts.keep) nodes.forEach(function (n) {
+      var cur = n.softRel && (byId[n.hubId] || byId[n.masterId]);
+      if (!cur || (n.role !== "sensor" && n.role !== "hub")) return;
+      var near = null;
+      nodes.forEach(function (p) {
+        if (p === n || (p.role !== "master" && p.role !== "hub") || (n.role === "hub" && p.role === "hub")) return;
+        if (!near || dist(n, p) < dist(n, near)) near = p;
+      });
+      if (near && near !== cur && dist(n, near) + 40 < dist(n, cur)) { n.hubId = null; n.masterId = null; n.portNo = null; }
+    });
     var taken = {};
     nodes.forEach(function (n) {
       if (!n.masterId || n.pairOf || (n.role !== "sensor" && n.role !== "hub") || (n.loose && !n.viaId)) return;
@@ -361,6 +386,8 @@
       }
       pm.kids.push(n); n.parent = pm; n._fixed = true;
     });
+    // the ports the user chose (typed, or a cable plugged in by hand): wire in place keeps them and matches every other device to a port by where it sits
+    nodes.forEach(function (n) { n._userPort = n.portNo || null; });
 
     // 0b. the IO-Link socket of a supply (psu.iol, opt-in: Quick Build option, or a cable drawn by hand for Auto-Wire) goes to a master port before the other
     // devices are placed: the port drawn by hand (iolMaster / iolPort), else X1 when free, else the first free Class A port, else any free port
@@ -463,7 +490,9 @@
     var placedHubs = hubs.filter(function (h) { return h.parent || h._solo; });
     var soloHubs = hubs.filter(function (h) { return h._solo; });
     var unplaced = [];
-    if (masters.length) {
+    // wire in place: a sensor drawn next to a hub goes on that hub (when the hub is nearer than any master with a free port)
+    var parents = masters.concat(opts.keep && !sequential ? placedHubs : []);
+    if (parents.length) {
       if (sequential) {
         var per = Math.ceil(freeSensors.length / masters.length), idx = 0;
         masters.forEach(function (m) {
@@ -477,10 +506,21 @@
           if (target) { target.kids.push(s); s.parent = target; } else unplaced.push(s);
         });
       } else {
-        freeSensors.forEach(function (s) {
+        // wire in place: the sensors nearest to a master choose first, so a sensor far out does not take the last port of the master another sensor sits beside
+        var order = freeSensors.slice();
+        if (opts.keep) {
+          var nearest = function (s) { var d = Infinity; parents.forEach(function (p) { d = Math.min(d, dist(s, p)); }); return d; };
+          order.forEach(function (s) { s._near = nearest(s); });
+          order.sort(function (a, b) { return a._near - b._near; });
+        }
+        order.forEach(function (s) {
           var best = null;
-          // sensors go to a master by proximity; a hub only gets sensors the user explicitly assigned to it
-          masters.forEach(function (p) {
+          // sensors go to a master by proximity; a hub only gets sensors the user explicitly assigned to it (wire in place: also the standard sensors and plain
+          // DI / DO drawn next to it, nearer to it than to any master; an IO-Link device stays on a master, where it keeps its IO-Link)
+          var nearM = Infinity;
+          masters.forEach(function (p) { nearM = Math.min(nearM, dist(s, p)); });
+          parents.forEach(function (p) {
+            if (p.role === "hub" && (!isStandardSensor(s.label) || dist(s, p) >= nearM)) return;
             if (free(p) <= 0) return;
             if (!best || dist(s, p) < dist(s, best)) best = p;
           });
@@ -1244,6 +1284,141 @@
       maxX = Math.max(maxX, n.x + n.w); maxY = Math.max(maxY, n.y + n.h);
     });
 
+    // wire in place: which port of master / hub P each of its devices goes on, for devices that stay where the user drew them. Returns a partition in the
+    // form ioCables reads (every device in "left", its port at the same index in "west"). Ports the user chose stay; the others are matched so the cables are
+    // as short as possible (exact, over all matchings), then pairs are swapped while that removes crossings. A port must suit the device (Class B for a hub
+    // that needs it, the pins of the port for the signals, two DO only on X1 to X4 of an AL14 / AL15) when any such port is free.
+    function keepAssign(P, dio) {
+      var ports = P.ports.io, n = ports.length, T = P.ports.table, cls = T && T.io && T.io.cls, hasPins = !!(T && T.io && T.io.g);
+      var lab = String(P.label).toUpperCase(), splitAB = /^AL1[45]\w\w$/.test(lab) && n === 8;
+      var taken = {}, fixed = [], loose = [];
+      (P._resv || []).forEach(function (q) { taken[q - 1] = true; });
+      P.kids.forEach(function (k) {
+        var u = P.role === "master" ? k._userPort : null;
+        if (u && u <= n && !taken[u - 1]) { taken[u - 1] = true; fixed.push({ k: k, i: u - 1 }); } else loose.push(k);
+      });
+      var open = [];
+      for (var i = 0; i < n; i++) if (!taken[i]) open.push(i);
+      function suits(k, i) {
+        if (k.role === "hub") { var tk = tableFor(k.label); if (tk && tk.need === "B" && cls && !/[BX]/.test(cls[i] || "")) return false; }
+        if (hasPins) { var pins = groupPins(T, i); return !pins || fitSignals(occSignals(k, kindFor(k, dio)), pins); }
+        var sg = sigOf(k);
+        return !(splitAB && sg && sg.filter(function (x) { return x === "DO"; }).length > 1 && i >= 4);
+      }
+      function entryOf(k) { return k.ports.entry || { x: 0.5, y: 0, dir: "north" }; }
+      // the rough route of a cable: out of the port and along its row to above / below the device, else (the device is behind the port) round the master
+      function line(k, i) {
+        var p = ports[i], pa = ab(P, p), ea = ab(k, entryOf(k)), d = p.dir === "west" ? -1 : 1, sx = pa.x + 20 * d;
+        if ((ea.x - sx) * d >= 0) return [pa, { x: ea.x, y: pa.y }, ea];
+        return [pa, { x: sx, y: pa.y }, { x: sx, y: ea.y }, ea];
+      }
+      function cost(k, i) {
+        var p = ports[i], pa = ab(P, p), ea = ab(k, entryOf(k)), c = Math.abs(pa.x - ea.x) + Math.abs(pa.y - ea.y);
+        // a device behind the port (on the master's other side): the cable leaves the wrong way and wraps round the master; the farther the device, the longer
+        // that wrapped run lies across the drawing, so a near device is the one sent round
+        if (p.dir === "west" ? ea.x > pa.x - 10 : ea.x < pa.x + 10) c += P.w + 2 * Math.min(pa.y - P.y, P.y + P.h - pa.y) + 80 + 0.5 * Math.abs(ea.x - pa.x);
+        // opts.keepUp: a pull towards the ports at the far end of the master from the device (the upper ports for a device below it), which leaves the
+        // near ports and the room beside them free, as a planned layout does; planKeep tries a few strengths and keeps the cleanest drawing
+        if (opts.keepUp) c += opts.keepUp * (ea.y > pa.y ? pa.y - P.y : P.y + P.h - pa.y);
+        // tie-break between orders of equal length on one side: the outermost device takes the port farthest from it (the top port for a device below the
+        // master), so the cables nest instead of crossing (the rearrangement inequality: sum of x * y is largest when both are sorted alike)
+        var sign = (p.dir === "west" ? -1 : 1) * (ea.y > pa.y ? 1 : -1);
+        c += 1e-5 * sign * (ea.x - pa.x) * (pa.y - P.y);
+        return c;
+      }
+      function crosses(a, b) {
+        var c = 0;
+        for (var s = 0; s < a.length - 1; s++) for (var t = 0; t < b.length - 1; t++) {
+          var p = [a[s], a[s + 1]], q = [b[t], b[t + 1]], ph = Math.abs(p[0].y - p[1].y) < 0.5, qh = Math.abs(q[0].y - q[1].y) < 0.5;
+          if (ph === qh) continue;
+          var h = ph ? p : q, v = ph ? q : p, x = v[0].x, y = h[0].y;
+          if (x > Math.min(h[0].x, h[1].x) + 1 && x < Math.max(h[0].x, h[1].x) - 1 && y > Math.min(v[0].y, v[1].y) + 1 && y < Math.max(v[0].y, v[1].y) - 1) c++;
+        }
+        return c;
+      }
+      var m = Math.min(open.length, 20), K = Math.min(loose.length, m), C = [], ok = [];
+      loose.slice(0, K).forEach(function (k, j) {
+        C[j] = []; ok[j] = [];
+        var any = false;
+        for (var b = 0; b < m; b++) { ok[j][b] = suits(k, open[b]); any = any || ok[j][b]; C[j][b] = cost(k, open[b]); }
+        if (!any) for (b = 0; b < m; b++) ok[j][b] = true;
+      });
+      // the shortest matching, by dynamic programming over the sets of ports used (at most 2^m states; a master or hub has 4 to 16 ports)
+      var pick = [];
+      if (K) {
+        var S = 1 << m, dp = new Float64Array(S).fill(Infinity), via = new Int8Array(S).fill(-1), pc = new Uint8Array(S);
+        dp[0] = 0;
+        for (var s = 1; s < S; s++) pc[s] = pc[s >> 1] + (s & 1);
+        for (s = 0; s < S; s++) {
+          var j = pc[s];
+          if (j >= K || dp[s] === Infinity) continue;
+          for (var b = 0; b < m; b++) {
+            if (s & (1 << b) || !ok[j][b]) continue;
+            var ns = s | (1 << b), v = dp[s] + C[j][b];
+            if (v < dp[ns]) { dp[ns] = v; via[ns] = b; }
+          }
+        }
+        var bestS = -1;
+        for (s = 0; s < S; s++) if (pc[s] === K && dp[s] < Infinity && (bestS < 0 || dp[s] < dp[bestS])) bestS = s;
+        if (bestS < 0) {
+          // no matching where every device has a port that suits it: the first free ports in order (the pin check then names the port that does not fit)
+          for (j = 0; j < K; j++) pick[j] = j;
+        } else {
+          for (s = bestS; s; s ^= 1 << via[s]) pick[pc[s] - 1] = via[s];
+        }
+        // untangle: swap two devices' ports, or move one to a free port, while the length plus a crossing penalty drops
+        var used = {}, lines = [];
+        pick.forEach(function (b, j) { used[b] = true; lines[j] = line(loose[j], open[b]); });
+        var fixedLines = fixed.map(function (f) { return line(f.k, f.i); });
+        function crossOf(j, l) {
+          var c = 0;
+          lines.forEach(function (o, q) { if (q !== j) c += crosses(l, o); });
+          fixedLines.forEach(function (o) { c += crosses(l, o); });
+          return c;
+        }
+        var XP = 400;
+        for (var round = 0, better = true; better && round < 40; round++) {
+          better = false;
+          for (var a = 0; a < K; a++) {
+            for (var q = a + 1; q < K; q++) {
+              var ba = pick[a], bq = pick[q];
+              // a swap stays on one side of the master: which side a device is on is the matching's decision (a device sent round to the far side loops)
+              if (!ok[a][bq] || !ok[q][ba] || ports[open[ba]].dir !== ports[open[bq]].dir) continue;
+              var la = line(loose[a], open[bq]), lq = line(loose[q], open[ba]);
+              var before = C[a][ba] + C[q][bq] + XP * (crossOf(a, lines[a]) + crossOf(q, lines[q]) - crosses(lines[a], lines[q]));
+              var oa = lines[a], oq = lines[q];
+              lines[a] = la; lines[q] = lq;
+              var after = C[a][bq] + C[q][ba] + XP * (crossOf(a, la) + crossOf(q, lq) - crosses(la, lq));
+              if (after < before - 0.5) { pick[a] = bq; pick[q] = ba; better = true; } else { lines[a] = oa; lines[q] = oq; }
+            }
+            for (var fb = 0; fb < m; fb++) {
+              if (used[fb] || !ok[a][fb] || ports[open[fb]].dir !== ports[open[pick[a]]].dir) continue;
+              var nl = line(loose[a], open[fb]);
+              if (C[a][fb] + XP * crossOf(a, nl) < C[a][pick[a]] + XP * crossOf(a, lines[a]) - 0.5) {
+                delete used[pick[a]]; used[fb] = true; pick[a] = fb; lines[a] = nl; better = true;
+              }
+            }
+          }
+        }
+      }
+      var left = [], west = [];
+      fixed.forEach(function (f) { left.push(f.k); west.push(ports[f.i]); });
+      pick.forEach(function (b, j) { left.push(loose[j]); west.push(ports[open[b]]); });
+      return { east: [], west: west, top: [], left: left, right: [] };
+    }
+
+    // 3c. wire in place (opts.keep): the layout above only served to run the same rules; every device goes back where the user put it, and each device on a
+    // master or hub is matched to a port by where it sits (keepAssign). The cables are then routed by the grid router (plan).
+    if (opts.keep) {
+      maxX = 0; maxY = 0;
+      nodes.forEach(function (n) {
+        n.x = n._ox; n.y = n._oy;
+        maxX = Math.max(maxX, n.x + n.w); maxY = Math.max(maxY, n.y + n.h);
+      });
+      masters.forEach(function (m) { m._part = keepAssign(m, !!m.ports.fbio); });
+      placedHubs.forEach(function (h) { h._part = keepAssign(h, true); });
+    }
+
     // 4. cables -----------------------------------------------------
     function ab(n, p) { return { x: n.x + n.w * p.x, y: n.y + n.h * p.y }; }
     function cable(kind, src, tgt, color, sp, tp, wps) {
@@ -1339,6 +1514,22 @@
     // 4b. 24 V DC
     function psuFor(i) { return psus.length ? psus[i % psus.length] : null; }
     function psuOut(psu, k) { return psu.ports.outs[Math.min(k, psu.ports.outs.length - 1)]; }
+    // wire in place: the supply output nearest the socket to be fed, a free one before one already in use, and not one facing away from the socket
+    var keepUse = {};
+    function keepOut(target, tport) {
+      var ta = ab(target, tport), best = null;
+      psus.forEach(function (psu) {
+        psu.ports.outs.forEach(function (o, i) {
+          var oa = ab(psu, o), c = Math.abs(oa.x - ta.x) + Math.abs(oa.y - ta.y) + 600 * (keepUse[psu.id + ":" + i] || 0);
+          if ((o.dir === "north" && ta.y > oa.y + 10) || (o.dir === "south" && ta.y < oa.y - 10)) c += psu.h + 60;
+          if ((tport.dir === "west" && oa.x > ta.x) || (tport.dir === "east" && oa.x < ta.x)) c += target.w + 60;
+          if ((tport.dir === "north" && oa.y > ta.y) || (tport.dir === "south" && oa.y < ta.y)) c += target.h + 60;
+          if (!best || c < best.c) best = { c: c, psu: psu, op: o, i: i };
+        });
+      });
+      keepUse[best.psu.id + ":" + best.i] = (keepUse[best.psu.id + ":" + best.i] || 0) + 1;
+      return best;
+    }
     var psuUse = 0, powered = {}, busUsed = false;
 
     // One power rail per PSU: when the single PSU feeds several devices directly (first master, switch,
@@ -1366,7 +1557,9 @@
       var psu = psuFor(psuUse);
       if (!psu) return;
       var k = psuUse++;
-      var op = psuOut(psu, k), oa = ab(psu, op), ta = ab(target, tport);
+      var op = psuOut(psu, k);
+      if (opts.keep) { var kp = keepOut(target, tport); psu = kp.psu; op = kp.op; }
+      var oa = ab(psu, op), ta = ab(target, tport);
       var wps;
       if (isFirst) {
         if (rail[target.id] != null) wps = railPath(psu, oa, target, tport);
@@ -1423,7 +1616,9 @@
     switches.forEach(function (s) {
       if (!s.ports.pwrIn || !psus.length) return;
       var psu = psuFor(psuUse), k = psuUse++;
-      var op = psuOut(psu, k), oa = ab(psu, op), ta = ab(s, s.ports.pwrIn);
+      var op = psuOut(psu, k);
+      if (opts.keep) { var kps = keepOut(s, s.ports.pwrIn); psu = kps.psu; op = kps.op; }
+      var oa = ab(psu, op), ta = ab(s, s.ports.pwrIn);
       var sy = psu.y - 24 - k * 10;
       cable("pwr", psu, s, COLORS.pwr, op, s.ports.pwrIn,
         rail[s.id] != null ? railPath(psu, oa, s, s.ports.pwrIn) : [{ x: oa.x, y: sy }, { x: s.x - 70, y: sy }, { x: s.x - 70, y: ta.y }]);
@@ -1431,7 +1626,9 @@
     plcs.concat(displays, gateways).forEach(function (d) {
       if (!d.isCr || !d.ports.pwr || !psus.length) return;
       var psu = psuFor(psuUse), k = psuUse++;
-      var op = psuOut(psu, k), oa = ab(psu, op);
+      var op = psuOut(psu, k);
+      if (opts.keep) { var kpd = keepOut(d, d.ports.pwr); psu = kpd.psu; op = kpd.op; }
+      var oa = ab(psu, op);
       if (rail[d.id] != null) {
         cable("pwr", psu, d, COLORS.pwr, op, d.ports.pwr, railPath(psu, oa, d, d.ports.pwr));
         return;
@@ -1451,6 +1648,7 @@
       if (!(h.parent || h._solo) || !h.ports.aux) return;
       if (!psus.length) { warnings.push(h.label + " has an AUX power socket (" + ((h.ports.table && h.ports.table.aux && h.ports.table.aux.c) || "?") + "-coded) that needs 24 V: there is no power supply."); return; }
       var psu = psuFor(psuUse), k = psuUse++, op = psuOut(psu, k);
+      if (opts.keep) { var kph = keepOut(h, h.ports.aux); psu = kph.psu; op = kph.op; }
       cable("pwr", psu, h, COLORS.pwr, op, h.ports.aux, []);
       cables[cables.length - 1].needsRoute = true;      // the socket is on the far side of the hub: only the grid router finds a way round, so an unrouted one counts against a layout
     });
@@ -1929,14 +2127,17 @@
   var DX = [1, 0, -1, 0], DY = [0, 1, 0, -1]; // east, south, west, north
   function dirIndex(name) { return name === "east" ? 0 : name === "south" ? 1 : name === "west" ? 2 : 3; }
 
-  function gridRoute(res, mode) {
+  // tight (wire in place): a cable whose port stub lies in the 8 px margin of a device drawn close beside it is routed past the devices' outlines instead
+  // (their bodies stay blocked), rather than not at all
+  function gridRoute(res, mode, tight) {
     var nodes = res.nodes, byId = {}, minX = Infinity, minY = Infinity, maxX = 0, maxY = 0;
     nodes.forEach(function (n) {
       byId[n.id] = n;
       minX = Math.min(minX, n.x); minY = Math.min(minY, n.y);
       maxX = Math.max(maxX, n.x + n.w); maxY = Math.max(maxY, n.y + n.h);
     });
-    var ox = Math.max(8, minX - 100), oy = Math.max(8, minY - 100);
+    // a drawing made by hand (wire in place) can have devices left of or above the page origin: the grid then starts beyond them
+    var ox = minX < 8 ? Math.floor(minX - 100) : Math.max(8, minX - 100), oy = minY < 8 ? Math.floor(minY - 100) : Math.max(8, minY - 100);
     var W = Math.ceil((maxX + 100 - ox) / GRID) + 1, H = Math.ceil((maxY + 100 - oy) / GRID) + 1, N = W * H;
     var useH = new Int32Array(N), useV = new Int32Array(N);
     var dist = new Float32Array(N * 4), prev = new Int32Array(N * 4), free = new Int8Array(N);
@@ -1949,12 +2150,13 @@
     function inR(r, gx, gy) { return gx >= r[0] && gx <= r[1] && gy >= r[2] && gy <= r[3]; }
     // cnt: how many devices cover a cell (grown by 8 px). near: cells within NEAR px of a device cost a little extra,
     // so a cable keeps a gap to the devices where there is room
-    var cnt = new Int8Array(N), near = new Uint8Array(N), infl = {}, exact = {};
+    var cnt = new Int8Array(N), cnt0 = tight ? new Int8Array(N) : null, near = new Uint8Array(N), infl = {}, exact = {};
     nodes.forEach(function (n) {
       infl[n.id] = rng(n, 8); exact[n.id] = rng(n, 0);
       var r = infl[n.id], q = rng(n, NEAR), x, y;
       for (y = r[2]; y <= r[3]; y++) for (x = r[0]; x <= r[1]; x++) cnt[y * W + x]++;
       for (y = q[2]; y <= q[3]; y++) for (x = q[0]; x <= q[1]; x++) near[y * W + x] = 1;
+      if (cnt0) { var e = exact[n.id]; for (y = e[2]; y <= e[3]; y++) for (x = e[0]; x <= e[1]; x++) cnt0[y * W + x]++; }
     });
     // routing order matters: whatever is routed first claims the best lanes. Mode 0 trunks first,
     // 1 sensor cables first, 2 Ethernet, then sensor cables, then power last
@@ -2018,9 +2220,10 @@
     items.forEach(function (it) {
       var c = it.c, net = netOf(c, it.ci);
       // the cable's own two devices are not obstacles (their bodies, not the 8 px margin, are)
-      var rs1 = infl[it.s.id], rs0 = exact[it.s.id], rt1 = infl[it.t.id], rt0 = exact[it.t.id];
+      var rs1 = infl[it.s.id], rs0 = exact[it.s.id], rt1 = infl[it.t.id], rt0 = exact[it.t.id], byOutline = false;
       function isFree(gx, gy) {
         if (gx < 0 || gy < 0 || gx >= W || gy >= H) return false;
+        if (byOutline) return cnt0[gy * W + gx] <= 0;
         var k = cnt[gy * W + gx];
         if (inR(rs1, gx, gy)) k--;
         if (inR(rt1, gx, gy)) k--;
@@ -2030,6 +2233,7 @@
       }
       var sd = dirIndex(c.srcDir), td = dirIndex(c.tgtDir), arrive = (td + 2) % 4;
       var sg = stubCell(it.s, it.a, sd), tg = stubCell(it.t, it.b, td);
+      if ((!isFree(sg.x, sg.y) || !isFree(tg.x, tg.y)) && cnt0) byOutline = true;
       if (!isFree(sg.x, sg.y) || !isFree(tg.x, tg.y)) return;
 
       dist.fill(Infinity);
@@ -2132,10 +2336,51 @@
     res.score = score(res);
   }
 
+  // wire in place: the devices keep the positions they have (nodes x / y); the same rules decide what is wired to what, the ports are matched to where the devices
+  // sit, and the grid router draws every cable (each of its three routing orders is tried, the cleanest wins). A cable the router finds no way for (devices
+  // drawn touching each other) keeps no waypoints, so draw.io routes it itself; res.unrouted counts them.
+  function planKeep(nodes, opts) {
+    var best = null, seen = {}, fallback = null;
+    [0, 1, 2.5].forEach(function (up) {
+      if (best && !best.score.crossings && !best.score.through && !best.score.overlaps && !best.unrouted) return;
+      var base = planOnce(nodes.map(function (n) { return Object.assign({}, n); }), Object.assign({}, opts, { v: {}, keepUp: up }));
+      base.routing = "hand";
+      fallback = fallback || base;
+      // a pull that changes no port gives the same drawing
+      var sig = base.cables.map(function (c) { return c.src + ">" + c.tgt + "@" + c.ex + "," + c.ey; }).join("|");
+      if (seen[sig]) return;
+      seen[sig] = true;
+      var clean = false;
+      [0, 1, 2].forEach(function (mode) {
+        if (clean) return;
+        var routed;
+        try { routed = gridRoute(base, mode, true); } catch (e) { return; }
+        var alt = Object.assign({}, base, { cables: base.cables.map(function (c, i) { return Object.assign({}, c, { wps: routed[i] || [] }); }), routing: "grid" });
+        alt.unrouted = routed.filter(function (r) { return !r; }).length;
+        alt.score = score(alt);
+        if (!alt.score.crossings && !alt.score.through && !alt.score.overlaps && !alt.unrouted) clean = true;
+        if (!best || alt.unrouted < best.unrouted || (alt.unrouted === best.unrouted && alt.score.cost < best.score.cost)) best = alt;
+      });
+    });
+    if (!best) {
+      best = Object.assign({}, fallback, { cables: fallback.cables.map(function (c) { return Object.assign({}, c, { wps: [] }); }) });
+      best.unrouted = best.cables.length;
+      best.score = score(best);
+    }
+    var mx = 0, my = 0;
+    best.nodes.forEach(function (n) { mx = Math.max(mx, n.x + n.w); my = Math.max(my, n.y + n.h); });
+    best.cables.forEach(function (c) { (c.wps || []).forEach(function (p) { mx = Math.max(mx, p.x); my = Math.max(my, p.y); }); });
+    best.bounds = { w: Math.round(Math.max(900, mx + 60)), h: Math.round(Math.max(560, my + 70)) };
+    best.score = score(best);
+    best.kept = true;
+    return best;
+  }
+
   // plans every candidate layout, grid-routes the most promising ones and keeps the lowest cost
   // (opts.quick: single default layout, hand routing only - for the live preview, which only needs capacity and warnings)
   function plan(nodes, opts) {
     if (opts && opts.quick) return planOnce(nodes.map(function (n) { return Object.assign({}, n); }), opts);
+    if (opts && opts.keep) return planKeep(nodes, opts);
     var cands = [], seen = {};
     variantsFor(nodes).forEach(function (v) {
       var clone = nodes.map(function (n) { return Object.assign({}, n); });

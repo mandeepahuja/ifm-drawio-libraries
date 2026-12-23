@@ -6,6 +6,7 @@ Judge and protect the auto-arrange / wiring engine (`diagram-engine.js`) without
 python extract_shapes.py                    # once, and after any library change: sizes and snap points -> shapes.json
 node suite.js                               # pass / fail regression: typical systems, hubs, splitters and odd inputs (run before every engine change)
 node fuzz.js 300                            # random systems: share that comes out clean, mean length / area / fit / label hits, planning time
+node keep_report.js 300                      # Wire in Place: each system's own layout re-wired in place (and with sensors swapped, jittered, mirrored) against the layout
 node real.js big                            # plan a captured real system (big, ex3) from real-systems.json: size, length, crossings, label hits, ms
 node dump.js screenshot out.json            # scenarios: screenshot basic two three switch2 ae cr hub2 al13
 python render.py out.json out.png label     # draws it and prints length, crossings, cables through devices
