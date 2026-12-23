@@ -5,7 +5,7 @@
 <title>ifm Architecture &amp; Quote Generator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
-<script src="diagram-engine.js?v=66"></script>
+<script src="diagram-engine.js?v=67"></script>
 <style>
   :root {
     --ifm-orange: #F28C28;
@@ -128,6 +128,10 @@
   #partPanel .pDesc { color: #CBD5E1; font-size: 12px; line-height: 1.35; max-height: 3.2em; overflow: hidden; }
   #partPanel .pPrice { color: #94A3B8; font-size: 12px; margin-top: 2px; }
   #partPanel .pAdd { background: var(--ifm-orange); color: #fff; border: 0; border-radius: 4px; padding: 6px 10px; font-weight: 600; cursor: pointer; }
+  /* opened from Quick Build: above its window */
+  #partPanel.pQb { z-index: 130; max-height: 60vh; }
+  @keyframes qbFlashKf { from { box-shadow: 0 0 0 3px var(--ifm-orange); } to { box-shadow: 0 0 0 3px transparent; } }
+  .qbFlash { animation: qbFlashKf 1.2s ease-out; }
   #restoreBanner .actions { margin-top: 8px; display: flex; gap: 8px; }
   #restoreBanner button {
     background: var(--ifm-orange); color: #fff; border: 0; border-radius: 4px;
@@ -307,7 +311,8 @@
     <button id="btnOpen">Open .drawio</button>
     <button id="btnQuickBuild">Quick Build</button>
     <button id="btnAddPart" title="Find a part by part number or description and put it on the open page, with its exact part number">Search Parts</button>
-    <button id="btnAutoWire">Auto-Wire</button>
+    <button id="btnAutoWire" title="Arrange the devices on the open page into a tidy layout and draw every cable">Auto-Wire</button>
+    <button id="btnWireInPlace" title="Draw every cable on the open page and leave each device exactly where you put it">Wire in Place</button>
     <button id="btnCheck" title="Look for problems on the open page without moving anything: part numbers, loose cables, sockets, and the wiring rules of Auto-Wire">Check Drawing</button>
     <button id="btnCablesFront">Bring Cables to Front</button>
     <button id="btnExportPng">Export Diagram (.png)</button>
@@ -362,6 +367,7 @@
               </div>
             </div>
           </details>
+          <button type="button" id="qbSearchBtn" title="Find a part by part number or a few words and type it into the box it belongs in">Search Parts</button>
           <button type="button" id="qbHelpBtn" title="The one rule, the symbols and what each part is">Syntax help</button>
         </div>
         <button type="button" id="qbClose" class="qbX" title="Close. What you typed is kept.">&times;</button>
@@ -732,7 +738,7 @@
   // The part is added with a full-file merge, so the other pages stay and the open page stays open.
   // ---------------------------------------------------------------------
   var partPanel = document.getElementById("partPanel"), partQuery = document.getElementById("partQuery"), partList = document.getElementById("partList");
-  var partIndex = null, partRows = [], partOn = 0, pendingAddPart = null, pendingView = null;
+  var partIndex = null, partRows = [], partOn = 0, pendingAddPart = null, pendingView = null, partMode = "page";
   function buildPartIndex() {
     if (partIndex) return Promise.resolve(partIndex);
     return Promise.all([fetchCatalogIndex(), fetchPartsIndex().catch(function () { return { p: {} }; })]).then(function (r) {
@@ -790,11 +796,12 @@
   }
   function priceText(e) { return e.shape || e.alias ? "" : (e.price ? "US list $" + Number(e.price).toFixed(2) : "no list price: ask for a quote"); }
   function renderParts() {
-    partRows = searchParts(partQuery.value);
+    // from Quick Build only parts with a part number can be used (a library shape without one cannot be typed)
+    partRows = searchParts(partQuery.value).filter(function (e) { return partMode !== "qb" || e.pn; });
     partOn = 0;
     partList.innerHTML = "";
-    var q = partQuery.value.trim();
-    document.getElementById("partNote").textContent = !q ? "Type to search. Click a part (or press Enter for the first) to put it on the open page."
+    var q = partQuery.value.trim(), where = partMode === "qb" ? "type it into Quick Build" : "put it on the open page";
+    document.getElementById("partNote").textContent = !q ? "Type to search. Click a part (or press Enter for the first) to " + where + "."
       : (partRows.length ? partRows.length + (partRows.length === 40 ? "+" : "") + " found. Click one, or press Enter for the highlighted one." : "Nothing found. Try fewer words, or the start of a part number.");
     var byLib = {};
     partRows.forEach(function (e, i) {
@@ -805,9 +812,9 @@
       var ds = document.createElement("div"); ds.className = "pDesc"; ds.textContent = e.pn ? e.desc : "Library shape, no part number";
       var pr = document.createElement("div"); pr.className = "pPrice"; pr.textContent = priceText(e);
       mid.appendChild(pn); mid.appendChild(ds); if (pr.textContent) mid.appendChild(pr);
-      var add = document.createElement("button"); add.type = "button"; add.className = "pAdd"; add.textContent = "Add";
+      var add = document.createElement("button"); add.type = "button"; add.className = "pAdd"; add.textContent = partMode === "qb" ? "Add to " + qbTarget(e).name : "Add";
       row.appendChild(pic); row.appendChild(mid); row.appendChild(add);
-      row.addEventListener("click", function () { addPart(e); });
+      row.addEventListener("click", function () { pickPart(e); });
       partList.appendChild(row);
       (byLib[e.hit[0]] = byLib[e.hit[0]] || []).push({ e: e, pic: pic });
     });
@@ -838,19 +845,82 @@
   partQuery.addEventListener("keydown", function (ev) {
     if (ev.key === "ArrowDown") { ev.preventDefault(); moveOn(1); }
     else if (ev.key === "ArrowUp") { ev.preventDefault(); moveOn(-1); }
-    else if (ev.key === "Enter") { ev.preventDefault(); if (partRows[partOn]) addPart(partRows[partOn]); }
+    else if (ev.key === "Enter") { ev.preventDefault(); if (partRows[partOn]) pickPart(partRows[partOn]); }
     else if (ev.key === "Escape") { partPanel.style.display = "none"; }
   });
   document.getElementById("btnAddPart").addEventListener("click", function () {
-    var open = partPanel.style.display === "flex";
+    var open = partPanel.style.display === "flex" && partMode === "page";
     if (open) { partPanel.style.display = "none"; return; }
-    var r = this.getBoundingClientRect();
-    partPanel.style.left = Math.max(8, Math.min(window.innerWidth - 528, r.left)) + "px";
+    openPartPanel("page", this);
+  });
+  // the same panel opened from Quick Build (above its window): a part is typed into the box it belongs in instead of being put on the page
+  document.getElementById("qbSearchBtn").addEventListener("click", function () {
+    var open = partPanel.style.display === "flex" && partMode === "qb";
+    if (open) { partPanel.style.display = "none"; return; }
+    openPartPanel("qb", this);
+  });
+  function openPartPanel(mode, btn) {
+    partMode = mode;
+    partPanel.classList.toggle("pQb", mode === "qb");
+    var r = btn.getBoundingClientRect();
+    partPanel.style.left = Math.max(8, Math.min(window.innerWidth - 528, mode === "qb" ? r.right - 520 : r.left)) + "px";
+    partPanel.style.top = (mode === "qb" ? Math.round(r.bottom + 6) : 52) + "px";
     partPanel.style.display = "flex";
     partQuery.focus(); partQuery.select();
+    renderParts();
     buildPartIndex().then(function () { if (partQuery.value.trim()) renderParts(); }).catch(function (e) { document.getElementById("partNote").textContent = "The part list could not be loaded: " + e.message; });
-  });
+  }
   document.getElementById("partClose").addEventListener("click", function () { partPanel.style.display = "none"; });
+  // the panel opened from Quick Build goes when the Quick Build window closes (Close, Cancel, Build)
+  new MutationObserver(function () {
+    if (partMode === "qb" && document.getElementById("qbBackdrop").style.display === "none") partPanel.style.display = "none";
+  }).observe(document.getElementById("qbBackdrop"), { attributes: true, attributeFilter: ["style"] });
+
+  function pickPart(e) { if (partMode === "qb") qbInsertPart(e); else addPart(e); }
+  // the Quick Build box a part goes into: the controller, supply and master boxes by what the part is (a supply or power splitter in the supply box, a
+  // master in the master box, or a new card in Port by port); a sensor, hub, splitter or gateway in the port or devices box the cursor was last in,
+  // else in the devices box
+  function qbTarget(e) {
+    var role = typeof Engine !== "undefined" && e.pn ? Engine.classifyLabel(e.pn) : null, $ = function (id) { return document.getElementById(id); };
+    if (role === "plc" || role === "cr" || role === "switch") return { el: $("qbPlc"), name: "Controller" };
+    if (role === "psu" || role === "pwrsplit") return { el: portsMode ? $("qbPsuOthers") : $("qbPsu"), name: "Power supply" };
+    if (role === "master") return portsMode ? { card: true, name: "new master card" } : { el: $("qbMaster"), name: "Masters" };
+    var last = $(qbLastField), m = last && /^qbp(\d+)_(\d+)p$/.exec(last.id);
+    if (last && last.offsetParent !== null) {
+      if (m) return { el: last, name: "port X" + (parseInt(m[2], 10) + 1), port: true };
+      if (/^qbg\d+r$/.test(last.id)) return { el: last, name: "module" };
+      if (last.id === "qbSensors" || last.id === "qbOthers") return { el: last, name: last.id === "qbOthers" ? "Other devices" : "Sensors" };
+    }
+    return portsMode ? { el: $("qbOthers"), name: "Other devices" } : { el: $("qbSensors"), name: "Sensors" };
+  }
+  function qbInsertPart(e) {
+    var t = qbTarget(e), el = t.el, pn = e.pn;
+    if (t.card) {
+      document.getElementById("qbAddMaster").click();
+      el = document.getElementById("qbp" + (portCards.length - 1) + "h");
+      if (!el) return;
+      el.value = pn;
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+      el.dispatchEvent(new Event("change", { bubbles: true }));
+    } else if (t.port) {
+      // a port takes one part
+      el.value = pn;
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+      el.dispatchEvent(new Event("change", { bubbles: true }));
+    } else {
+      // at the cursor when the cursor was in that box (inside the brackets of a hub, say), else at the end of the list
+      var v = el.value, s = v.length, e2 = v.length;
+      if (el.id === qbLastField && qbTouched[el.id] && el.selectionStart != null) { s = el.selectionStart; e2 = el.selectionEnd; }
+      var before = v.slice(0, s), after = v.slice(e2), ins = (/[^\s,(|@+]\s*$/.test(before) ? ", " : "") + pn + (/^\s*[^\s,)]/.test(after) ? ", " : "");
+      el.value = before + ins + after;
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+      qbLastField = el.id; qbTouched[el.id] = true;
+      try { el.setSelectionRange(before.length + ins.length, before.length + ins.length); } catch (x) { /* not a text box */ }
+    }
+    el.classList.remove("qbFlash"); void el.offsetWidth; el.classList.add("qbFlash");
+    document.getElementById("partNote").textContent = pn + " added to " + t.name + ". Search for the next part, or close this panel.";
+    partQuery.focus(); partQuery.select();
+  }
 
   function addPart(e) {
     if (!ready) { toast("Editor still loading, try again in a moment.", "error"); return; }
@@ -1026,11 +1096,12 @@
     } else if (msg.event === "export" && msg.format === "xml") {
       // the page that is open in the editor: Auto-Wire and an appended zone work on it, not on page 1
       lastExportPage = typeof msg.currentPage === "number" && msg.currentPage > 0 ? msg.currentPage : 0;
-      if (pendingExportMode === "autowire") {
+      if (pendingExportMode === "autowire" || pendingExportMode === "wireinplace") {
+        var awKeep = pendingExportMode === "wireinplace";
         pendingExportMode = "quote";
         // the catalog index tells Auto-Wire which sensors are standard and which displays need a power cordset
         var awXml = msg.xml;
-        fetchCatalogIndex().catch(function () { return null; }).then(function (idx) { return loadCablePicturesFor(idx, awXml); }).catch(function () { return null; }).then(function () { autoWireDiagramXml(awXml); });
+        fetchCatalogIndex().catch(function () { return null; }).then(function (idx) { return loadCablePicturesFor(idx, awXml); }).catch(function () { return null; }).then(function () { autoWireDiagramXml(awXml, false, awKeep); });
       } else if (pendingExportMode === "check") {
         pendingExportMode = "quote";
         var ckXml = msg.xml;
@@ -1774,6 +1845,12 @@
     // the cable part numbers on the drawing are checked against the sockets (coding, ends): the catalog has to be loaded first
     fetchCablesIndex().catch(function () { return null; }).then(function () { post({ action: "export", format: "xml" }); });
   });
+  // Wire in Place: the same wiring as Auto-Wire, but every device stays where the engineer put it (Engine.plan with keep)
+  document.getElementById("btnWireInPlace").addEventListener("click", function () {
+    if (!ready) { toast("Editor still loading, try again in a moment.", "error"); return; }
+    pendingExportMode = "wireinplace";
+    fetchCablesIndex().catch(function () { return null; }).then(function () { post({ action: "export", format: "xml" }); });
+  });
 
   // ---------------------------------------------------------------------
   // Check Drawing: looks for problems on the open page and moves nothing. What the engineer drew is checked as drawn (part numbers, loose cables, cables
@@ -2082,7 +2159,8 @@
     cell.setAttribute("style", st);
   }
 
-  function autoWireDiagramXml(xml, checkOnly) {
+  // keep (Wire in Place): every device stays where it is drawn; only the cables are made, to the ports that suit where the devices sit
+  function autoWireDiagramXml(xml, checkOnly, keep) {
     var doc = new DOMParser().parseFromString(xml, "text/xml");
     var awPage = lastExportPage;
     var model = pageModelOf(doc, awPage);
@@ -2179,7 +2257,9 @@
       if (!role) return;
       nodes.push({ id: it.id, label: it.val, role: role, w: it.w, h: it.h, x: it.x, y: it.y, points: it.points, hubId: tag("hub"), viaId: tag("via"),
         accCable: tag("acc") === "1", masterId: tag("master"), portNo: tag("port") ? parseInt(tag("port"), 10) : null, pairOf: tag("pair"), pwrVia: tag("pwr"),
-        iol: !!tag("iol"), iolMaster: tag("iolm"), iolPort: tag("iolp") ? parseInt(tag("iolp"), 10) : null, _it: it });
+        iol: !!tag("iol"), iolMaster: tag("iolm"), iolPort: tag("iolp") ? parseInt(tag("iolp"), 10) : null, _it: it,
+        // a hub or master remembered from an earlier build: Wire in Place follows it only while the device still sits nearest to it
+        softRel: !!(tag("hub") || tag("master")) });
     });
     // relations the user drew by hand (cables not made by this tool): hub membership, adapter / accessory on a sensor, and the master port
     var nodeById = {};
@@ -2205,6 +2285,13 @@
     manualLinks.forEach(function (l) {
       var a = nodeById[l[0]], b = nodeById[l[1]], style = l[2] || "";
       if (!a || !b) return;
+      // Wire in Place: a cable drawn by hand between a device and a hub or master is the engineer's choice now, over any relation remembered on the device
+      if (keep) [[a, b], [b, a]].forEach(function (p) {
+        var dev = p[0], par = p[1];
+        if ((dev.role !== "sensor" && dev.role !== "hub") || (par.role !== "hub" && par.role !== "master") || (dev.role === "hub" && par.role === "hub")) return;
+        dev.softRel = false; dev.portNo = null;
+        dev.hubId = par.role === "hub" ? par.id : null; dev.masterId = null;
+      });
       if (a.role === "hub" && b.role === "sensor" && !b.hubId) b.hubId = a.id;
       else if (b.role === "hub" && a.role === "sensor" && !a.hubId) a.hubId = b.id;
       // an adapter (a device with a sensor-side connector) with a sensor cabled to it: the sensor sits behind it
@@ -2258,11 +2345,13 @@
       var it = n._it;
       if (!/shape=image/i.test(it.style)) return;
       var held = (/(^|;)flipH=1(;|$)/.test(it.style) ? "h" : "") + (/(^|;)flipV=1(;|$)/.test(it.style) ? "v" : "");
+      // Wire in Place turns nothing round either: every picture keeps the way it is drawn
+      if (keep) { if (held) fixed[n.id] = held; return; }
       if (isOrientable(n.role, it.w, it.h, it.points.length)) orient[n.id] = true;
       else if (n.role === "sensor" && !n.viaId && !n.accCable && it.points.length === 1 && it.points[0][1] > 0.7) eligible[n.id] = true;
       else if (held) fixed[n.id] = held;
     });
-    var choice = planWithFlipChoice(nodes, eligible, fixed, { sequential: false, orient: orient });
+    var choice = planWithFlipChoice(nodes, eligible, fixed, { sequential: false, orient: orient, keep: !!keep });
     var plan = choice.plan, flipped = choice.flipped;
     // Check Drawing: the same rules as Auto-Wire (coding, port classes, outputs per port, free ports ...) without changing the drawing
     if (checkOnly) {
@@ -2288,6 +2377,7 @@
       n._it.cell.setAttribute("style", st + tags);
     });
     plan.nodes.forEach(function (n) {
+      if (keep) return;
       var it = n._it;
       if (eligible[n.id] || orient[n.id]) setFlipStyle(it.cell, flipState(flipped[n.id]), !!eligible[n.id]);
       var dx = n.x - it.x, dy = n.y - it.y;
@@ -2319,13 +2409,19 @@
       root.appendChild(doc.importNode(pf.documentElement.firstChild, true));
     });
 
+    // Wire in Place keeps the page as it is; the page only grows when the drawing has run past it
     var slide = fitPage(plan.bounds.w, plan.bounds.h);
+    if (keep) {
+      slide = { w: Math.max(slide.w, parseFloat(model.getAttribute("pageWidth")) || 0), h: Math.max(slide.h, parseFloat(model.getAttribute("pageHeight")) || 0) };
+    }
     model.setAttribute("pageWidth", String(slide.w));
     model.setAttribute("pageHeight", String(slide.h));
     reopenPage = awPage;
     loadDiagramIntoEditor(new XMLSerializer().serializeToString(doc), currentDocTitle);
 
-    var msg = "Auto-arranged. " + planSummary(plan) + flipNote(plan, flipped);
+    var msg = keep
+      ? "Wired in place: no device was moved. " + planSummary(plan) + (plan.unrouted ? " " + plan.unrouted + " cable" + (plan.unrouted === 1 ? " runs" : "s run") + " between devices drawn too close together for a clean route; move them apart a little and wire again." : "")
+      : "Auto-arranged. " + planSummary(plan) + flipNote(plan, flipped);
     var allWarn = plan.warnings.concat(cableChecks);
     if (allWarn.length) toast(msg + "\n" + allWarn.join("\n"), "warn", 12000);
     else toast(msg, "success", 5000);
@@ -3485,9 +3581,9 @@
   // "What is new" pointer. Change WHATS_NEW.id and text for each release that deserves attention: everyone sees it once more.
   // Open the page with ?tour=1 to see it again.
   var WHATS_NEW = {
-    id: "2026-12-addpart-check",
-    anchor: "btnAddPart",
-    html: "<b>Two new buttons.</b> <b>Search Parts</b> finds a part by its part number or a few words (\"pressure 10 bar\") and puts it on your page with its exact part number. <b>Check Drawing</b> looks for problems on the page without moving anything: wrong or unfinished part numbers, loose cables, sockets, missing Ethernet or 24 V, coding. Click a problem to see it on the drawing."
+    id: "2026-12-wireinplace-qbsearch",
+    anchor: "btnWireInPlace",
+    html: "<b>Wire in Place</b> draws every cable on the page and leaves each device exactly where you put it: each device goes on the master or hub it is drawn beside, on the side it sits on. <b>Auto-Wire</b> still arranges the whole page. <b>Search Parts</b> is now also inside <b>Quick Build</b> (top right): click a part and its part number is typed into the right box."
   };
   (function () {
     var tip = document.getElementById("qbTip"), btn = document.getElementById(WHATS_NEW.anchor || "btnQuickBuild"), seen = "";
