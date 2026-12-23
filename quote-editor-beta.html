@@ -6,7 +6,7 @@
 <title>BETA - ifm Architecture &amp; Quote Generator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
-<script src="diagram-engine-v2.js?v=61"></script>
+<script src="diagram-engine-v2.js?v=62"></script>
 <style>
   :root {
     --ifm-orange: #F28C28;
@@ -41,6 +41,12 @@
   #topbar button:hover { background: #343D4A; }
   #topbar button.primary { background: var(--ifm-orange); border-color: var(--ifm-orange); color: #fff; }
   #topbar button.primary:hover { background: #ff9c3f; }
+  /* narrow windows (laptops at 1024 to 1280 px): tighter buttons and a shorter title, so the top bar never scrolls */
+  @media (max-width: 1280px) {
+    #topbar { gap: 6px; padding: 0 8px; }
+    #topbar button { padding: 7px 8px; }
+    #topbar .title .tMid { display: none; }
+  }
   #topbar button:disabled { opacity: 0.45; cursor: not-allowed; }
   /* "something new here": a pulsing ring on the button, a NEW tag, and a bubble with an arrow (shown once per release, see WHATS_NEW) */
   #topbar button.qbNudge { position: relative; border-color: var(--ifm-orange); animation: qbPulse 1.7s ease-out infinite; }
@@ -77,6 +83,18 @@
   }
   #frameWrap { position: absolute; top: 52px; left: 0; right: 0; bottom: 0; }
   #editorFrame { width: 100%; height: 100%; border: 0; }
+  /* file tools in the editor's toolbar row, left of draw.io's Save button (Save's box ends 160 px from the right, 34 px from the top, 30 px high) */
+  #editorBar { position: absolute; top: 34px; right: 168px; display: flex; gap: 6px; z-index: 20; }
+  #editorBar button { height: 30px; padding: 0 10px; background: #fff; color: #333; border: 1px solid #DADCE0; border-radius: 4px;
+    font: 600 12px "Segoe UI", Arial, sans-serif; white-space: nowrap; cursor: pointer; }
+  #editorBar button:hover { background: #F1F3F4; }
+  #editorMore { display: flex; gap: 6px; }
+  #btnEditorMore { display: none; }
+  #editorBar.menu #btnEditorMore { display: inline-block; }
+  #editorBar.menu #editorMore { display: none; position: absolute; top: 34px; right: 0; flex-direction: column; gap: 2px; padding: 4px; min-width: 200px;
+    background: #fff; border: 1px solid #DADCE0; border-radius: 6px; box-shadow: 0 6px 18px rgba(0,0,0,.18); }
+  #editorBar.menu.open #editorMore { display: flex; }
+  #editorBar.menu #editorMore button { border: 0; text-align: left; width: 100%; }
   #notifications {
     position: fixed; top: 64px; right: 16px; max-width: 360px;
     display: flex; flex-direction: column; gap: 8px; z-index: 50;
@@ -308,16 +326,12 @@
 </head>
 <body>
   <div id="topbar">
-    <span class="title">ifm Architecture &amp; Quote Generator <span style="background:#E8A317;color:#1A1A1A;border-radius:4px;padding:1px 7px;font-size:12px;margin-left:8px;">BETA - layout test copy</span><span id="appVersion" title="Version of this page. Quote it when you report a problem."></span></span>
-    <button id="btnOpen">Open .drawio</button>
+    <span class="title">ifm <span class="tMid">Architecture &amp; </span>Quote Generator <span style="background:#E8A317;color:#1A1A1A;border-radius:4px;padding:1px 7px;font-size:12px;margin-left:8px;" title="Beta: the layout test copy of the page">BETA</span><span id="appVersion" title="Version of this page. Quote it when you report a problem."></span></span>
     <button id="btnQuickBuild">Quick Build</button>
     <button id="btnAddPart" title="Find a part by part number or description and put it on the open page, with its exact part number">Search Parts</button>
     <button id="btnAutoWire" title="Arrange the devices on the open page into a tidy layout and draw every cable">Auto-Wire</button>
     <button id="btnWireInPlace" title="Draw every cable on the open page and leave each device exactly where you put it">Wire in Place</button>
     <button id="btnCheck" title="Look for problems on the open page without moving anything: part numbers, loose cables, sockets, and the wiring rules of Auto-Wire">Check Drawing</button>
-    <button id="btnCablesFront">Bring Cables to Front</button>
-    <button id="btnExportPng">Export Diagram (.png)</button>
-    <button id="btnRequestPart">Request Missing Part</button>
     <button id="btnQuote" class="primary">Generate Quote (.xlsx)</button>
     <button id="btnNotif" title="Messages: the results and warnings of Quick Build, Auto-Wire and the quote" aria-label="Messages">&#128276;<span class="nBadge" id="notifBadge"></span></button>
   </div>
@@ -553,6 +567,16 @@
     <iframe id="editorFrame"
       src="https://embed.diagrams.net/?embed=1&proto=json&spin=1&configure=1&libraries=1&noExitBtn=1&ui=kennedy&cors=%5Ehttps%3A%2F%2Fmandeepahuja%5C.github%5C.io%2F">
     </iframe>
+    <!-- the file tools sit in the editor's own toolbar row, just left of its Save button (layoutEditorBar picks full labels, short labels or a menu) -->
+    <div id="editorBar" role="toolbar" aria-label="File tools">
+      <button type="button" id="btnOpen" data-full="Open .drawio" data-short="Open .drawio" title="Open a .drawio file from your computer">Open .drawio</button>
+      <button type="button" id="btnEditorMore" aria-haspopup="true" aria-expanded="false" title="Bring cables to front, export the diagram as a picture, request a missing part">More &#9662;</button>
+      <span id="editorMore">
+        <button type="button" id="btnCablesFront" data-full="Bring Cables to Front" data-short="Cables to Front" title="Put every cable in front of the device pictures">Bring Cables to Front</button>
+        <button type="button" id="btnExportPng" data-full="Export Diagram (.png)" data-short="Export PNG" title="Save the diagram as a .png picture">Export Diagram (.png)</button>
+        <button type="button" id="btnRequestPart" data-full="Request Missing Part" data-short="Request Part" title="Ask for a part that is not in the libraries yet">Request Missing Part</button>
+      </span>
+    </div>
   </div>
   <input type="file" id="fileOpen" accept=".drawio,.xml" style="display:none" />
   <div id="notifications">
@@ -1184,9 +1208,40 @@
   }
 
   // ---------------------------------------------------------------------
-  // "Open .drawio" ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â load a local file into the embedded editor
+  // "Open .drawio" ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â load a local file into the embedded editor
   // ---------------------------------------------------------------------
   var fileOpen = document.getElementById("fileOpen");
+  // ---------------------------------------------------------------------
+  // The file tools in the editor's toolbar row, left of draw.io's Save button: full labels where there is room, else short labels, else Open and a
+  // More menu. draw.io runs in another origin, so how far its own tools reach cannot be measured from here: these are the widths measured per window
+  // width (kennedy UI, 2026-12), each window width taking the next measured step up, so the buttons never cover a draw.io tool.
+  // ---------------------------------------------------------------------
+  var editorBar = document.getElementById("editorBar"), editorMoreBtn = document.getElementById("btnEditorMore");
+  var DRAWIO_TOOLS = [[900, 346], [1000, 500], [1100, 579], [1150, 592], [1200, 656], [Infinity, 765]];
+  function layoutEditorBar() {
+    var w = document.getElementById("frameWrap").clientWidth, tools = 765;
+    for (var i = 0; i < DRAWIO_TOOLS.length; i++) if (w <= DRAWIO_TOOLS[i][0]) { tools = DRAWIO_TOOLS[i][1]; break; }
+    var room = w - 168 - tools - 12;
+    ["full", "short", "menu"].some(function (mode) {
+      editorBar.classList.toggle("menu", mode === "menu");
+      Array.prototype.forEach.call(editorBar.querySelectorAll("[data-full]"), function (b) { b.textContent = b.getAttribute(mode === "short" ? "data-short" : "data-full"); });
+      return editorBar.offsetWidth <= room;
+    });
+    showEditorMore(false);
+  }
+  function showEditorMore(on) {
+    editorBar.classList.toggle("open", on);
+    editorMoreBtn.setAttribute("aria-expanded", on ? "true" : "false");
+  }
+  editorMoreBtn.addEventListener("click", function (ev) { ev.stopPropagation(); showEditorMore(!editorBar.classList.contains("open")); });
+  document.getElementById("editorMore").addEventListener("click", function () { showEditorMore(false); });
+  document.addEventListener("click", function (ev) { if (!editorBar.contains(ev.target)) showEditorMore(false); });
+  // a click on the drawing goes to draw.io's frame, not to this page: the window loses focus instead
+  window.addEventListener("blur", function () { showEditorMore(false); });
+  window.addEventListener("resize", layoutEditorBar);
+  layoutEditorBar();
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(layoutEditorBar);
+
   document.getElementById("btnOpen").addEventListener("click", function () {
     if (hasCanvasContent && !window.confirm("Replace the current diagram with a file from disk?")) return;
     fileOpen.click();
@@ -1206,7 +1261,7 @@
   });
 
   // ---------------------------------------------------------------------
-  // "Export Diagram (.png)" ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â downloads a picture of the current diagram,
+  // "Export Diagram (.png)" ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â downloads a picture of the current diagram,
   // so it can go in an email/proposal alongside the Excel BOM.
   // ---------------------------------------------------------------------
   document.getElementById("btnExportPng").addEventListener("click", function () {
@@ -1215,7 +1270,7 @@
   });
 
   // ---------------------------------------------------------------------
-  // "Bring Cables to Front" ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â selects every edge (cable), brings them to
+  // "Bring Cables to Front" ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â selects every edge (cable), brings them to
   // the front of the z-order, and clears selection so an immediate
   // keypress doesn't edit/delete every cable. One-click action via
   // invokeAction (selectEdges -> toFront -> selectNone).
@@ -1302,7 +1357,7 @@
 
   function normalizePartToken(rawPart) {
     var cleaned = String(rawPart).trim()
-      .replace(/\s+[-ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã…â€œÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â:]\s+.*$/, "")
+      .replace(/\s+[-ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã¢â‚¬Å“ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â:]\s+.*$/, "")
       .replace(/\s*\([^)]*\)\s*$/, "")
       .trim();
     if (cleaned.length !== 6) return null;
@@ -2977,7 +3032,7 @@
       if (T.cap && T.cap.ai) sg.push(T.cap.ai + " AI"); if (T.cap && T.cap.ao) sg.push(T.cap.ao + " AO");
       parts.push(T.io.n + (T.t === "master" ? " IO-Link ports" + (T.io.c === "terminal" ? " (push-in terminals)" : "") + ": " : " ports: ") + segs.join("; ") + (sg.length ? " [" + sg.join(", ") + "]" : ""));
     }
-    return parts.filter(Boolean).join(" · ");
+    return parts.filter(Boolean).join(" Â· ");
   }
 
   // Does the cable on a link have a connector on BOTH ends? The catalog types say it: a cordset ("c") has one connector and flying leads on the other end,
@@ -3582,9 +3637,9 @@
   // "What is new" pointer. Change WHATS_NEW.id and text for each release that deserves attention: everyone sees it once more.
   // Open the page with ?tour=1 to see it again.
   var WHATS_NEW = {
-    id: "2026-12-wireinplace-qbsearch",
+    id: "2026-12-wireinplace-qbsearch-filetools",
     anchor: "btnWireInPlace",
-    html: "<b>Wire in Place</b> draws every cable on the page and leaves each device exactly where you put it: each device goes on the master or hub it is drawn beside, on the side it sits on. <b>Auto-Wire</b> still arranges the whole page. <b>Search Parts</b> is now also inside <b>Quick Build</b> (top right): click a part and its part number is typed into the right box."
+    html: "<b>Wire in Place</b> draws every cable on the page and leaves each device exactly where you put it: each device goes on the master or hub it is drawn beside, on the side it sits on. <b>Auto-Wire</b> still arranges the whole page. <b>Search Parts</b> is now also inside <b>Quick Build</b> (top right): click a part and its part number is typed into the right box. <b>Open .drawio</b>, <b>Export</b> and the other file tools moved next to the editor's <b>Save</b> button."
   };
   (function () {
     var tip = document.getElementById("qbTip"), btn = document.getElementById(WHATS_NEW.anchor || "btnQuickBuild"), seen = "";
