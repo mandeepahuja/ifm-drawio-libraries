@@ -2,7 +2,7 @@
 
 Purpose: at common window widths (1024 to 1920 px):
   - the top bar does not scroll and the bell (Messages) is fully on screen
-  - Open .drawio, Bring Cables to Front, Export Diagram (.png) and Request Missing Part sit left of draw.io's Save button, level with it, and never over
+  - Open .drawio, Bring Cables to Front and Export Diagram (.png) sit left of draw.io's Save button, level with it, and never over
     one of draw.io's own toolbar tools (their extent is measured inside the editor frame)
   - where there is no room for every label, the short labels or a More menu are used; the menu opens, and closes again
   - Open .drawio still opens the file picker
@@ -61,6 +61,8 @@ with sync_playwright() as pw:
         top = pg.evaluate("(() => { const t = document.getElementById('topbar'); const b = document.getElementById('btnNotif').getBoundingClientRect(); return [t.scrollWidth, t.clientWidth, b.right, window.innerWidth]; })()")
         check("%d px: the top bar does not scroll" % w, top[0] <= top[1], top)
         check("%d px: the bell is fully on screen" % w, top[2] <= top[3], top)
+        rq = pg.evaluate("(() => { const r = document.getElementById('btnRequestPart').getBoundingClientRect(); return [r.right, r.top, !!document.getElementById('btnRequestPart').closest('#topbar')]; })()")
+        check("%d px: Request Missing Part is in the top bar, on screen" % w, rq[2] and rq[0] <= w and rq[1] < 52, rq)
         off = pg.evaluate("(() => { const r = document.getElementById('editorFrame').getBoundingClientRect(); return [r.left, r.top]; })()")
         ed = fr.evaluate("""(() => {
           const sb = Array.from(document.querySelectorAll('.gePrimaryBtn')).filter(e => e.getBoundingClientRect().width > 0 && e.innerText.trim() === 'Save')[0];

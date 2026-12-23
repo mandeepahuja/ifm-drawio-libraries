@@ -47,6 +47,9 @@
     #topbar button { padding: 7px 8px; }
     #topbar .title .tMid { display: none; }
   }
+  @media (max-width: 1120px) {
+    #topbar button .tLong { display: none; }
+  }
   #topbar button:disabled { opacity: 0.45; cursor: not-allowed; }
   /* "something new here": a pulsing ring on the button, a NEW tag, and a bubble with an arrow (shown once per release, see WHATS_NEW) */
   #topbar button.qbNudge { position: relative; border-color: var(--ifm-orange); animation: qbPulse 1.7s ease-out infinite; }
@@ -332,7 +335,8 @@
     <button id="btnAutoWire" title="Arrange the devices on the open page into a tidy layout and draw every cable">Auto-Wire</button>
     <button id="btnWireInPlace" title="Draw every cable on the open page and leave each device exactly where you put it">Wire in Place</button>
     <button id="btnCheck" title="Look for problems on the open page without moving anything: part numbers, loose cables, sockets, and the wiring rules of Auto-Wire">Check Drawing</button>
-    <button id="btnQuote" class="primary">Generate Quote (.xlsx)</button>
+    <button id="btnRequestPart" title="Request Missing Part: ask for a part that is not in the libraries yet">Request <span class="tLong">Missing </span>Part</button>
+    <button id="btnQuote" class="primary" title="Generate Quote (.xlsx) from every page of the diagram">Generate Quote<span class="tLong"> (.xlsx)</span></button>
     <button id="btnNotif" title="Messages: the results and warnings of Quick Build, Auto-Wire and the quote" aria-label="Messages">&#128276;<span class="nBadge" id="notifBadge"></span></button>
   </div>
   <div id="partPanel" role="dialog" aria-label="Search parts">
@@ -570,11 +574,10 @@
     <!-- the file tools sit in the editor's own toolbar row, just left of its Save button (layoutEditorBar picks full labels, short labels or a menu) -->
     <div id="editorBar" role="toolbar" aria-label="File tools">
       <button type="button" id="btnOpen" data-full="Open .drawio" data-short="Open .drawio" title="Open a .drawio file from your computer">Open .drawio</button>
-      <button type="button" id="btnEditorMore" aria-haspopup="true" aria-expanded="false" title="Bring cables to front, export the diagram as a picture, request a missing part">More &#9662;</button>
+      <button type="button" id="btnEditorMore" aria-haspopup="true" aria-expanded="false" title="Bring cables to front, export the diagram as a picture">More &#9662;</button>
       <span id="editorMore">
         <button type="button" id="btnCablesFront" data-full="Bring Cables to Front" data-short="Cables to Front" title="Put every cable in front of the device pictures">Bring Cables to Front</button>
         <button type="button" id="btnExportPng" data-full="Export Diagram (.png)" data-short="Export PNG" title="Save the diagram as a .png picture">Export Diagram (.png)</button>
-        <button type="button" id="btnRequestPart" data-full="Request Missing Part" data-short="Request Part" title="Ask for a part that is not in the libraries yet">Request Missing Part</button>
       </span>
     </div>
   </div>
@@ -3639,7 +3642,7 @@
   var WHATS_NEW = {
     id: "2026-12-wireinplace-qbsearch-filetools",
     anchor: "btnWireInPlace",
-    html: "<b>Wire in Place</b> draws every cable on the page and leaves each device exactly where you put it: each device goes on the master or hub it is drawn beside, on the side it sits on. <b>Auto-Wire</b> still arranges the whole page. <b>Search Parts</b> is now also inside <b>Quick Build</b> (top right): click a part and its part number is typed into the right box. <b>Open .drawio</b>, <b>Export</b> and the other file tools moved next to the editor's <b>Save</b> button."
+    html: "<b>Wire in Place</b> draws every cable on the page and leaves each device exactly where you put it: each device goes on the master or hub it is drawn beside, on the side it sits on. <b>Auto-Wire</b> still arranges the whole page. <b>Search Parts</b> is now also inside <b>Quick Build</b> (top right): click a part and its part number is typed into the right box. <b>Open .drawio</b>, <b>Export</b> and <b>Bring Cables to Front</b> moved next to the editor's <b>Save</b> button."
   };
   (function () {
     var tip = document.getElementById("qbTip"), btn = document.getElementById(WHATS_NEW.anchor || "btnQuickBuild"), seen = "";
