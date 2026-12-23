@@ -70,6 +70,7 @@ Above the master box there are two tabs. **Type it** is the text box (everything
 - **Messages:** results and warnings appear at the top right as a short title and a list. Point at a message to keep it open; the cross closes it. Missed one? Click the **bell** at the right of the top bar: it keeps every result and warning since you opened the page, and its red number counts the ones you have not seen.
 - **Add to an existing diagram:** tick *Append as a new skid / zone*. Your current diagram stays and the new zone is added beside it, on the page you have open.
 - **Several pages:** Quick Build builds on the page you have open. The other pages of the drawing stay as they are.
+- **Saving:** the **Save** button of the editor (or Ctrl+S) opens the Windows "Save as" dialog in Edge and Chrome: choose the name and the folder. The next save opens in the same folder. In other browsers you are asked for a name and the file goes to your Downloads folder.
 - **The IO-Link port of the power supply:** the DN4217, DN4218 and DN4237 have an IO-Link socket (Com) for load and diagnostics in the PLC. Tick *Wire the IO-Link port of the power supply* under **Options** and the supply gets an IO-Link cable to X1 of the first master. If X1 is taken by a device you typed, it uses the first free Class A port; if the masters are full, your devices keep their ports and the supply is not wired (a note says so). The port counts in the capacity chip. Off by default. A share link keeps the setting (`psuiol=1`).
 - **Keep your work:** see [Save, open and share](#9-save-open-and-share).
 
