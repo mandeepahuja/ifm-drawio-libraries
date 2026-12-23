@@ -1,0 +1,132 @@
+"""Add Part: find a part by part number or words and put it on the open page with its exact part number, against the real draw.io editor.
+
+  - search: an exact part number comes first; words find parts by description (pressure 10 bar, IO-Link master EtherNet/IP); controllers by name (M580);
+    library shapes without a part number (laptop); no family label (PNxxxx, AL14x2) is offered
+  - Enter adds the highlighted part: the drawing gets the part with its library picture, its connection points and its exact part number as label
+  - on page 2 of a two-page drawing: the part goes on page 2, page 1 stays, the editor stays on page 2
+usage: python check_add_part.py [page.html]      default quote-editor.html   (needs internet; opens a visible browser window, see check_messages_pages.py)
+exit 1 when a case does not give what it should.
+"""
+import re
+import sys
+from pathlib import Path
+from urllib.parse import unquote, urlparse
+
+from playwright.sync_api import sync_playwright
+
+REPO = Path(__file__).resolve().parents[2]
+PAGE = sys.argv[1] if len(sys.argv) > 1 else "quote-editor.html"
+HOST = "mandeepahuja.github.io"
+bad = 0
+TWO = ('<mxfile><diagram id="p1" name="One"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>'
+       '<mxCell id="n1" value="page one" style="rounded=1;fillColor=#eeeeee;" vertex="1" parent="1"><mxGeometry x="40" y="200" width="100" height="40" as="geometry"/></mxCell></root></mxGraphModel></diagram>'
+       '<diagram id="p2" name="Two"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>'
+       '<mxCell id="n2" value="page two" style="rounded=1;fillColor=#eeeeee;" vertex="1" parent="1"><mxGeometry x="40" y="200" width="100" height="40" as="geometry"/></mxCell></root></mxGraphModel></diagram></mxfile>')
+
+
+def cell_with(xml, label):
+    """the opening tag of the cell labelled label (draw.io writes the attributes in its own order)"""
+    for t in re.findall(r"<mxCell\b[^>]*>", xml):
+        if attr(t, "value") == label:
+            return t
+    return None
+
+
+def attr(tag, name):
+    m = re.search(r"\b%s=\"([^\"]*)\"" % name, tag or "")
+    return m.group(1) if m else ""
+
+
+def check(name, ok, info=""):
+    global bad
+    bad += not ok
+    print(("OK   " if ok else "FAIL ") + name + (("   " + str(info)[:300]) if info and not ok else ""))
+
+
+with sync_playwright() as pw:
+    br = pw.chromium.launch(channel="msedge", headless=False)
+    pg = br.new_page(viewport={"width": 1500, "height": 950})
+
+    def local(route):
+        u = urlparse(route.request.url)
+        n = Path(unquote(u.path)).name
+        if u.netloc == HOST and n == PAGE:
+            b = (REPO / n).read_text("utf-8")
+            b = b.replace("  function hideToast()", "  window.__post = function (m) { post(m); };\n  window.__load = function (x) { loadDiagramIntoEditor(x, 'test'); };\n  function hideToast()", 1)
+            b = b.replace("if (evt.origin !== editorOrigin) return;", "if (evt.origin !== editorOrigin) return; "
+                          "try { var __m = JSON.parse(evt.data); (window.__evs = window.__evs || []).push(__m.event); "
+                          "if (window.__probe && __m.event === 'export') { window.__exp = { page: __m.currentPage, xml: __m.xml }; return; } } catch (e) {}", 1)
+            return route.fulfill(body=b, content_type="text/html")
+        if u.netloc == HOST and n and (REPO / n).is_file():
+            return route.fulfill(path=REPO / n, headers={"access-control-allow-origin": "*"})
+        if u.netloc == HOST:
+            return route.abort()
+        route.continue_()
+
+    pg.route("**/*", local)
+    pg.goto("https://%s/ifm-drawio-libraries/%s" % (HOST, PAGE))
+    pg.wait_for_function("(window.__evs || []).indexOf('load') >= 0", timeout=90000)
+    pg.evaluate("localStorage.setItem('ifm_whatsnew_seen', 'x')")
+
+    def search(q):
+        pg.fill("#partQuery", q)
+        pg.wait_for_timeout(700)
+        return pg.evaluate("Array.from(document.querySelectorAll('#partList .pRow .pPn')).map(e => e.innerText)")
+
+    def export():
+        pg.evaluate("window.__probe = true; window.__exp = null; window.__post({ action: 'export', format: 'xml' })")
+        pg.wait_for_function("window.__exp", timeout=30000)
+        ex = pg.evaluate("window.__exp")
+        pg.evaluate("window.__probe = false")
+        return ex
+
+    pg.click("#btnAddPart")
+    pg.wait_for_timeout(1500)
+    r = search("PN2094")
+    check("search: the exact part number comes first", r[:1] == ["PN2094"], r[:5])
+    r = search("pressure 10 bar")
+    descs = pg.evaluate("Array.from(document.querySelectorAll('#partList .pRow .pDesc')).map(e => e.innerText.toLowerCase())")
+    check("search: words find parts by description, the words together first", len(r) >= 5 and all(re.search(r"(^|[^0-9])10 bar", d) for d in descs[:5]) and all("pressure" in d for d in descs), descs[:5])
+    r = search("PN 10 bar")
+    check("search: a family prefix and words (PN 10 bar finds PN2094)", "PN2094" in r and all(x.startswith("PN") for x in r[:10]), r[:10])
+    r = search("IO-Link master EtherNet/IP")
+    check("search: an IO-Link master by its fieldbus", "AL1422" in r, r[:8])
+    r = search("M580")
+    check("search: a controller by name", any("M580" in x for x in r), r[:5])
+    r = search("laptop")
+    check("search: library shapes without a part number", any("Laptop" in x for x in r), r[:5])
+    r = search("pressure")
+    check("search: no family label is offered", not any(re.search(r"xx|x\d\b|x{2,}", x) for x in r), [x for x in r if "x" in x][:5])
+    pics = pg.evaluate("document.querySelectorAll('#partList .pPic img').length")
+    check("search: the list shows the pictures", pics > 0, pics)
+
+    # add on a fresh page
+    search("PN2094")
+    pg.press("#partQuery", "Enter")
+    pg.wait_for_timeout(2500)
+    ex = export()
+    m = cell_with(ex["xml"], "PN2094")
+    check("Enter adds PN2094 with its exact part number as label", bool(m), ex["xml"][:300])
+    check("the added part has its library picture and connection points", bool(m) and "image=data:image" in attr(m, "style") and "points=[[" in attr(m, "style"))
+
+    # two pages, page 2 open
+    pg.evaluate("(x) => window.__load(x)", TWO)
+    pg.wait_for_timeout(2500)
+    pg.evaluate("window.__post({ action: 'invokeAction', actionName: 'nextPage' })")
+    pg.wait_for_timeout(1500)
+    if not pg.is_visible("#partPanel"):
+        pg.click("#btnAddPart")
+    search("AL1422")
+    pg.press("#partQuery", "Enter")
+    pg.wait_for_timeout(2500)
+    ex = export()
+    pages = re.findall(r"<diagram\b[^>]*>(.*?)</diagram>", ex["xml"], re.S)
+    check("page 2: both pages are still there", len(pages) == 2, len(pages))
+    check("page 2: the part is on page 2, page 1 unchanged", len(pages) == 2 and 'value="AL1422"' in pages[1] and 'value="AL1422"' not in pages[0] and "page one" in pages[0])
+    check("page 2: the editor stays on page 2", ex["page"] == 1, ex["page"])
+    g = re.search(r'<mxCell\b[^>]*value="AL1422"[^>]*>\s*<mxGeometry\b[^>]*\bx="(\d+)"', pages[1]) if len(pages) == 2 else None
+    check("page 2: the part goes to the right of what is there", bool(g) and int(g.group(1)) >= 140 + 60, g.groups() if g else None)
+    br.close()
+
+print("\n%d problems" % bad)
+sys.exit(1 if bad else 0)
