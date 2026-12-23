@@ -26,8 +26,8 @@ window.showSaveFilePicker = function (opts) {
   window.__pickerOpts.push({ suggestedName: opts.suggestedName, startIn: opts.startIn ? opts.startIn.name : null, ext: JSON.stringify(opts.types) });
   if (window.__cancel) { var e = new Error('cancelled'); e.name = 'AbortError'; return Promise.reject(e); }
   var name = window.__nextName || opts.suggestedName;
-  var h = { name: name, createWritable: function () { var buf = ''; return Promise.resolve({ write: function (t) { buf += t; return Promise.resolve(); },
-    close: function () { window.__saves.push({ name: name, text: buf }); return Promise.resolve(); } }); } };
+  var h = { name: name, createWritable: function () { var buf = []; return Promise.resolve({ write: function (b) { return (typeof b === 'string' ? Promise.resolve(b) : b.text()).then(function (t) { buf.push({ t: t, size: typeof b === 'string' ? b.length : b.size, type: b.type || '' }); }); },
+    close: function () { window.__saves.push({ name: name, text: buf.map(function (x) { return x.t; }).join(''), size: buf.reduce(function (s, x) { return s + x.size; }, 0), type: buf.length ? buf[0].type : '' }); return Promise.resolve(); } }); } };
   return Promise.resolve(h);
 };
 """
@@ -62,6 +62,8 @@ with sync_playwright() as pw:
                         b = b.replace("<script>", "<script>delete window.showSaveFilePicker; window.showSaveFilePicker = undefined;</script><script>", 1)
                     return route.fulfill(body=b, content_type="text/html")
                 return route.fulfill(path=REPO / n)
+            if u.netloc == "cdn.jsdelivr.net":      # the Excel library of the quote
+                return route.continue_()
             route.abort()
 
         pg.route("**/*", local)
@@ -87,6 +89,27 @@ with sync_playwright() as pw:
     n0 = len(pg.evaluate("window.__saves"))
     save(pg, "Line 4 conveyor")
     check("Save as dialog: cancel saves nothing and says nothing", len(pg.evaluate("window.__saves")) == n0 and not pg.is_visible("#toast"))
+
+    # the PNG image and the quote get the same dialog, in the folder of the last file saved
+    pg.evaluate("window.__cancel = false; window.__nextName = null")
+    png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+    pg.evaluate("""(d) => window.dispatchEvent(new MessageEvent('message', { origin: 'https://embed.diagrams.net', data: JSON.stringify({ event: 'export', format: 'png', data: d }) }))""", png)
+    pg.wait_for_timeout(600)
+    o, s = pg.evaluate("window.__pickerOpts"), pg.evaluate("window.__saves")
+    check("PNG export: the Save as dialog, PNG only, in the last folder", o[-1]["suggestedName"].endswith(".png") and "image/png" in o[-1]["ext"] and o[-1]["startIn"] is not None, o[-1])
+    check("PNG export: the file gets the image", s[-1]["name"].endswith(".png") and s[-1]["size"] > 60 and s[-1]["type"] == "image/png", {k: s[-1][k] for k in ("name", "size", "type")})
+    check("PNG export: the page says where it went", "Diagram image saved as" in pg.inner_text("#toast"), pg.inner_text("#toast"))
+    pg.wait_for_function("typeof XLSX !== 'undefined'", timeout=30000)
+    qx = ('<mxfile><diagram id="a" name="Page-1"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>'
+          '<mxCell id="c" value="Customer: Acme" style="text;" vertex="1" parent="1"><mxGeometry x="0" y="0" width="100" height="20" as="geometry"/></mxCell>'
+          '<mxCell id="m" value="AL1422" style="shape=image;" vertex="1" parent="1"><mxGeometry x="100" y="100" width="70" height="240" as="geometry"/></mxCell>'
+          '</root></mxGraphModel></diagram></mxfile>')
+    pg.evaluate("""(x) => window.dispatchEvent(new MessageEvent('message', { origin: 'https://embed.diagrams.net', data: JSON.stringify({ event: 'export', format: 'xml', xml: x }) }))""", qx)
+    pg.wait_for_function("window.__saves.length && /\\.xlsx$/.test(window.__saves[window.__saves.length - 1].name)", timeout=30000)
+    o, s = pg.evaluate("window.__pickerOpts"), pg.evaluate("window.__saves")
+    check("Quote: the Save as dialog, Excel only, named after the customer", o[-1]["suggestedName"].startswith("ifm-Quote-Acme-") and o[-1]["suggestedName"].endswith(".xlsx") and "spreadsheetml" in o[-1]["ext"], o[-1])
+    check("Quote: the file is an Excel workbook", s[-1]["size"] > 2000 and s[-1]["text"].startswith("PK"), {k: s[-1][k] for k in ("name", "size")})
+    check("Quote: the page says where it went", "Quote saved as ifm-Quote-Acme-" in pg.inner_text("#toast"), pg.inner_text("#toast"))
     pg.close()
 
     pg = page(False)

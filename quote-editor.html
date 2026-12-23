@@ -5,7 +5,7 @@
 <title>ifm Architecture &amp; Quote Generator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
-<script src="diagram-engine.js?v=63"></script>
+<script src="diagram-engine.js?v=64"></script>
 <style>
   :root {
     --ifm-orange: #F28C28;
@@ -850,21 +850,55 @@
         handleExportedXml(msg.xml);
       }
     } else if (msg.event === "export" && msg.format === "png") {
-      downloadDataUri(msg.data, "ifm-diagram-" + new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-") + ".png");
-      toast("Diagram image downloaded.", "success", 4000);
+      var pngName = (currentDocTitle ? currentDocTitle.replace(/[\\/:*?"<>|]+/g, "").trim() : "ifm-diagram-" + new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")) + ".png";
+      fetch(msg.data).then(function (r) { return r.blob(); }).then(function (blob) { return saveBlobAs(blob, pngName, "PNG image", ".png"); }).then(function (savedName) {
+        if (savedName) toast("Diagram image saved as " + savedName + ".", "success", 4000);
+      }).catch(function (e) { toast("The image could not be saved: " + (e && e.message || e), "error", 8000); });
     } else if (msg.event === "save") {
-      // User clicked the editor's own "Save" button: offer a normal
-      // .drawio file download since this standalone page has no backend.
-      var saveTitle = msg.title || currentDocTitle || "diagram";
-      downloadText(msg.xml, saveTitle + (/\.drawio$/i.test(saveTitle) ? "" : ".drawio"));
-      post({ action: "status", message: "Saved", modified: false });
-      document.getElementById("restoreBanner").style.display = "none";
-      try { localStorage.removeItem(AUTOSAVE_KEY); } catch (e) { /* ignore */ }
+      // The editor's own "Save" button: this page has no server, so the file is saved on this computer. Where the browser offers it (Edge, Chrome) the
+      // Windows "Save as" dialog asks for the name and the folder (the next save opens in the same folder); elsewhere the name is asked and the file downloaded.
+      // the name chosen at the last save comes first (draw.io keeps sending the title the diagram was loaded with)
+      var saveTitle = String(lastDrawioName || msg.title || currentDocTitle || "diagram").replace(/\.drawio$/i, "");
+      saveBlobAs(new Blob([msg.xml], { type: "application/xml" }), saveTitle + ".drawio", "draw.io diagram", ".drawio").then(function (savedName) {
+        if (!savedName) return;      // cancelled: nothing is marked as saved
+        lastDrawioName = savedName;
+        currentDocTitle = savedName.replace(/\.drawio$/i, "");
+        post({ action: "status", message: "Saved", modified: false });
+        document.getElementById("restoreBanner").style.display = "none";
+        try { localStorage.removeItem(AUTOSAVE_KEY); } catch (e) { /* ignore */ }
+        toast("Saved " + savedName + ".", "success", 4000);
+      }).catch(function (e) { toast("The diagram could not be saved: " + (e && e.message || e), "error", 8000); });
     }
   });
 
-  function downloadText(text, filename) {
-    var blob = new Blob([text], { type: "application/octet-stream" });
+  // Saves a file the user names (the diagram, its PNG image, the quote). Resolves to the file name, or null when the user cancels.
+  // showSaveFilePicker (File System Access API) shows the system "Save as" dialog; it needs the click that started the save, which the draw.io frame passes on
+  // to this page. Where it is missing or refused (the click is too long ago, another browser), the name is asked and the file goes to the download folder.
+  // Every dialog opens in the folder of the last file saved.
+  var lastSaveHandle = null, lastDrawioName = "";
+  var SAVE_MIME = { ".drawio": "application/xml", ".png": "image/png", ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" };
+  function saveBlobAs(blob, suggested, description, ext) {
+    function byPrompt() {
+      var name = window.prompt("Save as (the file goes to your Downloads folder):", suggested);
+      if (name == null) return Promise.resolve(null);
+      name = name.trim() || suggested;
+      if (!new RegExp("\\" + ext + "$", "i").test(name)) name += ext;
+      downloadBlob(blob, name);
+      return Promise.resolve(name);
+    }
+    if (typeof window.showSaveFilePicker !== "function") return byPrompt();
+    var accept = {}; accept[SAVE_MIME[ext] || "application/octet-stream"] = [ext];
+    var opts = { suggestedName: suggested, types: [{ description: description, accept: accept }] };
+    if (lastSaveHandle) opts.startIn = lastSaveHandle;
+    return window.showSaveFilePicker(opts).then(function (h) {
+      lastSaveHandle = h;
+      return h.createWritable().then(function (w) { return w.write(blob).then(function () { return w.close(); }); }).then(function () { return h.name; });
+    }, function (e) {
+      if (e && e.name === "AbortError") return null;
+      return byPrompt();
+    });
+  }
+  function downloadBlob(blob, filename) {
     var a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
     a.download = filename;
@@ -872,15 +906,6 @@
     a.click();
     document.body.removeChild(a);
     setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
-  }
-
-  function downloadDataUri(dataUri, filename) {
-    var a = document.createElement("a");
-    a.href = dataUri;
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
   }
 
   // ---------------------------------------------------------------------
@@ -1522,10 +1547,14 @@
 
     var stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
     var customerSlug = customerName ? "-" + customerName.replace(/[\\/:*?"<>|]+/g, "").trim().replace(/\s+/g, "-") : "";
-    XLSX.writeFile(wb, "ifm-Quote" + customerSlug + "-" + stamp + ".xlsx", { sheetStubs: true });
-    var done = "Quote generated: " + lines.length + " line item(s)" + (customerName ? " for " + customerName : "") + ".";
-    if (warning) toast(done + "\nWarning: " + warning, "warn", 14000);
-    else toast(done, "success", 6000);
+    var xlsxData = XLSX.write(wb, { bookType: "xlsx", type: "array", sheetStubs: true });
+    var xlsxBlob = new Blob([xlsxData], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+    saveBlobAs(xlsxBlob, "ifm-Quote" + customerSlug + "-" + stamp + ".xlsx", "Excel workbook", ".xlsx").then(function (savedName) {
+      if (!savedName) return;
+      var done = "Quote saved as " + savedName + ": " + lines.length + " line item(s)" + (customerName ? " for " + customerName : "") + ".";
+      if (warning) toast(done + "\nWarning: " + warning, "warn", 14000);
+      else toast(done, "success", 6000);
+    }).catch(function (e) { toast("The quote could not be saved: " + (e && e.message || e), "error", 8000); });
   }
 
   var pendingExportMode = "quote";

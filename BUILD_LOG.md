@@ -2,7 +2,8 @@
 
 ## Current state
 
-- **Beta v56** (`diagram-engine-v2.js?v=56`, not live yet; live is v63): the editor's Save button opens the "Save as" dialog (name and folder) instead of a straight download (README, "Saving a diagram"). `check_save.py` 9 cases; the user activation checked with the real editor. Next live version would be v64.
+- **Live: v64** (`diagram-engine.js?v=64`) = **Beta v57** (`diagram-engine-v2.js?v=57`): v63 plus the "Save as" dialog (name and folder) for the editor's Save, the PNG export and the quote, instead of straight downloads (README, "Saving a diagram, the image and the quote"). `check_save.py` 15 cases on beta and live; user activation checked with the real editor for all three; all page checks pass.
+- Previous beta v56: the Save button only.
 - **Live: v63** (`diagram-engine.js?v=63`) = **Beta v55** (`diagram-engine-v2.js?v=55`): v62 plus Quick Build on the open page: in a file with several pages it replaced every page with one new page; it now builds on the open page only and stays on it (`intoOpenPage`). `check_messages_pages.py` 15 cases (4 new) on beta and live, all suites and page checks pass.
 - Previous live v62 (`diagram-engine.js?v=62`) = **Beta v54** (`diagram-engine-v2.js?v=54`): v61 plus (1) a supply wider than the room left of a master with nothing on its left side (DN4217 + AL1590) no longer sits against the master with its 24 V cable looping round it: the master side moves right (only without power splitters and without a hub on that master: with them the judge got worse) and the cable rises midway between them; (2) messages as a title and a list, amber for warnings, kept in a Messages panel behind a bell in the top bar; (3) Auto-Wire and an appended zone work on the open page and stay on it (README, "Messages, the bell, and pages"). Judge named gate 0 worse, fuzz 199/200, all suites and page checks pass on beta and live, `check_messages_pages.py` 11 cases on beta.
 - Previous live: v61 (`diagram-engine.js?v=61`) = **Beta v53**: v60 plus the opt-in IO-Link port of the DN4217 / DN4218 / DN4237 (below). All suites and page checks pass on the live files.
@@ -28,7 +29,7 @@
 
 | Version | What | Verified by |
 |---|---|---|
-| beta v56 | Save opens the "Save as" dialog | `check_save.py`, real-editor activation probe, all page checks |
+| live v64 (= beta v57) | "Save as" dialog for Save, PNG export and quote | `check_save.py`, real-editor activation probe, all page checks on beta and live |
 | live v63 (= beta v55) | Quick Build on the open page of a multi-page drawing | `check_messages_pages.py` against the real editor, all page checks on beta and live |
 | live v62 (= beta v54) | Supply/master gap (DN4217 + AL1590), messages with a bell panel, Auto-Wire on the open page | `ports_suite.js` (gap case), judge, fuzz, all page checks, `check_messages_pages.py` against the real editor |
 | live v61 (= beta v53) | IO-Link port of the DN4217 / DN4218 / DN4237, opt-in | `ports_suite.js`, `check_psu_iol.py`, suites, page checks on beta and live, 9 scenarios identical to v60, two systems rendered with the option |
