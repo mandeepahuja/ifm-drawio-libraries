@@ -337,6 +337,7 @@ Drew the diagram by hand, or dragged shapes from the library? Click **Auto-Wire*
 - **It checks the cables you labelled.** A cable with a part number on it (`EVC013`, one per line, optional length `(2 m)`) is checked against the sockets it plugs into, exactly as Quick Build checks the cables you type: coding (an A-coded cable on an L-coded 24 V input), a connector on both ends (a cordset used as a port cable), an RJ45 socket that needs an RJ45 cable, a cabinet master that needs a cordset. The supply is checked against the power sockets of every device, with or without labels. The problems are listed in the message after the layout. A cable with no label gets no check and no part, except the power cable of an AMP-connector display.
 - It needs at least one controller, IO-Link master, hub, switch or power supply on the canvas.
 - **It works on the page you have open.** With several pages in one drawing, Auto-Wire arranges and wires the open page only, and stays on it.
+- **Check Drawing** (next to Auto-Wire) looks for problems without moving anything: unfinished or wrong part numbers, loose cables, cables not in a socket, two cables in one socket, devices without a cable, masters without Ethernet or 24 V, hubs not on a master, and the same wiring rules as Auto-Wire (coding, port classes). Click a problem in the list to see it on the drawing.
 
 **Cable colours:**
 

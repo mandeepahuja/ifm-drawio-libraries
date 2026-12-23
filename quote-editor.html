@@ -5,7 +5,7 @@
 <title>ifm Architecture &amp; Quote Generator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
-<script src="diagram-engine.js?v=64"></script>
+<script src="diagram-engine.js?v=65"></script>
 <style>
   :root {
     --ifm-orange: #F28C28;
@@ -93,6 +93,8 @@
   #toast .tX, #notifPanel .tX { background: transparent; border: 0; color: #94A3B8; font-size: 18px; line-height: 1; cursor: pointer; padding: 0 2px; }
   #toast .tX:hover, #notifPanel .tX:hover { color: #fff; }
   #toast ul, #notifPanel ul { margin: 6px 0 0; padding-left: 18px; }
+  #toast li.tLink, #notifPanel li.tLink { cursor: pointer; text-decoration: underline dotted #94A3B8; text-underline-offset: 3px; }
+  #toast li.tLink:hover, #notifPanel li.tLink:hover { color: #FFD7A8; }
   #toast li, #notifPanel li { margin: 3px 0; }
   #toast .tMore { margin-top: 6px; color: #94A3B8; font-size: 12px; }
   #toast.error { border-left-color: #D32F2F; }
@@ -111,6 +113,21 @@
   #notifPanel .nItem.warn { border-left-color: #E8A317; }
   #notifPanel .nTime { color: #94A3B8; font-size: 11px; margin-bottom: 2px; }
   #notifPanel .nEmpty { padding: 18px 14px; color: #94A3B8; }
+  #partPanel { position: fixed; top: 52px; left: 16px; width: 520px; max-width: calc(100vw - 32px); max-height: 75vh; display: none; flex-direction: column; z-index: 60;
+    background: #202833; color: #fff; border-radius: 8px; box-shadow: 0 8px 28px rgba(0,0,0,.4); font-size: 13px; }
+  #partPanel .pHead { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid #323B4D; }
+  #partPanel .pHead input { flex: 1; background: #141A22; color: #fff; border: 1px solid #3C4454; border-radius: 5px; padding: 8px 10px; font-size: 14px; }
+  #partPanel .pHead input:focus { outline: 2px solid var(--ifm-orange); border-color: transparent; }
+  #partPanel .pNote { padding: 6px 12px; color: #94A3B8; font-size: 12px; }
+  #partList { overflow: auto; }
+  #partPanel .pRow { display: grid; grid-template-columns: 44px 1fr auto; gap: 10px; align-items: center; padding: 7px 12px; border-top: 1px solid #2B3443; cursor: pointer; }
+  #partPanel .pRow:hover, #partPanel .pRow.on { background: #2A313D; }
+  #partPanel .pPic { width: 44px; height: 44px; background: #fff; border-radius: 4px; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+  #partPanel .pPic img { max-width: 40px; max-height: 40px; }
+  #partPanel .pPn { font-weight: 700; }
+  #partPanel .pDesc { color: #CBD5E1; font-size: 12px; line-height: 1.35; max-height: 3.2em; overflow: hidden; }
+  #partPanel .pPrice { color: #94A3B8; font-size: 12px; margin-top: 2px; }
+  #partPanel .pAdd { background: var(--ifm-orange); color: #fff; border: 0; border-radius: 4px; padding: 6px 10px; font-weight: 600; cursor: pointer; }
   #restoreBanner .actions { margin-top: 8px; display: flex; gap: 8px; }
   #restoreBanner button {
     background: var(--ifm-orange); color: #fff; border: 0; border-radius: 4px;
@@ -289,12 +306,19 @@
     <span class="title">ifm Architecture &amp; Quote Generator<span id="appVersion" title="Version of this page. Quote it when you report a problem."></span></span>
     <button id="btnOpen">Open .drawio</button>
     <button id="btnQuickBuild">Quick Build</button>
+    <button id="btnAddPart" title="Find a part by part number or description and put it on the open page, with its exact part number">Add Part</button>
     <button id="btnAutoWire">Auto-Wire</button>
+    <button id="btnCheck" title="Look for problems on the open page without moving anything: part numbers, loose cables, sockets, and the wiring rules of Auto-Wire">Check Drawing</button>
     <button id="btnCablesFront">Bring Cables to Front</button>
     <button id="btnExportPng">Export Diagram (.png)</button>
     <button id="btnRequestPart">Request Missing Part</button>
     <button id="btnQuote" class="primary">Generate Quote (.xlsx)</button>
     <button id="btnNotif" title="Messages: the results and warnings of Quick Build, Auto-Wire and the quote" aria-label="Messages">&#128276;<span class="nBadge" id="notifBadge"></span></button>
+  </div>
+  <div id="partPanel" role="dialog" aria-label="Add a part">
+    <div class="pHead"><input type="text" id="partQuery" placeholder="Part number or words, e.g. PN2094, pressure 10 bar, IO-Link master EtherNet/IP" autocomplete="off" /><button type="button" class="tX" id="partClose" title="Close" aria-label="Close" style="background:transparent;border:0;color:#94A3B8;font-size:18px;cursor:pointer;">&times;</button></div>
+    <div class="pNote" id="partNote">Type to search. Click a part (or press Enter for the first) to put it on the open page.</div>
+    <div id="partList"></div>
   </div>
   <div id="notifPanel" role="dialog" aria-label="Messages">
     <div class="nHead"><b>Messages</b><button type="button" class="nClear" id="notifClear">Clear</button><button type="button" class="tX" id="notifClose" title="Close" aria-label="Close">&times;</button></div>
@@ -630,7 +654,13 @@
     var ul, shown = maxItems ? p.items.slice(0, maxItems) : p.items;
     if (shown.length) {
       ul = document.createElement("ul");
-      shown.forEach(function (t) { var li = document.createElement("li"); li.textContent = t; ul.appendChild(li); });
+      shown.forEach(function (t, i) {
+        var li = document.createElement("li"); li.textContent = t;
+        // a line that points at a place on the drawing: click it and the editor shows that place
+        var at = p.links && p.links[i];
+        if (at) { li.className = "tLink"; li.title = "Show it on the drawing"; li.addEventListener("click", function () { showRegion(at); }); }
+        ul.appendChild(li);
+      });
       box.appendChild(ul);
     }
     if (shown.length < p.items.length) {
@@ -642,8 +672,9 @@
   }
   function hideToast() { toastEl.style.display = "none"; clearTimeout(toastTimer); }
   function armToast() { clearTimeout(toastTimer); if (!toastHold) toastTimer = setTimeout(hideToast, toastMs); }
-  function toast(msg, kind, ms) {
+  function toast(msg, kind, ms, links) {
     var p = msgParts(msg);
+    p.links = links || null;
     toastEl.innerHTML = "";
     var head = document.createElement("div"), title = document.createElement("div"), x = document.createElement("button");
     head.className = "tHead"; title.className = "tTitle"; title.textContent = p.title;
@@ -693,6 +724,167 @@
   });
   document.getElementById("notifClose").addEventListener("click", function () { notifPanel.style.display = "none"; });
   document.getElementById("notifClear").addEventListener("click", function () { notifs = []; notifUnread = 0; syncBadge(); renderNotifs(); });
+
+  // ---------------------------------------------------------------------
+  // Add Part: find a part by part number or words in its description and put it on the open page with its exact part number (the library's family
+  // pictures carry a family label such as "PNxxxx", which the quote and Auto-Wire cannot resolve). Searched: every part of parts-index.json that has a
+  // picture (catalog-index.json), the names of the controllers (aliases: CONTROLLOGIX, S7-1500, M580 ...) and the library shapes that have no part number.
+  // The part is added with a full-file merge, so the other pages stay and the open page stays open.
+  // ---------------------------------------------------------------------
+  var partPanel = document.getElementById("partPanel"), partQuery = document.getElementById("partQuery"), partList = document.getElementById("partList");
+  var partIndex = null, partRows = [], partOn = 0, pendingAddPart = null, pendingView = null;
+  function buildPartIndex() {
+    if (partIndex) return Promise.resolve(partIndex);
+    return Promise.all([fetchCatalogIndex(), fetchPartsIndex().catch(function () { return { p: {} }; })]).then(function (r) {
+      var idx = r[0], parts = (r[1] && r[1].p) || {}, out = [], seenHit = {};
+      Object.keys(parts).forEach(function (pn) {
+        var hit = idx.skus[pn];
+        if (!hit) return;
+        out.push({ pn: pn, desc: parts[pn][0] || "", price: parts[pn][1] || 0, hit: hit });
+        seenHit[hit[0] + "," + hit[1]] = true;
+      });
+      Object.keys(idx.aliases || {}).forEach(function (al) {
+        var hit = idx.aliases[al], key = hit[0] + "," + hit[1];
+        if (seenHit[key] || al === "IFM_LOGO" || al === "PLC") return;
+        seenHit[key] = true;
+        out.push({ pn: al, desc: (idx.t[key] || [""])[0], price: 0, hit: hit, alias: true });
+      });
+      Object.keys(idx.t).forEach(function (key) {
+        if (seenHit[key]) return;
+        var title = idx.t[key][0] || "";
+        // family pictures ("(66 models)", "PNxxxx") are left out: the point is an exact part number
+        if (/\(\d+ models\)/.test(title) || /[A-Z0-9]x{1,4}(\b|\d)/.test(title.split(" - ")[0])) return;
+        var li = parseInt(key.split(",")[0], 10), ei = parseInt(key.split(",")[1], 10);
+        out.push({ pn: "", desc: title, price: 0, hit: [li, ei], shape: true });
+      });
+      out.forEach(function (e) { e.hay = (e.pn + " " + e.desc).toLowerCase(); });
+      partIndex = out;
+      return out;
+    });
+  }
+  // every word has to match the start of a word in the part number or description (a number as a whole number: "10" finds "-1...10 bar", not "100");
+  // parts where the words stand together ("10 bar") come first
+  function searchParts(q) {
+    var s = String(q || "").trim().toLowerCase();
+    if (!s || !partIndex) return [];
+    var words = s.split(/\s+/).filter(Boolean), up = s.toUpperCase().replace(/\s+/g, "");
+    var esc = function (w) { return w.replace(/[.*+?^${}()|[\]\\\/]/g, "\\$&"); };
+    var res_ = words.map(function (w) { return /^\d+([.,]\d+)?$/.test(w) ? new RegExp("(^|[^0-9])" + esc(w) + "(?![0-9])") : new RegExp("(^|[^a-z0-9])" + esc(w)); });
+    var pairs = [];
+    for (var i = 1; i < words.length; i++) pairs.push(new RegExp("(^|[^a-z0-9])" + esc(words[i - 1]) + "[\\s;,:/-]*" + esc(words[i])));
+    var res = [];
+    partIndex.forEach(function (e) {
+      var sc = 0;
+      if (e.pn && e.pn === up) sc = 1000;
+      else if (e.pn && e.pn.indexOf(up) === 0) sc = 600 - e.pn.length;
+      else {
+        if (!res_.every(function (r) { return r.test(e.hay); })) return;
+        sc = 100 - Math.min(40, Math.round(e.hay.length / 12)) + (e.shape ? -20 : 0);
+        pairs.forEach(function (p) { if (p.test(e.hay)) sc += 30; });
+        if (words.some(function (w) { return e.pn.toLowerCase().indexOf(w) === 0; })) sc += 50;
+      }
+      res.push({ e: e, sc: sc });
+    });
+    res.sort(function (a, b) { return b.sc - a.sc || (a.e.pn < b.e.pn ? -1 : 1); });
+    return res.slice(0, 40).map(function (r) { return r.e; });
+  }
+  function priceText(e) { return e.shape || e.alias ? "" : (e.price ? "US list $" + Number(e.price).toFixed(2) : "no list price: ask for a quote"); }
+  function renderParts() {
+    partRows = searchParts(partQuery.value);
+    partOn = 0;
+    partList.innerHTML = "";
+    var q = partQuery.value.trim();
+    document.getElementById("partNote").textContent = !q ? "Type to search. Click a part (or press Enter for the first) to put it on the open page."
+      : (partRows.length ? partRows.length + (partRows.length === 40 ? "+" : "") + " found. Click one, or press Enter for the highlighted one." : "Nothing found. Try fewer words, or the start of a part number.");
+    var byLib = {};
+    partRows.forEach(function (e, i) {
+      var row = document.createElement("div"); row.className = "pRow" + (i === 0 ? " on" : ""); row.setAttribute("data-i", i);
+      var pic = document.createElement("div"); pic.className = "pPic";
+      var mid = document.createElement("div");
+      var pn = document.createElement("div"); pn.className = "pPn"; pn.textContent = e.pn || e.desc;
+      var ds = document.createElement("div"); ds.className = "pDesc"; ds.textContent = e.pn ? e.desc : "Library shape, no part number";
+      var pr = document.createElement("div"); pr.className = "pPrice"; pr.textContent = priceText(e);
+      mid.appendChild(pn); mid.appendChild(ds); if (pr.textContent) mid.appendChild(pr);
+      var add = document.createElement("button"); add.type = "button"; add.className = "pAdd"; add.textContent = "Add";
+      row.appendChild(pic); row.appendChild(mid); row.appendChild(add);
+      row.addEventListener("click", function () { addPart(e); });
+      partList.appendChild(row);
+      (byLib[e.hit[0]] = byLib[e.hit[0]] || []).push({ e: e, pic: pic });
+    });
+    // the pictures come from the libraries (loaded once, then cached)
+    Object.keys(byLib).forEach(function (li) {
+      fetchCatalogIndex().then(function (idx) { return fetchLibraryItems(idx.libs[Number(li)]); }).then(function (items) {
+        byLib[li].forEach(function (x) {
+          var it = items[x.e.hit[1]], m = it && /image=data:image\/(png|svg\+xml|jpeg),([^;"]+)/.exec(extractShapeMeta(it).style);
+          if (!m) return;
+          var img = document.createElement("img");
+          img.src = "data:image/" + m[1] + (m[1] === "svg+xml" ? ";base64," : ";base64,") + m[2];
+          img.alt = "";
+          x.pic.appendChild(img);
+        });
+      }).catch(function () { /* no picture in the list: the part can still be added */ });
+    });
+  }
+  function moveOn(d) {
+    if (!partRows.length) return;
+    var rows = partList.querySelectorAll(".pRow");
+    rows[partOn].classList.remove("on");
+    partOn = (partOn + d + partRows.length) % partRows.length;
+    rows[partOn].classList.add("on");
+    rows[partOn].scrollIntoView({ block: "nearest" });
+  }
+  var partTimer = null;
+  partQuery.addEventListener("input", function () { clearTimeout(partTimer); partTimer = setTimeout(renderParts, 120); });
+  partQuery.addEventListener("keydown", function (ev) {
+    if (ev.key === "ArrowDown") { ev.preventDefault(); moveOn(1); }
+    else if (ev.key === "ArrowUp") { ev.preventDefault(); moveOn(-1); }
+    else if (ev.key === "Enter") { ev.preventDefault(); if (partRows[partOn]) addPart(partRows[partOn]); }
+    else if (ev.key === "Escape") { partPanel.style.display = "none"; }
+  });
+  document.getElementById("btnAddPart").addEventListener("click", function () {
+    var open = partPanel.style.display === "flex";
+    if (open) { partPanel.style.display = "none"; return; }
+    var r = this.getBoundingClientRect();
+    partPanel.style.left = Math.max(8, Math.min(window.innerWidth - 528, r.left)) + "px";
+    partPanel.style.display = "flex";
+    partQuery.focus(); partQuery.select();
+    buildPartIndex().then(function () { if (partQuery.value.trim()) renderParts(); }).catch(function (e) { document.getElementById("partNote").textContent = "The part list could not be loaded: " + e.message; });
+  });
+  document.getElementById("partClose").addEventListener("click", function () { partPanel.style.display = "none"; });
+
+  function addPart(e) {
+    if (!ready) { toast("Editor still loading, try again in a moment.", "error"); return; }
+    fetchCatalogIndex().then(function (idx) { return fetchLibraryItems(idx.libs[e.hit[0]]); }).then(function (items) {
+      var it = items[e.hit[1]];
+      if (!it) throw new Error("its picture is missing from the library");
+      pendingAddPart = { e: e, meta: extractShapeMeta(it), label: e.pn || (String(it.xml || "").match(/value="([^"]*)"/) || [])[1] || "" };
+      pendingExportMode = "addpart";
+      post({ action: "export", format: "xml" });
+    }).catch(function (err) { toast("Could not add " + (e.pn || e.desc) + ": " + err.message, "error", 6000); });
+  }
+  // the part goes to the right of what is on the open page, level with its top row (on an empty page: below the title area)
+  function addPartToFile(xml) {
+    var job = pendingAddPart; pendingAddPart = null;
+    if (!job) return;
+    var doc = new DOMParser().parseFromString(xml, "text/xml"), model = pageModelOf(doc, lastExportPage), root = model && model.querySelector("root");
+    if (!root) { toast("Could not read the open page to add " + job.label + ".", "error", 6000); return; }
+    var maxR = -Infinity, minT = Infinity;
+    Array.from(root.querySelectorAll("mxCell[vertex='1']")).forEach(function (c) {
+      var g = c.querySelector("mxGeometry");
+      if (!g || g.getAttribute("relative") === "1" || c.getAttribute("parent") !== "1") return;
+      var x = parseFloat(g.getAttribute("x") || "0"), y = parseFloat(g.getAttribute("y") || "0"), w = parseFloat(g.getAttribute("width") || "0");
+      if (/^text;/.test(c.getAttribute("style") || "") || y < 110) return;      // the title block and legend do not decide where the part goes
+      maxR = Math.max(maxR, x + w); minT = Math.min(minT, y);
+    });
+    var m = job.meta, x = isFinite(maxR) ? Math.round(maxR + 60) : 80, y = isFinite(minT) ? Math.round(minT) : 140;
+    var id = "ap" + Date.now().toString(36);
+    var style = makeDevStyle(m.style, "bottom", "");
+    var f = new DOMParser().parseFromString('<wrap><mxCell id="' + id + '" value="' + escapeXmlAttr(job.label) + '" style="' + escapeXmlAttr(style) + '" vertex="1" parent="1"><mxGeometry x="' + x + '" y="' + y + '" width="' + Math.round(m.w) + '" height="' + Math.round(m.h) + '" as="geometry"/></mxCell></wrap>', "text/xml");
+    root.appendChild(doc.importNode(f.documentElement.firstChild, true));
+    pendingView = { x: x - 300, y: y - 200, width: m.w + 600, height: m.h + 400, border: 10 };
+    post({ action: "merge", xml: new XMLSerializer().serializeToString(doc) });
+    toast("Added " + job.label + (job.e.pn && job.e.desc ? " (" + job.e.desc.split(";")[0] + ")" : "") + " to the page.", "", 3500);
+  }
 
   // ---------------------------------------------------------------------
   // postMessage plumbing to the embedded editor (proto=json)
@@ -824,6 +1016,9 @@
       }
     } else if (msg.event === "autosave") {
       stashAutosave(msg.xml);
+    } else if (msg.event === "merge") {
+      // a part was added: show it
+      if (pendingView) { post({ action: "viewbox", viewbox: pendingView }); pendingView = null; }
     } else if (msg.event === "load") {
       // after Auto-Wire or an appended zone the file is loaded again and draw.io shows its first page: go back to the page the user was on
       var back = reopenPage; reopenPage = 0;
@@ -836,6 +1031,14 @@
         // the catalog index tells Auto-Wire which sensors are standard and which displays need a power cordset
         var awXml = msg.xml;
         fetchCatalogIndex().catch(function () { return null; }).then(function (idx) { return loadCablePicturesFor(idx, awXml); }).catch(function () { return null; }).then(function () { autoWireDiagramXml(awXml); });
+      } else if (pendingExportMode === "check") {
+        pendingExportMode = "quote";
+        var ckXml = msg.xml;
+        Promise.all([fetchCatalogIndex(), fetchPartsIndex().catch(function () { return null; }), fetchCablesIndex().catch(function () { return null; })]).then(function () { checkDrawing(ckXml); })
+          .catch(function (e) { toast("Check Drawing failed: " + (e && e.message || e), "error", 6000); });
+      } else if (pendingExportMode === "addpart") {
+        pendingExportMode = "quote";
+        addPartToFile(msg.xml);
       } else if (pendingExportMode === "quickbuild-append") {
         pendingExportMode = "quote";
         var specToRun = pendingQuickBuildSpec;
@@ -1573,6 +1776,154 @@
   });
 
   // ---------------------------------------------------------------------
+  // Check Drawing: looks for problems on the open page and moves nothing. What the engineer drew is checked as drawn (part numbers, loose cables, cables
+  // that are not in a socket, a socket with two cables, devices without a cable, masters without Ethernet or 24 V, hubs without a master); the wiring rules
+  // of Auto-Wire (coding, port classes, outputs per port ...) come from a dry run of Auto-Wire. Each finding points at a place: click it to see it.
+  // ---------------------------------------------------------------------
+  document.getElementById("btnCheck").addEventListener("click", function () {
+    if (!ready) { toast("Editor still loading, try again in a moment.", "error"); return; }
+    pendingExportMode = "check";
+    post({ action: "export", format: "xml" });
+  });
+  function showRegion(b) {
+    if (!b) return;
+    post({ action: "viewbox", viewbox: { x: b.x - 160, y: b.y - 160, width: b.w + 320, height: b.h + 320, border: 10 } });
+  }
+  function checkDrawing(xml) {
+    var idx = catalogIndexCache || { skus: {}, aliases: {} }, parts = (partsCache && partsCache.p) || {};
+    var doc = new DOMParser().parseFromString(xml, "text/xml"), model = pageModelOf(doc, lastExportPage), root = model && model.querySelector("root");
+    if (!root) { toast("Check Drawing could not read the open page.", "error", 5000); return; }
+    var C = Engine.COLORS || {}, colKind = {};
+    Object.keys(C).forEach(function (k) { colKind[String(C[k]).toUpperCase()] = k; });
+    var cells = Array.from(root.querySelectorAll("mxCell")), devs = [], devById = {}, edges = [], texts = [];
+    function boxOf(c) {
+      var g = c.querySelector("mxGeometry");
+      return g ? { x: parseFloat(g.getAttribute("x") || "0"), y: parseFloat(g.getAttribute("y") || "0"), w: parseFloat(g.getAttribute("width") || "0"), h: parseFloat(g.getAttribute("height") || "0") } : null;
+    }
+    cells.forEach(function (c) {
+      var st = c.getAttribute("style") || "";
+      if (c.getAttribute("vertex") === "1" && c.getAttribute("parent") === "1") {
+        var b = boxOf(c);
+        if (!b) return;
+        if (/^text;/.test(st)) { var tv = stripHtmlText(c.getAttribute("value") || ""); if (tv) texts.push({ v: tv, cx: b.x + b.w / 2, cy: b.y + b.h / 2 }); return; }
+        if (!/shape=image/i.test(st) || /m12plug=1|qbcabpic=/.test(st)) return;
+        var d = { id: c.getAttribute("id"), label: stripHtmlText(c.getAttribute("value") || ""), pts: parseStylePoints(st), b: b, edges: [] };
+        d.role = Engine.classifyLabel(d.label.toUpperCase());
+        devs.push(d); devById[d.id] = d;
+      } else if (c.getAttribute("edge") === "1") {
+        var s = c.getAttribute("source"), t = c.getAttribute("target");
+        if (!s && !t) return;      // a line attached to nothing (the legend, an annotation) is not a cable
+        var col = (st.match(/strokeColor=(#[0-9A-Fa-f]{6})/) || [])[1];
+        edges.push({ c: c, s: s, t: t, st: st, kind: col ? colKind[col.toUpperCase()] || "" : "", label: stripHtmlText(c.getAttribute("value") || "") });
+      }
+    });
+    // a device without a label takes the nearest free text, as Auto-Wire does
+    devs.forEach(function (d) {
+      if (d.label) return;
+      var best = null, bd = 145;
+      texts.forEach(function (t) {
+        if (/^\s*(customer|discount|qty\.?)\b/i.test(t.v)) return;
+        var dx = Math.abs(t.cx - d.b.x - d.b.w / 2), dy = t.cy < d.b.y ? d.b.y - t.cy : (t.cy > d.b.y + d.b.h ? t.cy - (d.b.y + d.b.h) : 0), dd = Math.hypot(dx, dy);
+        if (dd < bd) { bd = dd; best = t; }
+      });
+      if (best) { d.label = best.v; d.role = Engine.classifyLabel(best.v.toUpperCase()); }
+    });
+    var found = [], seen = {};
+    function add(text, b) { if (seen[text]) return; seen[text] = true; found.push({ t: text, b: b || null }); }
+    function nameOf(d) { return d.label || "a device without a part number"; }
+
+    // part numbers
+    devs.forEach(function (d) {
+      if (!d.pts.length) return;      // pictures without sockets (laptops, clouds) are not devices to wire
+      if (!d.label) { add("A device has no part number: type it on the device (Add Part puts parts on the page with theirs).", d.b); return; }
+      var up = d.label.toUpperCase().replace(/\s+/g, ""), hit = idx.skus[up], alias = idx.aliases && idx.aliases[up];
+      var rs = resolveToken(idx, up);
+      if (/x/.test(d.label) && /[0-9A-Z]x|x[0-9]|xx/.test(d.label) || (hit && !parts[up] && !alias && /X/.test(up))) {
+        add(d.label + " is a family label, not a part number: type the exact part number (Add Part finds it), or the quote cannot price it.", d.b);
+      } else if ((rs.status === "none" || rs.status === "guess") && !d.role && !/^(DI|DO|AI|AO)(\+(DI|DO|AI|AO))*$/.test(up)) {
+        // a part drawn with its family's picture (IFS213 on the IFxxxx picture) is fine; only a label that matches nothing is reported
+        add(d.label + " is not an ifm part number in the catalog: check the spelling.", d.b);
+      }
+    });
+
+    // cables as drawn
+    function endAt(e, d, isSource) {
+      var m = e.st.match(new RegExp((isSource ? "exit" : "entry") + "X=([\\d.]+);" + (isSource ? "exit" : "entry") + "Y=([\\d.]+)"));
+      if (!m) return -2;      // not attached to a socket
+      var x = parseFloat(m[1]), y = parseFloat(m[2]), bi = -1, bd = 0.05;
+      d.pts.forEach(function (p, i) { var dd = Math.hypot(p[0] - x, p[1] - y); if (dd < bd) { bd = dd; bi = i; } });
+      // a socket the picture does not show but the part has (the AUX socket of an AL2305, mirrored from its IO-Link socket)
+      if (bi < 0) {
+        var pf = Engine.portsFor({ label: d.label.toUpperCase(), role: d.role, points: d.pts }) || {};
+        if (pf.aux && pf.aux.virtual && Math.hypot(pf.aux.x - x, pf.aux.y - y) < 0.05) bi = 900;
+      }
+      return bi;
+    }
+    // an M12 or RJ45 socket takes one cable; screw and push-in terminals (DIN-rail supplies, cabinet masters) take several wires
+    function oneCablePerSocket(d) {
+      var t = Engine.tableFor ? Engine.tableFor(d.label.toUpperCase()) : null;
+      if (d.role === "psu") return !!(t && t.outs && (t.outs.c === "A" || t.outs.c === "L"));
+      if (d.role === "master") return !(t && t.terminals);
+      return true;
+    }
+    var SOCKETED = { master: 1, hub: 1, psu: 1, switch: 1, pwrsplit: 1 }, use = {}, unlabelled = 0;
+    edges.forEach(function (e) {
+      var a = devById[e.s], b = devById[e.t];
+      if (a) a.edges.push(e);
+      if (b) b.edges.push(e);
+      if (!e.s || !e.t) {
+        var only = a || b;
+        add("A cable has a loose end" + (only ? " (only " + nameOf(only) + " is connected)" : "") + ".", only ? only.b : null);
+        return;
+      }
+      if (!e.label && (e.kind === "eth" || e.kind === "pwr" || e.kind === "io" || e.kind === "sio")) unlabelled++;
+      [[a, true], [b, false]].forEach(function (x) {
+        var d = x[0];
+        if (!d || !SOCKETED[d.role] || !d.pts.length) return;
+        var si = endAt(e, d, x[1]);
+        if (si < 0) { add("A cable to " + nameOf(d) + " is not plugged into one of its sockets (it ends on the outline): drag its end onto a socket.", d.b); return; }
+        var k = d.id + ":" + si + ":" + (e.kind === "eth" || e.kind === "pwr" ? e.kind : "dev");
+        use[k] = (use[k] || 0) + 1;
+        // two sensor cables on one port are a Y cable (two sensors on one port): only an Ethernet or 24 V socket is checked
+        if (use[k] === 2 && (e.kind === "eth" || e.kind === "pwr") && oneCablePerSocket(d)) add("Two cables are plugged into the same socket of " + nameOf(d) + ": a socket takes one cable." + (d.role === "psu" ? " Use a power splitter or power distribution module, or a supply with more outputs." : ""), d.b);
+      });
+    });
+
+    // devices
+    var hasNet = devs.some(function (d) { return d.role === "plc" || d.role === "switch" || d.role === "cr"; });
+    devs.forEach(function (d) {
+      if (!d.pts.length) return;
+      if (!d.edges.length) { add(nameOf(d) + " is not connected: it has no cable.", d.b); return; }
+      var kinds = d.edges.map(function (e) { return e.kind; });
+      if (d.role === "master") {
+        var tbl = Engine.tableFor ? Engine.tableFor(d.label) : null, iotOnly = tbl && tbl.eth && tbl.eth.fb === 0;
+        if (hasNet && !iotOnly && kinds.indexOf("eth") < 0) add(nameOf(d) + " has no Ethernet cable to the controller or switch.", d.b);
+        if (kinds.indexOf("pwr") < 0) add(nameOf(d) + " has no 24 V cable.", d.b);
+      }
+      if (d.role === "hub") {
+        var toMaster = d.edges.some(function (e) { var o = devById[e.s === d.id ? e.t : e.s]; return o && (o.role === "master"); });
+        if (!toMaster) add(nameOf(d) + " is not connected to an IO-Link master.", d.b);
+      }
+    });
+
+    // the wiring rules of Auto-Wire, on the same page (nothing is changed)
+    var dry = null;
+    try { dry = autoWireDiagramXml(xml, true); } catch (err) { dry = null; }
+    (dry && dry.warnings || []).forEach(function (w) {
+      // Auto-Wire's own decisions ("... is powered from the supply on its own cable instead", "placed on a free port instead") describe a rewiring, not this drawing
+      if (/\binstead\b|powered straight from|is placed on a free port/.test(w)) return;
+      var at = null;
+      devs.some(function (d) { if (d.label && new RegExp("(^|[^A-Z0-9])" + d.label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "([^A-Z0-9]|$)").test(w)) { at = d.b; return true; } return false; });
+      add(w, at);
+    });
+    var nDev = devs.filter(function (d) { return d.pts.length; }).length, nCab = edges.length;
+    var note = unlabelled ? "Note: " + unlabelled + (unlabelled === 1 ? " cable has" : " cables have") + " no part number, so " + (unlabelled === 1 ? "it is" : "they are") + " not in the quote. Type the part number on the cable (e.g. EVC013)." : "";
+    if (!found.length) { toast("Check Drawing: no problems found on this page.\n" + nDev + " devices and " + nCab + " cables checked." + (note ? "\n" + note : ""), "success", 6000); return; }
+    toast("Check Drawing: " + found.length + (found.length === 1 ? " thing" : " things") + " to look at on this page. Click one to see it on the drawing.\n" +
+      found.map(function (f) { return f.t; }).join("\n") + (note ? "\n" + note : ""), "warn", 15000, found.map(function (f) { return f.b; }));
+  }
+
+  // ---------------------------------------------------------------------
   // Shared helpers for Quick Build and Auto-Wire. Layout and wiring come
   // from diagram-engine.js (IfmEngine), so both buttons behave the same.
   // ---------------------------------------------------------------------
@@ -1731,7 +2082,7 @@
     cell.setAttribute("style", st);
   }
 
-  function autoWireDiagramXml(xml) {
+  function autoWireDiagramXml(xml, checkOnly) {
     var doc = new DOMParser().parseFromString(xml, "text/xml");
     var awPage = lastExportPage;
     var model = pageModelOf(doc, awPage);
@@ -1896,6 +2247,7 @@
       if (parented(a) !== parented(b)) { var kid2 = parented(a) ? b : a, par = parented(a) ? a : b; kid2.viaId = par.id; kid2.accCable = true; }
     });
     if (!nodes.some(function (n) { return n.role === "master" || n.role === "hub" || n.role === "switch" || n.role === "psu" || n.role === "plc" || n.role === "cr"; })) {
+      if (checkOnly) return { plan: null, warnings: [] };
       toast("Place at least one controller, IO-Link master, hub, switch, or power supply on the canvas first.", "error", 5000);
       return;
     }
@@ -1912,6 +2264,11 @@
     });
     var choice = planWithFlipChoice(nodes, eligible, fixed, { sequential: false, orient: orient });
     var plan = choice.plan, flipped = choice.flipped;
+    // Check Drawing: the same rules as Auto-Wire (coding, port classes, outputs per port, free ports ...) without changing the drawing
+    if (checkOnly) {
+      plan.cables.forEach(function (c) { var l = cableLabels[c.kind + ":" + c.src + "|" + c.tgt] || cableLabels[c.src + "|" + c.tgt]; if (l) c.label = l; });
+      return { plan: plan, warnings: plan.warnings.concat(autoWireCableChecks(plan)) };
+    }
 
     // remember the relations on the devices themselves, so the next Auto-Wire keeps them after the hand-drawn cables are replaced
     nodes.forEach(function (n) {
@@ -3124,9 +3481,9 @@
   // "What is new" pointer. Change WHATS_NEW.id and text for each release that deserves attention: everyone sees it once more.
   // Open the page with ?tour=1 to see it again.
   var WHATS_NEW = {
-    id: "2026-12-messages",
-    anchor: "btnNotif",
-    html: "<b>Messages are easier to read.</b> Warnings are shown as a list, and stay while you point at them. Missed one? Click the <b>bell</b> at the top right to see every result and warning again. Auto-Wire now works on the page you are on."
+    id: "2026-12-addpart-check",
+    anchor: "btnAddPart",
+    html: "<b>Two new buttons.</b> <b>Add Part</b> finds a part by its part number or a few words (\"pressure 10 bar\") and puts it on your page with its exact part number. <b>Check Drawing</b> looks for problems on the page without moving anything: wrong or unfinished part numbers, loose cables, sockets, missing Ethernet or 24 V, coding. Click a problem to see it on the drawing."
   };
   (function () {
     var tip = document.getElementById("qbTip"), btn = document.getElementById(WHATS_NEW.anchor || "btnQuickBuild"), seen = "";

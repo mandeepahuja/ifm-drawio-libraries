@@ -2,7 +2,8 @@
 
 ## Current state
 
-- **Beta v58** (`diagram-engine-v2.js?v=58`, not live yet; live is v64): **Add Part** in the top bar (README, "Add Part"): search by part number or description words, put the exact part number on the open page. `check_add_part.py` 15 cases against the real editor; all page checks pass. Next live version would be v65. Planned next (approved): "Check drawing" (audit without moving, power budget), then "Wire in place".
+- **Live: v65** (`diagram-engine.js?v=65`) = **Beta v59** (`diagram-engine-v2.js?v=59`): v64 plus **Add Part** (beta v58) and **Check Drawing** (README, "Add Part", "Check Drawing"; toast and bell lines that point at a device are clickable). `check_add_part.py` 16 cases and `check_drawing.py` 16 cases on beta and live, all page checks pass. Next (approved): "Wire in place" (Auto-Wire that keeps the devices where they are). Left out on request: the power budget.
+- Previous beta v58 (`diagram-engine-v2.js?v=58`): **Add Part** in the top bar (README, "Add Part"): search by part number or description words, put the exact part number on the open page. `check_add_part.py` 15 cases against the real editor; all page checks pass. Next live version would be v65. Planned next (approved): "Check drawing" (audit without moving, power budget), then "Wire in place".
 - **Live: v64** (`diagram-engine.js?v=64`) = **Beta v57** (`diagram-engine-v2.js?v=57`): v63 plus the "Save as" dialog (name and folder) for the editor's Save, the PNG export and the quote, instead of straight downloads (README, "Saving a diagram, the image and the quote"). `check_save.py` 15 cases on beta and live; user activation checked with the real editor for all three; all page checks pass.
 - Previous beta v56: the Save button only.
 - **Live: v63** (`diagram-engine.js?v=63`) = **Beta v55** (`diagram-engine-v2.js?v=55`): v62 plus Quick Build on the open page: in a file with several pages it replaced every page with one new page; it now builds on the open page only and stays on it (`intoOpenPage`). `check_messages_pages.py` 15 cases (4 new) on beta and live, all suites and page checks pass.
@@ -30,7 +31,7 @@
 
 | Version | What | Verified by |
 |---|---|---|
-| beta v58 | Add Part: search and add an exact part number | `check_add_part.py` (real editor), all page checks |
+| live v65 (= beta v59) | Add Part, Check Drawing | `check_add_part.py` (real editor), `check_drawing.py`, all page checks on beta and live |
 | live v64 (= beta v57) | "Save as" dialog for Save, PNG export and quote | `check_save.py`, real-editor activation probe, all page checks on beta and live |
 | live v63 (= beta v55) | Quick Build on the open page of a multi-page drawing | `check_messages_pages.py` against the real editor, all page checks on beta and live |
 | live v62 (= beta v54) | Supply/master gap (DN4217 + AL1590), messages with a bell panel, Auto-Wire on the open page | `ports_suite.js` (gap case), judge, fuzz, all page checks, `check_messages_pages.py` against the real editor |

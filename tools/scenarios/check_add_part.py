@@ -108,6 +108,12 @@ with sync_playwright() as pw:
     m = cell_with(ex["xml"], "PN2094")
     check("Enter adds PN2094 with its exact part number as label", bool(m), ex["xml"][:300])
     check("the added part has its library picture and connection points", bool(m) and "image=data:image" in attr(m, "style") and "points=[[" in attr(m, "style"))
+    # Check Drawing through the real editor: the new part has no cable yet
+    pg.click("#partClose")
+    pg.evaluate("document.getElementById('toast').style.display = 'none'")
+    pg.click("#btnCheck")
+    pg.wait_for_function("document.getElementById('toast').style.display === 'block' && /Check Drawing/.test(document.getElementById('toast').innerText)", timeout=30000)
+    check("Check Drawing (real editor): the added part is reported as not connected", "PN2094 is not connected" in pg.inner_text("#toast"), pg.inner_text("#toast")[:300])
 
     # two pages, page 2 open
     pg.evaluate("(x) => window.__load(x)", TWO)
