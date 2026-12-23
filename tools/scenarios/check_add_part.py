@@ -1,4 +1,4 @@
-"""Add Part: find a part by part number or words and put it on the open page with its exact part number, against the real draw.io editor.
+"""Search Parts: find a part by part number or words and put it on the open page with its exact part number, against the real draw.io editor.
 
   - search: an exact part number comes first; words find parts by description (pressure 10 bar, IO-Link master EtherNet/IP); controllers by name (M580);
     library shapes without a part number (laptop); no family label (PNxxxx, AL14x2) is offered
@@ -135,6 +135,16 @@ with sync_playwright() as pw:
     check("page 2: the editor stays on page 2", ex["page"] == 1, ex["page"])
     g = re.search(r'<mxCell\b[^>]*value="AL1422"[^>]*>\s*<mxGeometry\b[^>]*\bx="(\d+)"', pages[1]) if len(pages) == 2 else None
     check("page 2: the part goes to the right of what is there", bool(g) and int(g.group(1)) >= 140 + 60, g.groups() if g else None)
+
+    # the Quick Build draft shows the accessories' pictures (they come from ifm.com, as in the build), not placeholder boxes
+    pg.click("#partClose") if pg.is_visible("#partPanel") else None
+    pg.click("#btnQuickBuild")
+    pg.fill("#qbPlc", "CONTROLLOGIX"); pg.fill("#qbPsu", "DN4012"); pg.fill("#qbMaster", "AL1422")
+    pg.fill("#qbSensors", "PN2094(E10014), O6D100(E10015), 2x PN2515(E20717)")
+    pg.wait_for_function("document.querySelectorAll('#qbDraft g.qbN').length >= 8 && !/updating/.test(document.getElementById('qbDraftNote').textContent)", timeout=30000)
+    pg.wait_for_timeout(1500)
+    boxes = pg.evaluate("Array.from(document.querySelectorAll('#qbDraft g.qbN')).filter(g => g.querySelector('rect')).map(g => g.querySelector('text').textContent)")
+    check("Quick Build draft: the accessories show their pictures, no boxes", not boxes, boxes)
     br.close()
 
 print("\n%d problems" % bad)

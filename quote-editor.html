@@ -5,7 +5,7 @@
 <title>ifm Architecture &amp; Quote Generator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
-<script src="diagram-engine.js?v=65"></script>
+<script src="diagram-engine.js?v=66"></script>
 <style>
   :root {
     --ifm-orange: #F28C28;
@@ -306,7 +306,7 @@
     <span class="title">ifm Architecture &amp; Quote Generator<span id="appVersion" title="Version of this page. Quote it when you report a problem."></span></span>
     <button id="btnOpen">Open .drawio</button>
     <button id="btnQuickBuild">Quick Build</button>
-    <button id="btnAddPart" title="Find a part by part number or description and put it on the open page, with its exact part number">Add Part</button>
+    <button id="btnAddPart" title="Find a part by part number or description and put it on the open page, with its exact part number">Search Parts</button>
     <button id="btnAutoWire">Auto-Wire</button>
     <button id="btnCheck" title="Look for problems on the open page without moving anything: part numbers, loose cables, sockets, and the wiring rules of Auto-Wire">Check Drawing</button>
     <button id="btnCablesFront">Bring Cables to Front</button>
@@ -315,7 +315,7 @@
     <button id="btnQuote" class="primary">Generate Quote (.xlsx)</button>
     <button id="btnNotif" title="Messages: the results and warnings of Quick Build, Auto-Wire and the quote" aria-label="Messages">&#128276;<span class="nBadge" id="notifBadge"></span></button>
   </div>
-  <div id="partPanel" role="dialog" aria-label="Add a part">
+  <div id="partPanel" role="dialog" aria-label="Search parts">
     <div class="pHead"><input type="text" id="partQuery" placeholder="Part number or words, e.g. PN2094, pressure 10 bar, IO-Link master EtherNet/IP" autocomplete="off" /><button type="button" class="tX" id="partClose" title="Close" aria-label="Close" style="background:transparent;border:0;color:#94A3B8;font-size:18px;cursor:pointer;">&times;</button></div>
     <div class="pNote" id="partNote">Type to search. Click a part (or press Enter for the first) to put it on the open page.</div>
     <div id="partList"></div>
@@ -726,7 +726,7 @@
   document.getElementById("notifClear").addEventListener("click", function () { notifs = []; notifUnread = 0; syncBadge(); renderNotifs(); });
 
   // ---------------------------------------------------------------------
-  // Add Part: find a part by part number or words in its description and put it on the open page with its exact part number (the library's family
+  // Search Parts: find a part by part number or words in its description and put it on the open page with its exact part number (the library's family
   // pictures carry a family label such as "PNxxxx", which the quote and Auto-Wire cannot resolve). Searched: every part of parts-index.json that has a
   // picture (catalog-index.json), the names of the controllers (aliases: CONTROLLOGIX, S7-1500, M580 ...) and the library shapes that have no part number.
   // The part is added with a full-file merge, so the other pages stay and the open page stays open.
@@ -1835,11 +1835,11 @@
     // part numbers
     devs.forEach(function (d) {
       if (!d.pts.length) return;      // pictures without sockets (laptops, clouds) are not devices to wire
-      if (!d.label) { add("A device has no part number: type it on the device (Add Part puts parts on the page with theirs).", d.b); return; }
+      if (!d.label) { add("A device has no part number: type it on the device (Search Parts puts parts on the page with theirs).", d.b); return; }
       var up = d.label.toUpperCase().replace(/\s+/g, ""), hit = idx.skus[up], alias = idx.aliases && idx.aliases[up];
       var rs = resolveToken(idx, up);
       if (/x/.test(d.label) && /[0-9A-Z]x|x[0-9]|xx/.test(d.label) || (hit && !parts[up] && !alias && /X/.test(up))) {
-        add(d.label + " is a family label, not a part number: type the exact part number (Add Part finds it), or the quote cannot price it.", d.b);
+        add(d.label + " is a family label, not a part number: type the exact part number (Search Parts finds it), or the quote cannot price it.", d.b);
       } else if ((rs.status === "none" || rs.status === "guess") && !d.role && !/^(DI|DO|AI|AO)(\+(DI|DO|AI|AO))*$/.test(up)) {
         // a part drawn with its family's picture (IFS213 on the IFxxxx picture) is fine; only a label that matches nothing is reported
         add(d.label + " is not an ifm part number in the catalog: check the spelling.", d.b);
@@ -3298,12 +3298,16 @@
     draftTimer = setTimeout(function () {
       var need = {};
       items.forEach(function (it) { if (it.hit) need[it.hit[0]] = true; });
+      // accessories (brackets, mounts, adapters) have no library picture: it comes from ifm.com, as for the build. The draft waits for it at most 3 s
+      // (kept once loaded), so a slow ifm.com never holds the draft up: it then shows a box until the next update
+      var accWait = new Promise(function (res) { setTimeout(res, 3000); });
+      var accJob = Promise.race([loadAccessoryPictures(items).catch(function () { return null; }), accWait]);
       Promise.all(Object.keys(need).map(function (li) {
         return fetchLibraryItems(idx.libs[Number(li)]).then(function (arr) { return { li: Number(li), arr: arr }; });
-      })).then(function (loaded) {
+      }).concat([accJob])).then(function (loaded) {
         if (token !== draftToken) return null;
         var byLib = {};
-        loaded.forEach(function (l) { byLib[l.li] = l.arr; });
+        loaded.forEach(function (l) { if (l && l.arr) byLib[l.li] = l.arr; });
         var qn = quickNodes(items, byLib), metaById = {}, itemById = {};
         items.forEach(function (it) { metaById[it.id] = it.meta; itemById[it.id] = it; });
         return computeDraft({ id: token, nodes: qn.nodes, eligible: qn.eligible, orient: qn.orient, flip: FLIP_MODE, orientForce: SPLIT_FORCE, budget: 700, nio: idx.nio || null }).then(function (res) {
@@ -3483,7 +3487,7 @@
   var WHATS_NEW = {
     id: "2026-12-addpart-check",
     anchor: "btnAddPart",
-    html: "<b>Two new buttons.</b> <b>Add Part</b> finds a part by its part number or a few words (\"pressure 10 bar\") and puts it on your page with its exact part number. <b>Check Drawing</b> looks for problems on the page without moving anything: wrong or unfinished part numbers, loose cables, sockets, missing Ethernet or 24 V, coding. Click a problem to see it on the drawing."
+    html: "<b>Two new buttons.</b> <b>Search Parts</b> finds a part by its part number or a few words (\"pressure 10 bar\") and puts it on your page with its exact part number. <b>Check Drawing</b> looks for problems on the page without moving anything: wrong or unfinished part numbers, loose cables, sockets, missing Ethernet or 24 V, coding. Click a problem to see it on the drawing."
   };
   (function () {
     var tip = document.getElementById("qbTip"), btn = document.getElementById(WHATS_NEW.anchor || "btnQuickBuild"), seen = "";
@@ -3510,8 +3514,9 @@
       window.addEventListener("resize", place);
       document.getElementById("topbar").addEventListener("scroll", place);
     }, 700);
-    // using Quick Build, or closing the bubble, ends the nudge for good
+    // using the button it points at, or closing the bubble, ends the nudge for good; opening Quick Build puts it away for now (it would sit on the window)
     btn.addEventListener("click", function () { hide(true); });
+    if (btn.id !== "btnQuickBuild") document.getElementById("btnQuickBuild").addEventListener("click", function () { hide(false); });
     document.getElementById("qbTipX").addEventListener("click", function () { hide(true); });
     document.getElementById("qbTipLater").addEventListener("click", function () { hide(true); });
     document.getElementById("qbTipGo").addEventListener("click", function () { hide(true); btn.click(); });

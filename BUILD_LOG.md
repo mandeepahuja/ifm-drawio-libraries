@@ -2,6 +2,7 @@
 
 ## Current state
 
+- **Live: v66** (`diagram-engine.js?v=66`) = **Beta v60** (`diagram-engine-v2.js?v=60`): v65 plus (1) **Add Part renamed Search Parts** (the button id stays `btnAddPart`); (2) the Quick Build draft shows the pictures of accessories (brackets, mounts, adapters: they come from ifm.com, as in the build; the draft waits at most 3 s for them, then shows a box until the next update), where it showed boxes; (3) the "what is new" bubble is put away while Quick Build is open. `check_add_part.py` 17 cases (accessory pictures new; fails on v65) on beta and live, all page checks pass.
 - Data fix (all pages at once, `parts-index.json` is shared by beta and live): 57 descriptions get their datasheet name (`fix_part_titles.py`), so every IO-Link master names its fieldbus; Add Part finds AL1120 and AL1324-AL1327 for "ethernet/ip master" (new case in `check_add_part.py`, passes on beta and live). Descriptions only, no prices changed. AL1600 and AL1602 have no US list price in the price list (shown as "no list price").
 - **Live: v65** (`diagram-engine.js?v=65`) = **Beta v59** (`diagram-engine-v2.js?v=59`): v64 plus **Add Part** (beta v58) and **Check Drawing** (README, "Add Part", "Check Drawing"; toast and bell lines that point at a device are clickable). `check_add_part.py` 16 cases and `check_drawing.py` 16 cases on beta and live, all page checks pass. Next (approved): "Wire in place" (Auto-Wire that keeps the devices where they are). Left out on request: the power budget.
 - Previous beta v58 (`diagram-engine-v2.js?v=58`): **Add Part** in the top bar (README, "Add Part"): search by part number or description words, put the exact part number on the open page. `check_add_part.py` 15 cases against the real editor; all page checks pass. Next live version would be v65. Planned next (approved): "Check drawing" (audit without moving, power budget), then "Wire in place".
@@ -32,6 +33,7 @@
 
 | Version | What | Verified by |
 |---|---|---|
+| live v66 (= beta v60) | Search Parts (renamed), accessory pictures in the Quick Build draft | `check_add_part.py` (real editor), all page checks on beta and live |
 | live v65 (= beta v59) | Add Part, Check Drawing | `check_add_part.py` (real editor), `check_drawing.py`, all page checks on beta and live |
 | live v64 (= beta v57) | "Save as" dialog for Save, PNG export and quote | `check_save.py`, real-editor activation probe, all page checks on beta and live |
 | live v63 (= beta v55) | Quick Build on the open page of a multi-page drawing | `check_messages_pages.py` against the real editor, all page checks on beta and live |
