@@ -91,6 +91,9 @@ with sync_playwright() as pw:
     check("search: a family prefix and words (PN 10 bar finds PN2094)", "PN2094" in r and all(x.startswith("PN") for x in r[:10]), r[:10])
     r = search("IO-Link master EtherNet/IP")
     check("search: an IO-Link master by its fieldbus", "AL1422" in r, r[:8])
+    r = search("ethernet/ip master")
+    need = ["AL1120", "AL1324", "AL1325", "AL1326", "AL1327", "AL1422", "AL1921"]
+    check("search: every EtherNet/IP master, DataLine and StandardLine too (their datasheet names)", all(x in r for x in need), [x for x in need if x not in r])
     r = search("M580")
     check("search: a controller by name", any("M580" in x for x in r), r[:5])
     r = search("laptop")
