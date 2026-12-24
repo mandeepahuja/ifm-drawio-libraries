@@ -6,7 +6,7 @@
 <title>BETA - ifm Architecture &amp; Quote Generator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
-<script src="diagram-engine-v2.js?v=68"></script>
+<script src="diagram-engine-v2.js?v=69"></script>
 <style>
   :root {
     --ifm-orange: #F28C28;
@@ -152,6 +152,35 @@
   }
   #helperToggle:hover { opacity: 1; border-color: var(--ifm-orange); color: #fff; }
   #helperToggle.off { opacity: 0.55; }
+  #btnPickCables {
+    position: fixed; bottom: 8px; right: 118px; z-index: 54;
+    background: #202833; color: #FFD7A8; border: 1px solid #3C4454; border-radius: 14px;
+    padding: 3px 10px; font-size: 11.5px; font-weight: 600; cursor: pointer; opacity: 0.92;
+  }
+  #btnPickCables:hover { opacity: 1; border-color: var(--ifm-orange); color: #fff; }
+  /* Pick Cables modal */
+  #pcBackdrop { position: fixed; inset: 0; background: rgba(12,16,24,0.65); display: none; align-items: center; justify-content: center; z-index: 110; }
+  #pcModal {
+    background: #1F2633; color: #F1F5F9; border: 1px solid #384357; border-top: 4px solid var(--ifm-orange);
+    border-radius: 8px; width: min(820px, calc(100vw - 32px)); max-height: min(680px, calc(100vh - 48px));
+    display: flex; flex-direction: column; box-shadow: 0 12px 36px rgba(0,0,0,.45); font-size: 13px; overflow: hidden;
+  }
+  #pcModal .pcHead { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-bottom: 1px solid #323B4D; }
+  #pcModal .pcHead h3 { margin: 0; font-size: 15px; color: #fff; flex: 1; }
+  #pcModal .pcDef { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #CBD5E1; }
+  #pcModal .pcDef button { background: #2A313D; color: #fff; border: 1px solid #3C4454; border-radius: 4px; padding: 3px 8px; font-size: 11.5px; cursor: pointer; }
+  #pcModal .pcDef button:hover { border-color: var(--ifm-orange); }
+  #pcList { overflow: auto; padding: 6px 14px; }
+  #pcModal .pcRow { display: grid; grid-template-columns: 190px 1fr; gap: 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid #2B3443; }
+  #pcModal .pcRow:last-child { border-bottom: 0; }
+  #pcModal .pcFrom { font-weight: 600; color: #fff; font-size: 12.5px; }
+  #pcModal .pcKind { color: #94A3B8; font-size: 11.5px; margin-top: 2px; }
+  #pcModal .pcRow select { width: 100%; background: #141A22; color: #fff; border: 1px solid #3C4454; border-radius: 5px; padding: 6px 8px; font-size: 12px; }
+  #pcModal .pcEmpty { padding: 24px 8px; color: #94A3B8; text-align: center; }
+  #pcModal .pcFoot { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 10px 14px; border-top: 1px solid #323B4D; background: #18202C; }
+  #pcModal .pcFoot span { flex: 1; color: #94A3B8; font-size: 12px; }
+  #pcModal .pcFoot button { background: #2A313D; color: #fff; border: 1px solid #3C4454; border-radius: 5px; padding: 7px 12px; font-weight: 600; cursor: pointer; }
+  #pcModal .pcFoot button.primary { background: var(--ifm-orange); border-color: var(--ifm-orange); }
   #toast.success { border-left-color: #2E9E5B; }
   #toast.warn { border-left-color: #E8A317; }
   #topbar button#btnNotif { position: relative; padding-left: 10px; padding-right: 10px; }
@@ -635,7 +664,24 @@
       </div>
     </div>
   </div>
+  <button type="button" id="btnPickCables" title="Label unlabelled or hinted cables on the open page with matching ifm cables">Pick Cables</button>
   <button type="button" id="helperToggle" title="Turn live drawing suggestions on or off">Live tips: On</button>
+  <div id="pcBackdrop" role="dialog" aria-label="Pick Cables">
+    <div id="pcModal">
+      <div class="pcHead">
+        <h3>Pick Cables</h3>
+        <div class="pcDef">Set length:
+          <button type="button" data-len="1">1 m</button>
+          <button type="button" data-len="2">2 m</button>
+          <button type="button" data-len="5">5 m</button>
+          <button type="button" data-len="10">10 m</button>
+        </div>
+        <button type="button" class="tX" id="pcClose" aria-label="Close" style="background:transparent;border:0;color:#94A3B8;font-size:20px;cursor:pointer;">&times;</button>
+      </div>
+      <div id="pcList"></div>
+      <div class="pcFoot"><span id="pcNote"></span><button type="button" id="pcCancel">Cancel</button><button type="button" id="pcApply" class="primary">Apply selected</button></div>
+    </div>
+  </div>
 
 <script>
 (function () {
@@ -1139,9 +1185,18 @@
     return { kind: "p", coding: "A", rj45: false, title: "M12 patchcord (A-coded)" };
   }
 
-  function helperPickCables(cidx, spec) {
-    var out = [], seenLen = {};
-    for (var i = 0; i < cidx.list.length && out.length < 12; i++) {
+  // Return matching cables for a link spec; if hintText is given (e.g. "2m", "5m PUR", "EVC", "?"), filter by it too.
+  function helperPickCables(cidx, spec, hintText, maxCount) {
+    var limit = maxCount || 3;
+    var q = String(hintText || "").trim().toLowerCase();
+    if (q === "?") q = "";
+    q = q.replace(/(\d)\s*m\b/g, "$1 m");
+    var wantLen = null;
+    var lm = q.match(/(?:^|\s)(\d+(?:\.\d+)?) m(?:\s|$)/);
+    if (lm) { wantLen = parseFloat(lm[1]); q = q.replace(lm[0], " "); }
+    var words = q.split(/\s+/).filter(Boolean);
+    var out = [], seenLen = {}, fallback = [];
+    for (var i = 0; i < cidx.list.length; i++) {
       var r = cidx.list[i];
       if (spec.kind && r[4] !== spec.kind) continue;
       var desc = r[1] || "";
@@ -1150,36 +1205,149 @@
         var cs = cableCodings({ d: desc });
         if (!cs.length || cs.indexOf(spec.coding) < 0) continue;
       }
-      if (!r[2] || r[2] < 1 || r[2] > 10) continue;
-      if (seenLen[r[2]]) continue;
-      seenLen[r[2]] = true;
-      out.push(r);
+      if (fallback.length < limit) fallback.push(r);
+      if (wantLen !== null && r[2] !== wantLen) continue;
+      if (words.length) {
+        var hay = (r[0] + " " + desc).toLowerCase();
+        var ok = words.every(function (w) { return hay.indexOf(w) >= 0; });
+        if (!ok) continue;
+      } else if (!maxCount && (!r[2] || r[2] < 1 || r[2] > 10)) continue;
+      if (maxCount) { out.push(r); if (out.length >= limit) break; }
+      else {
+        if (wantLen === null && seenLen[r[2]]) continue;
+        seenLen[r[2]] = true;
+        out.push(r);
+      }
     }
-    out.sort(function (a, b) { return a[2] - b[2]; });
-    return out.slice(0, 3);
+    if (!out.length && (wantLen !== null || words.length)) out = fallback.slice(0, limit);
+    if (!maxCount) out.sort(function (a, b) { return (a[2] || 999) - (b[2] || 999); });
+    return out.slice(0, limit);
   }
 
-  function applyCableLabel(edgeId, pn) {
-    if (!helperXml) return;
-    var doc = new DOMParser().parseFromString(helperXml, "text/xml");
-    var cell = null;
+  function isKnownCableLabel(cidx, lbl) {
+    if (!lbl) return false;
+    var lines = String(lbl).split(/[\n+]+/).map(function (s) { return s.replace(/\(.*?\)/g, "").trim().toUpperCase(); }).filter(Boolean);
+    return lines.length > 0 && lines.every(function (pn) { return !!cidx.map[pn]; });
+  }
+
+  function applyCableLabels(updates) {
+    var srcXml = pcXml || helperXml;
+    pcXml = "";
+    if (!srcXml || !updates || !updates.length) return;
+    var doc = new DOMParser().parseFromString(srcXml, "text/xml");
+    var byId = {};
+    updates.forEach(function (u) { byId[u.id] = u.pn; });
+    var count = 0;
     Array.from(doc.querySelectorAll("mxCell[edge='1']")).forEach(function (c) {
-      if (c.getAttribute("id") === edgeId) cell = c;
+      var pn = byId[c.getAttribute("id")];
+      if (!pn) return;
+      c.setAttribute("value", pn);
+      var st = c.getAttribute("style") || "";
+      if (!/labelBackgroundColor=/i.test(st)) {
+        if (st && !/;$/.test(st)) st += ";";
+        st += CABLE_LABEL_STYLE;
+        c.setAttribute("style", st);
+      }
+      count++;
     });
-    if (!cell) return;
-    cell.setAttribute("value", pn);
-    var st = cell.getAttribute("style") || "";
-    if (!/labelBackgroundColor=/i.test(st)) {
-      if (st && !/;$/.test(st)) st += ";";
-      st += CABLE_LABEL_STYLE;
-      cell.setAttribute("style", st);
-    }
+    if (!count) return;
     var outXml = new XMLSerializer().serializeToString(doc);
     helperXml = outXml;
     helperCard.style.display = "none";
-    post({ action: "merge", xml: outXml });
-    toast("Labelled cable with " + pn + ".", "success", 2500);
+    reopenPage = lastExportPage;
+    loadDiagramIntoEditor(outXml, currentDocTitle);
+    toast("Labelled " + count + " cable" + (count === 1 ? "" : "s") + ".", "success", 2500);
   }
+
+  function applyCableLabel(edgeId, pn) { applyCableLabels([{ id: edgeId, pn: pn }]); }
+
+  // ---------------------------------------------------------------------
+  // Pick Cables modal: label all unlabelled or hinted cables on the open page
+  // ---------------------------------------------------------------------
+  var pcBackdrop = document.getElementById("pcBackdrop"), pcList = document.getElementById("pcList"), pcXml = "", pcRows = [];
+  function collectPageCables(xml, cidx) {
+    var doc = new DOMParser().parseFromString(xml, "text/xml");
+    var model = pageModelOf(doc, lastExportPage || 0), root = model && model.querySelector("root");
+    if (!root) return [];
+    var devs = {}, rows = [];
+    Array.from(root.querySelectorAll("mxCell")).forEach(function (c) {
+      var id = c.getAttribute("id") || "", st = c.getAttribute("style") || "", g = c.querySelector("mxGeometry");
+      if (c.getAttribute("vertex") === "1" && c.getAttribute("parent") === "1" && g && !/m12plug=1|qbcabpic=/i.test(st)) {
+        var val = stripHtmlText(c.getAttribute("value") || "");
+        if (!/^text;/.test(st) && val) devs[id] = { id: id, val: val };
+      }
+    });
+    Array.from(root.querySelectorAll("mxCell[edge='1']")).forEach(function (e) {
+      var s = devs[e.getAttribute("source")], t = devs[e.getAttribute("target")];
+      if (!s || !t) return;
+      var lbl = stripHtmlText(e.getAttribute("value") || "").trim();
+      if (isKnownCableLabel(cidx, lbl)) return;
+      var sc = ((e.getAttribute("style") || "").match(/strokeColor=(#[0-9A-Fa-f]{6})/i) || [])[1] || "";
+      var spec = helperCableSpec(s.val, t.val, sc);
+      var opts = helperPickCables(cidx, spec, lbl, 20);
+      if (!opts.length) return;
+      rows.push({ id: e.getAttribute("id") || "", from: s.val, to: t.val, hint: lbl, spec: spec, opts: opts });
+    });
+    return rows;
+  }
+  function openPickCables(xml) {
+    pcXml = xml;
+    Promise.all([fetchCatalogIndex().catch(function () { return null; }), fetchCablesIndex().catch(function () { return null; })]).then(function (rs) {
+      var cidx = rs[1];
+      if (!cidx) { toast("Could not load cables-index.json.", "error", 5000); return; }
+      pcRows = collectPageCables(xml, cidx);
+      pcList.innerHTML = "";
+      if (!pcRows.length) {
+        pcList.innerHTML = '<div class="pcEmpty">Every cable on the open page already has a valid ifm part number.</div>';
+        document.getElementById("pcNote").textContent = "0 cables need labels.";
+      } else {
+        pcRows.forEach(function (row, idx) {
+          var div = document.createElement("div"); div.className = "pcRow";
+          var info = document.createElement("div");
+          info.innerHTML = '<div class="pcFrom">' + htmlEsc(row.from + " \u2194 " + row.to) + '</div><div class="pcKind">' + htmlEsc(row.spec.title + (row.hint ? ' \u00B7 hint: "' + row.hint + '"' : "")) + "</div>";
+          var sel = document.createElement("select"); sel.setAttribute("data-idx", idx);
+          var skip = document.createElement("option"); skip.value = ""; skip.textContent = "(skip — leave unchanged)";
+          sel.appendChild(skip);
+          row.opts.forEach(function (r, oi) {
+            var o = document.createElement("option"); o.value = r[0]; o.setAttribute("data-len", String(r[2] || ""));
+            o.textContent = r[0] + " — " + (r[2] ? r[2] + " m " : "") + (r[1].split(";")[0].split(",").slice(1).join(",").trim() || r[1]) + (r[3] ? " ($" + r[3].toFixed(2) + ")" : "");
+            if (oi === 0 && row.hint) o.selected = true;
+            sel.appendChild(o);
+          });
+          div.appendChild(info); div.appendChild(sel);
+          pcList.appendChild(div);
+        });
+        document.getElementById("pcNote").textContent = pcRows.length + " cable" + (pcRows.length === 1 ? "" : "s") + " without a valid part number.";
+      }
+      pcBackdrop.style.display = "flex";
+    });
+  }
+  document.getElementById("btnPickCables").addEventListener("click", function () {
+    if (!ready) { toast("Editor still loading, try again in a moment.", "error"); return; }
+    pendingExportMode = "pickcables";
+    post({ action: "export", format: "xml" });
+  });
+  document.getElementById("pcClose").addEventListener("click", function () { pcBackdrop.style.display = "none"; });
+  document.getElementById("pcCancel").addEventListener("click", function () { pcBackdrop.style.display = "none"; });
+  Array.prototype.forEach.call(document.querySelectorAll("#pcModal .pcDef button"), function (b) {
+    b.addEventListener("click", function () {
+      var want = b.getAttribute("data-len");
+      Array.prototype.forEach.call(pcList.querySelectorAll("select"), function (sel) {
+        var opt = Array.prototype.find.call(sel.options, function (o) { return o.getAttribute("data-len") === want; });
+        if (opt) sel.value = opt.value;
+      });
+    });
+  });
+  document.getElementById("pcApply").addEventListener("click", function () {
+    var updates = [];
+    Array.prototype.forEach.call(pcList.querySelectorAll("select"), function (sel) {
+      if (!sel.value) return;
+      var row = pcRows[parseInt(sel.getAttribute("data-idx"), 10)];
+      if (row) updates.push({ id: row.id, pn: sel.value });
+    });
+    pcBackdrop.style.display = "none";
+    if (updates.length) applyCableLabels(updates);
+  });
 
   function runHelper(xml) {
     if (!helperOn) return;
@@ -1227,26 +1395,26 @@
         helperCard.style.display = "block";
         return;
       }
-      // Priority 2: unlabelled cable between two labelled devices (newest edge first)
+      // Priority 2: unlabelled or hinted cable (e.g. "2m", "5m PUR", "EVC", "?") between two labelled devices (newest edge first)
       for (var i = edges.length - 1; i >= 0; i--) {
         var e = edges[i], eid = e.getAttribute("id") || "", lbl = stripHtmlText(e.getAttribute("value") || "").trim();
         var s = devs[e.getAttribute("source")], t = devs[e.getAttribute("target")];
-        if (!s || !t || lbl) continue;
-        var esig = "edge:" + eid + ":" + s.val + ">" + t.val;
+        if (!s || !t || isKnownCableLabel(cidx, lbl)) continue;
+        var esig = "edge:" + eid + ":" + s.val + ">" + t.val + ":" + lbl;
         if (helperDismissed[esig]) continue;
         var sc = ((e.getAttribute("style") || "").match(/strokeColor=(#[0-9A-Fa-f]{6})/i) || [])[1] || "";
         var spec = helperCableSpec(s.val, t.val, sc);
-        var picks = helperPickCables(cidx, spec);
+        var picks = helperPickCables(cidx, spec, lbl);
         if (!picks.length) continue;
         helperLastSig = esig;
         var x0 = Math.min(s.x, t.x), y0 = Math.min(s.y, t.y);
         helperZoomBox = { x: x0, y: y0, w: Math.max(s.x + s.w, t.x + t.w) - x0, h: Math.max(s.y + s.h, t.y + t.h) - y0 };
-        document.getElementById("helperTitle").textContent = spec.title;
-        document.getElementById("helperSub").textContent = s.val + " \u2194 " + t.val + " \u2014 click to label this cable (and price it on the quote):";
+        document.getElementById("helperTitle").textContent = lbl ? spec.title + ' \u2014 "' + lbl + '"' : spec.title;
+        document.getElementById("helperSub").textContent = s.val + " \u2194 " + t.val + (lbl ? " \u2014 replace hint with a matching cable:" : " \u2014 click to label this cable (and price it on the quote):");
         var btns2 = document.getElementById("helperBtns"); btns2.innerHTML = "";
         picks.forEach(function (r) {
           var opt = document.createElement("button"); opt.type = "button"; opt.className = "hOpt";
-          opt.innerHTML = '<span class="hPn">' + htmlEsc(r[0]) + '</span><span class="hMeta">' + htmlEsc(r[2] + " m " + (r[1].split(";")[0].split(",").slice(1).join(",").trim() || r[1])) + '</span><span class="hPr">' + (r[3] ? "$" + r[3].toFixed(2) : "") + '</span>';
+          opt.innerHTML = '<span class="hPn">' + htmlEsc(r[0]) + '</span><span class="hMeta">' + htmlEsc((r[2] ? r[2] + " m " : "") + (r[1].split(";")[0].split(",").slice(1).join(",").trim() || r[1])) + '</span><span class="hPr">' + (r[3] ? "$" + r[3].toFixed(2) : "") + '</span>';
           opt.addEventListener("click", (function (pn) { return function () { applyCableLabel(eid, pn); }; })(r[0]));
           btns2.appendChild(opt);
         });
@@ -1412,6 +1580,9 @@
       } else if (pendingExportMode === "addpart") {
         pendingExportMode = "quote";
         addPartToFile(msg.xml);
+      } else if (pendingExportMode === "pickcables") {
+        pendingExportMode = "quote";
+        openPickCables(msg.xml);
       } else if (pendingExportMode === "quickbuild-append") {
         pendingExportMode = "quote";
         var specToRun = pendingQuickBuildSpec;
