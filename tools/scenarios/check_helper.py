@@ -117,7 +117,7 @@ with sync_playwright() as pw:
     title2 = pg.inner_text("#helperTitle")
     pns2 = pg.evaluate("Array.from(document.querySelectorAll('#helperBtns .hPn')).map(e => e.textContent)")
     metas2 = pg.evaluate("Array.from(document.querySelectorAll('#helperBtns .hMeta')).map(e => e.textContent)")
-    check("AL1422 <-> PN2094 hint '5m': suggests 5 m A-coded patchcords", "A-coded" in title2 and "5m" in title2 and len(pns2) >= 1 and all("5 m" in m for m in metas2), (title2, pns2, metas2))
+    check("AL1422 <-> PN2094 hint '5m': suggests 5 m A-coded patchcords", "A-coded" in title2 and "5m" in title2 and len(pns2) >= 1 and all("5 m" in m and "5 m 5 m" not in m for m in metas2), (title2, pns2, metas2))
     print("  hint 5m suggested:", pns2)
 
     # 4. Family shape AL14x2 -> Search AL14 button opens Search Parts in Replace mode; clicking replaces f1 in place
@@ -142,19 +142,24 @@ with sync_playwright() as pw:
     vis = fr.evaluate("Array.from(document.querySelectorAll('.geDiagramContainer foreignObject, .geDiagramContainer text')).map(e => e.textContent.trim()).filter(Boolean)")
     check(f"replacing AL14x2 with {chosen_pn} keeps 1 cell in place", len(verts) == 1 and f'value="{chosen_pn}"' in verts[0] and 'AL14x2' not in rep_xml and chosen_pn in vis, (len(verts), verts, vis))
 
-    # 5. Pick Cables modal: labels multiple unlabelled cables at once
-    xml4 = wrap(dev("p1", "DN4237", 80, 260, 94, 110) + dev("m1", "AL1422", 320, 140, 70, 240) + dev("s1", "PN2094", 540, 260, 40, 100) +
-                edge("e1", "p1", "m1", "#FF0000") + edge("e2", "m1", "s1", "#2E2E2E"))
+    # 5. Pick Cables modal: searchable text inputs, preset length, custom typed cable, skips valid wirable combo
+    wirable_edge = '<mxCell id="ew" value="EVC810&lt;br&gt;E11686 (12 m)&lt;br&gt;EVC812" style="edgeStyle=orthogonalEdgeStyle;html=1;endArrow=none;strokeColor=#2E2E2E;strokeWidth=4;" edge="1" parent="1" source="m1" target="s2"><mxGeometry relative="1" as="geometry"/></mxCell>'
+    xml4 = wrap(dev("p1", "DN4237", 80, 260, 94, 110) + dev("m1", "AL1422", 320, 140, 70, 240) + dev("s1", "PN2094", 540, 260, 40, 100) + dev("s2", "O6D100", 540, 420, 50, 100) +
+                edge("e1", "p1", "m1", "#FF0000") + edge("e2", "m1", "s1", "#2E2E2E") + wirable_edge)
     pg.evaluate("x => window.__load(x)", xml4)
     pg.wait_for_function("window.__loads >= 6", timeout=60000)
     pg.wait_for_timeout(1200)
     pg.click("#btnPickCables")
     pg.wait_for_function("document.getElementById('pcBackdrop').style.display === 'flex'", timeout=15000)
     row_count = pg.evaluate("document.querySelectorAll('#pcList .pcRow').length")
-    check("Pick Cables lists both unlabelled cables", row_count == 2, row_count)
+    check("Pick Cables lists 2 unlabelled cables and skips valid wirable combo", row_count == 2, row_count)
     pg.click("#pcModal .pcDef button[data-len='2']")
-    chosen_vals = pg.evaluate("Array.from(document.querySelectorAll('#pcList select')).map(s => s.value)")
-    check("Pick Cables '2 m' preset picks 2 m cables", all(bool(v) for v in chosen_vals), chosen_vals)
+    chosen_vals = pg.evaluate("Array.from(document.querySelectorAll('#pcList input[type=\"text\"]')).map(i => i.value)")
+    check("Pick Cables '2 m' preset fills 2 m cables", all(bool(v) for v in chosen_vals), chosen_vals)
+    # Type a custom cable part number directly in row 2
+    pg.fill("#pcList .pcRow >> nth=1 >> input[type='text']", "EVC014")
+    chosen_vals = pg.evaluate("Array.from(document.querySelectorAll('#pcList input[type=\"text\"]')).map(i => i.value)")
+    check("Pick Cables accepts custom typed cable EVC014", chosen_vals[1] == "EVC014", chosen_vals)
     pg.click("#pcApply")
     pg.wait_for_timeout(2000)
     fr2 = next(f for f in pg.frames if "diagrams.net" in f.url)
