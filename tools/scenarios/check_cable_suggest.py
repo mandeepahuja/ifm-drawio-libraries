@@ -80,6 +80,17 @@ with sync_playwright() as pw:
     hdr, rows = probe("#qbPsu", "DN4218 @ ")
     check("DN4218 PSU: filtered A-coded", "A-coded" in hdr and len(rows) > 0, (hdr, rows[:3]))
 
+    # exact user scenario: DN4237 (IP67 M12 L-coded PSU) + AL1422 @EVC930|E -> L-coded patchcords (NOT cordsets!)
+    pg.fill("#qbPsu", "DN4237")
+    hdr, rows = probe("#qbMaster", "AL1422 @EVC930|E")
+    check("DN4237 + AL1422 @EVC930|E: L-coded patchcords", "L-coded patchcord" in hdr and len(rows) > 0 and all("plug 5p L" in r[1] and "socket 5p L" in r[1] for r in rows), (hdr, rows[:3]))
+    print("  DN4237 + AL1422 24V top 3:", [r[0] + " (" + r[1].split(";")[0] + ")" for r in rows[:3]])
+
+    # DN4012 (screw-terminal PSU) + AL1422 @EVC930|E -> L-coded cordsets (flying leads for terminals)
+    pg.fill("#qbPsu", "DN4012")
+    hdr, rows = probe("#qbMaster", "AL1422 @EVC930|E")
+    check("DN4012 + AL1422 @EVC930|E: L-coded cordsets", "L-coded cordset" in hdr and len(rows) > 0 and all("cordset" in r[1].lower() and "L)" in r[1] for r in rows), (hdr, rows[:3]))
+
     br.close()
 
 print(f"\n{bad} problems")

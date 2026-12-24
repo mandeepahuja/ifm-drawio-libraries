@@ -6,7 +6,7 @@
 <title>BETA - ifm Architecture &amp; Quote Generator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
-<script src="diagram-engine-v2.js?v=64"></script>
+<script src="diagram-engine-v2.js?v=65"></script>
 <style>
   :root {
     --ifm-orange: #F28C28;
@@ -3784,6 +3784,18 @@
     }
     var pn = String(part).toUpperCase().replace(/\s*\(.*$/, "").trim();
     var T = portTableCache[pn] || null;
+    // check whether the power supply box uses M12 outputs (DN42xx) or screw terminals (DN4012)
+    function psuOutKind() {
+      var pv = (document.getElementById("qbPsu") || {}).value || "";
+      var toks = pv.toUpperCase().split(/[,;\n()]+/).map(function (s) { return s.replace(/^\s*\d+\s*[xX\u00D7]\s*/, "").trim(); }).filter(Boolean);
+      for (var i = 0; i < toks.length; i++) {
+        var Tp = portTableCache[toks[i]];
+        if (!Tp || Tp.t !== "psu") continue;
+        if (Tp.outs && Tp.outs.c && Tp.outs.c !== "terminal") return { kind: "p", c: Tp.outs.c, label: "patchcord" };
+        return { kind: "c", c: null, label: "cordset" };
+      }
+      return null;
+    }
     if (T) {
       if (T.t === "master" || T.t === "fbio" || T.t === "switch") {
         if (idx === 0) {
@@ -3792,10 +3804,18 @@
           return { kinds: ["p"], coding: "D", rj45: false, label: "Ethernet (D-coded)" };
         }
         if (T.pin && T.pin.c === "terminal") return { kinds: ["c"], coding: null, rj45: false, label: "24 V cordset (terminals)" };
-        if (T.pin && T.pin.c) return { kinds: ["p", "c"], coding: T.pin.c, rj45: false, label: "24 V (" + T.pin.c + "-coded)" };
+        if (T.pin && T.pin.c) {
+          var pk = psuOutKind();
+          if (pk) return { kinds: [pk.kind], coding: T.pin.c, rj45: false, label: "24 V (" + T.pin.c + "-coded " + pk.label + ")" };
+          return { kinds: ["p", "c"], coding: T.pin.c, rj45: false, label: "24 V (" + T.pin.c + "-coded)" };
+        }
       } else if (T.t === "hub") {
         if (idx === 0) return { kinds: ["p"], coding: (T.inp && T.inp.c) || "A", rj45: false, label: "IO-Link (" + ((T.inp && T.inp.c) || "A") + "-coded patchcord)" };
-        if (T.aux && T.aux.c) return { kinds: ["p", "c"], coding: T.aux.c, rj45: false, label: "AUX 24 V (" + T.aux.c + "-coded)" };
+        if (T.aux && T.aux.c) {
+          var hk = psuOutKind();
+          if (hk) return { kinds: [hk.kind], coding: T.aux.c, rj45: false, label: "AUX 24 V (" + T.aux.c + "-coded " + hk.label + ")" };
+          return { kinds: ["p", "c"], coding: T.aux.c, rj45: false, label: "AUX 24 V (" + T.aux.c + "-coded)" };
+        }
       } else if (T.t === "psu" && T.outs && T.outs.c) {
         return { kinds: ["p", "c"], coding: T.outs.c, rj45: false, label: "24 V (" + T.outs.c + "-coded)" };
       } else if (T.t === "pdm" && T.pin && T.pin.c) {
@@ -3817,7 +3837,7 @@
     var lm = q.match(/(?:^|\s)(\d+(?:\.\d+)?) m(?:\s|$)/);
     if (lm) { len = parseFloat(lm[1]); q = q.replace(lm[0], " "); }
     var words = q.split(/\s+/).filter(Boolean);
-    var fitFirst = [], pnFirst = [], rest = [];
+    var fitPn = [], fitFirst = [], pnFirst = [], rest = [];
     var fitsCtx = function (r) {
       if (!ctx) return false;
       if (ctx.kinds && ctx.kinds.indexOf(r[4]) < 0) return false;
@@ -3830,7 +3850,7 @@
       return true;
     };
     for (var i = 0; i < cidx.list.length; i++) {
-      if (pnFirst.length >= 8 && fitFirst.length >= 8) break;
+      if (fitPn.length >= 8) break;
       var r = cidx.list[i];
       if (len !== null && r[2] !== len) continue;
       var pn = r[0].toLowerCase(), hay = pn + " " + r[1].toLowerCase() + " " + (cidx.kinds[r[4]] || "").toLowerCase();
@@ -3841,15 +3861,17 @@
         for (var w = 0; w < words.length; w++) if (hay.indexOf(words[w]) < 0) { ok = false; break; }
       }
       if (!ok) continue;
-      if (isPn) { if (pnFirst.length < 8) pnFirst.push(r); }
-      else if (fitsCtx(r)) { if (fitFirst.length < 8) fitFirst.push(r); }
+      var fits = fitsCtx(r);
+      if (isPn && fits) fitPn.push(r);
+      else if (fits) { if (fitFirst.length < 8) fitFirst.push(r); }
+      else if (isPn) { if (pnFirst.length < 8) pnFirst.push(r); }
       else if (rest.length < 8) rest.push(r);
     }
-    // when a context matches, prefer cables that actually fit; fall back to all matches only if nothing fits (or the user typed a part prefix)
-    var chosen = pnFirst.concat(fitFirst);
-    var usedFilter = !!ctx && fitFirst.length > 0;
-    if (chosen.length < 8 && !usedFilter) chosen = chosen.concat(rest);
-    else if (!chosen.length) chosen = rest;
+    // always prefer cables that fit the socket context (even when typing "E" — almost every ifm cable starts with E);
+    // fall back to unfiltered matches only if nothing fits
+    var fitted = fitPn.concat(fitFirst);
+    var usedFilter = !!ctx && fitted.length > 0;
+    var chosen = usedFilter ? fitted : pnFirst.concat(rest);
     var items = chosen.slice(0, 8).map(function (r) {
       return { val: r[0], desc: r[1] + (r[3] ? " - $" + r[3].toFixed(2) : "") };
     });
