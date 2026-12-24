@@ -6,7 +6,7 @@
 <title>BETA - ifm Architecture &amp; Quote Generator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
-<script src="diagram-engine-v2.js?v=70"></script>
+<script src="diagram-engine-v2.js?v=71"></script>
 <style>
   :root {
     --ifm-orange: #F28C28;
@@ -141,6 +141,13 @@
   #helperCard .hOpt .hPn { font-weight: 700; color: #FFD7A8; }
   #helperCard .hOpt .hMeta { color: #CBD5E1; font-size: 11px; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #helperCard .hOpt .hPr { color: #94A3B8; font-size: 11px; white-space: nowrap; }
+  #helperCard .hCustom { display: none; margin-top: 7px; gap: 5px; align-items: flex-start; }
+  #helperCard .hCustom.on { display: flex; }
+  #helperCard .hCustomWrap { flex: 1; min-width: 0; }
+  #helperCard .hCustom input { width: 100%; box-sizing: border-box; background: #141A22; color: #fff; border: 1px solid #3C4454; border-radius: 5px; padding: 5px 8px; font-size: 12px; }
+  #helperCard .hCustom input:focus { outline: 2px solid var(--ifm-orange); border-color: transparent; }
+  #helperCard .hCustom button { background: var(--ifm-orange); color: #fff; border: 0; border-radius: 5px; padding: 5px 9px; font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+  #helperCard .hCustom button:hover { background: #ff9c3f; }
   #helperCard .hAct { margin-top: 7px; display: flex; gap: 8px; align-items: center; font-size: 11.5px; color: #94A3B8; }
   #helperCard .hLink { background: transparent; border: 0; color: #FFD7A8; cursor: pointer; padding: 0; font-size: 11.5px; text-decoration: underline dotted; }
   #helperCard .hAct .hMute { margin-left: auto; background: transparent; border: 0; color: #94A3B8; cursor: pointer; font-size: 11px; padding: 0; }
@@ -661,6 +668,10 @@
     <div class="hBody">
       <div class="hSub" id="helperSub"></div>
       <div class="hBtns" id="helperBtns"></div>
+      <div class="hCustom" id="helperCustom">
+        <div class="hCustomWrap"><input type="text" id="helperInput" data-mode="cable" autocomplete="off" placeholder="Or type / search any cable…" /></div>
+        <button type="button" id="helperApply">Apply</button>
+      </div>
       <div class="hAct">
         <button type="button" class="hLink" id="helperZoom">Show on drawing</button>
         <button type="button" class="hMute" id="helperMute" title="Pause automatic suggestions while drawing">Pause tips</button>
@@ -1110,7 +1121,20 @@
   // picks or exact-part search as the engineer draws (no XML schema changes).
   // ---------------------------------------------------------------------
   var helperCard = document.getElementById("helperCard"), helperToggle = document.getElementById("helperToggle");
-  var helperOn = true, helperTimer = null, helperXml = "", helperZoomBox = null, helperDismissed = {}, helperLastSig = "";
+  var helperCustom = document.getElementById("helperCustom"), helperInput = document.getElementById("helperInput"), helperApply = document.getElementById("helperApply");
+  var helperOn = true, helperTimer = null, helperXml = "", helperZoomBox = null, helperDismissed = {}, helperLastSig = "", helperEdgeId = null;
+  helperApply.addEventListener("click", function () {
+    var pn = helperInput.value.trim();
+    if (!pn || !helperEdgeId) return;
+    hideSuggest();
+    applyCableLabel(helperEdgeId, pn);
+  });
+  helperInput.addEventListener("keydown", function (ev) {
+    if (ev.key === "Enter" && sugBox.style.display !== "block") {
+      var pn = helperInput.value.trim();
+      if (pn && helperEdgeId) { ev.preventDefault(); applyCableLabel(helperEdgeId, pn); }
+    }
+  });
   try { if (localStorage.getItem("ifm_live_tips") === "0") helperOn = false; } catch (e) {}
   function syncHelperToggle() {
     helperToggle.textContent = helperOn ? "Live tips: On" : "Live tips: Off";
@@ -1198,7 +1222,8 @@
     var lm = q.match(/(?:^|\s)(\d+(?:\.\d+)?) m(?:\s|$)/);
     if (lm) { wantLen = parseFloat(lm[1]); q = q.replace(lm[0], " "); }
     var words = q.split(/\s+/).filter(Boolean);
-    var out = [], seenLen = {}, fallback = [];
+    var out = [], seenLen = {}, fallback = [], stdByLen = {};
+    var STD_LENS = [2, 5, 10];
     for (var i = 0; i < cidx.list.length; i++) {
       var r = cidx.list[i];
       if (spec.kind && r[4] !== spec.kind) continue;
@@ -1217,10 +1242,16 @@
       } else if (!maxCount && (!r[2] || r[2] < 1 || r[2] > 10)) continue;
       if (maxCount) { out.push(r); if (out.length >= limit) break; }
       else {
+        if (wantLen === null && STD_LENS.indexOf(r[2]) >= 0 && !stdByLen[r[2]]) stdByLen[r[2]] = r;
         if (wantLen === null && seenLen[r[2]]) continue;
         seenLen[r[2]] = true;
         out.push(r);
       }
+    }
+    if (!maxCount && wantLen === null && !words.length) {
+      var std = STD_LENS.map(function (l) { return stdByLen[l]; }).filter(Boolean);
+      out.forEach(function (r) { if (std.length < limit && std.indexOf(r) < 0) std.push(r); });
+      if (std.length) out = std;
     }
     if (!out.length && (wantLen !== null || words.length)) out = fallback.slice(0, limit);
     if (!maxCount) out.sort(function (a, b) { return (a[2] || 999) - (b[2] || 999); });
@@ -1428,6 +1459,8 @@
           buildPartIndex().then(renderParts);
         });
         btns.appendChild(b);
+        helperEdgeId = null;
+        helperCustom.classList.remove("on");
         helperCard.style.display = "block";
         return;
       }
@@ -1454,6 +1487,11 @@
           opt.addEventListener("click", (function (pn) { return function () { applyCableLabel(eid, pn); }; })(r[0]));
           btns2.appendChild(opt);
         });
+        helperEdgeId = eid;
+        helperInput.value = lbl || "";
+        helperInput._pcSpec = { kinds: spec.kind ? [spec.kind] : null, coding: spec.coding || null, rj45: !!spec.rj45, label: spec.title };
+        if (!helperInput._sugAttached) { attachSuggest(helperInput); helperInput._sugAttached = true; }
+        helperCustom.classList.add("on");
         helperCard.style.display = "block";
         return;
       }

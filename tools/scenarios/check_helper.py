@@ -93,8 +93,10 @@ with sync_playwright() as pw:
     pg.wait_for_function("document.getElementById('helperCard').style.display === 'block'", timeout=15000)
     title = pg.inner_text("#helperTitle")
     pns = pg.evaluate("Array.from(document.querySelectorAll('#helperBtns .hPn')).map(e => e.textContent)")
-    check("DN4237 <-> AL1422: suggests L-coded patchcord", "L-coded patchcord" in title and len(pns) >= 1, (title, pns))
-    print("  suggested:", pns)
+    metas = pg.evaluate("Array.from(document.querySelectorAll('#helperBtns .hMeta')).map(e => e.textContent)")
+    check("DN4237 <-> AL1422: suggests L-coded patchcord (2m/5m/10m)", "L-coded patchcord" in title and len(pns) == 3 and all(any(k in m for k in ("2 m", "5 m", "10 m")) for m in metas), (title, pns, metas))
+    check("Live Helper shows custom cable input box", pg.is_visible("#helperInput") and pg.is_visible("#helperApply"))
+    print("  suggested:", list(zip(pns, metas)))
 
     # 2. Clicking the first suggestion writes its part number onto edge e1 in draw.io
     chosen = pns[0]
@@ -119,6 +121,13 @@ with sync_playwright() as pw:
     metas2 = pg.evaluate("Array.from(document.querySelectorAll('#helperBtns .hMeta')).map(e => e.textContent)")
     check("AL1422 <-> PN2094 hint '5m': suggests 5 m A-coded patchcords", "A-coded" in title2 and "5m" in title2 and len(pns2) >= 1 and all("5 m" in m and "5 m 5 m" not in m for m in metas2), (title2, pns2, metas2))
     print("  hint 5m suggested:", pns2)
+    # Test typing a custom cable directly inside the Live Helper popup and clicking Apply
+    pg.fill("#helperInput", "EVC108")
+    pg.click("#helperApply")
+    pg.wait_for_timeout(1800)
+    fr_h = next(f for f in pg.frames if "diagrams.net" in f.url)
+    vis_h = fr_h.evaluate("Array.from(document.querySelectorAll('.geDiagramContainer foreignObject, .geDiagramContainer text')).map(e => e.textContent.trim()).filter(Boolean)")
+    check("Live Helper custom input applies EVC108 visibly in draw.io", "EVC108" in vis_h, vis_h)
 
     # 4. Family shape AL14x2 -> Search AL14 button opens Search Parts in Replace mode; clicking replaces f1 in place
     xml3 = wrap(dev("f1", "AL14x2", 300, 200, 70, 240))
