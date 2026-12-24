@@ -1,0 +1,135 @@
+"""Live Helper card (powered by draw.io autosave) against the real draw.io editor.
+
+Purpose: verify that as a drawing changes:
+  - an unlabelled 24 V cable between DN4237 and AL1422 pops up L-coded patchcords
+  - clicking a suggested cable writes its part number onto the cable in draw.io
+  - an unlabelled cable between AL1422 and PN2094 pops up A-coded patchcords
+  - a family shape (AL14x2) pops up a button that opens Search Parts pre-filled with AL14
+  - Live tips toggle hides and re-enables suggestions
+Tested: python check_helper.py [page.html]   (default quote-editor-beta.html)
+On: Windows, Microsoft Edge through Playwright (visible window).
+Tests: this file is the test; exit 1 on any failure.
+Source: real embed.diagrams.net editor with local repo JSON files.
+Limits: tests the beta Live Helper card; does not alter live files.
+"""
+import re
+import sys
+from pathlib import Path
+from urllib.parse import unquote, urlparse
+
+from playwright.sync_api import sync_playwright
+
+REPO = Path(__file__).resolve().parents[2]
+PAGE = sys.argv[1] if len(sys.argv) > 1 else "quote-editor-beta.html"
+HOST = "mandeepahuja.github.io"
+bad = 0
+
+
+def check(name, ok, info=""):
+    global bad
+    bad += not ok
+    print(("OK   " if ok else "FAIL ") + name + (f"   {info}" if info and not ok else ""))
+
+
+def dev(i, label, x, y, w, h):
+    return (f'<mxCell id="{i}" value="{label}" style="shape=image;html=1;aspect=fixed;image=data:image/png,iVBORw0KGgo=;" '
+            f'vertex="1" parent="1"><mxGeometry x="{x}" y="{y}" width="{w}" height="{h}" as="geometry"/></mxCell>')
+
+
+def edge(i, s, t, color):
+    return (f'<mxCell id="{i}" value="" style="edgeStyle=orthogonalEdgeStyle;html=1;endArrow=none;strokeColor={color};strokeWidth=4;" '
+            f'edge="1" parent="1" source="{s}" target="{t}"><mxGeometry relative="1" as="geometry"/></mxCell>')
+
+
+def wrap(body):
+    return (f'<mxfile host="app.diagrams.net"><diagram id="pg1" name="Page-1">'
+            f'<mxGraphModel dx="800" dy="600" page="1" pageWidth="1280" pageHeight="720">'
+            f'<root><mxCell id="0"/><mxCell id="1" parent="0"/>{body}</root></mxGraphModel></diagram></mxfile>')
+
+
+with sync_playwright() as pw:
+    br = pw.chromium.launch(channel="msedge", headless=False)
+    pg = br.new_page(viewport={"width": 1400, "height": 900})
+
+    def local(route):
+        u = urlparse(route.request.url)
+        n = Path(unquote(u.path)).name
+        if u.netloc == HOST and n == PAGE:
+            b = (REPO / n).read_text("utf-8")
+            b = b.replace("  function hideToast()",
+                          "  window.__post = function (m) { post(m); };\n"
+                          "  window.__load = function (x) { loadDiagramIntoEditor(x, 'test'); };\n"
+                          "  window.__helper = function (x) { helperXml = x; runHelper(x); };\n"
+                          "  function hideToast()", 1)
+            b = b.replace("if (evt.origin !== editorOrigin) return;",
+                          "if (evt.origin !== editorOrigin) return; "
+                          "try { var __m = JSON.parse(evt.data); if (__m.event === 'load') window.__loads = (window.__loads || 0) + 1; "
+                          "if (window.__probe && __m.event === 'export') { window.__exp = __m.xml; return; } } catch (e) {}", 1)
+            return route.fulfill(body=b, content_type="text/html")
+        if u.netloc == HOST and n and (REPO / n).is_file():
+            return route.fulfill(path=REPO / n, headers={"access-control-allow-origin": "*"})
+        route.continue_()
+
+    pg.route("**/*", local)
+    pg.add_init_script("try { localStorage.setItem('ifm_whatsnew_seen', 'x'); localStorage.removeItem('ifm_live_tips'); } catch (e) {}")
+    pg.goto(f"https://{HOST}/ifm-drawio-libraries/{PAGE}")
+    pg.wait_for_function("window.__loads >= 1", timeout=90000)
+
+    def export():
+        pg.evaluate("window.__probe = true; window.__exp = null; window.__post({ action: 'export', format: 'xml' })")
+        pg.wait_for_function("window.__exp", timeout=30000)
+        x = pg.evaluate("window.__exp")
+        pg.evaluate("window.__probe = false")
+        return x
+
+    # 1. DN4237 + AL1422 unlabelled 24 V edge -> L-coded patchcords
+    xml1 = wrap(dev("p1", "DN4237", 80, 260, 94, 110) + dev("m1", "AL1422", 320, 140, 70, 240) + edge("e1", "p1", "m1", "#FF0000"))
+    pg.evaluate("x => window.__load(x)", xml1)
+    pg.wait_for_function("window.__loads >= 2", timeout=60000)
+    pg.wait_for_timeout(1200)
+    pg.evaluate("x => window.__helper(x)", xml1)
+    pg.wait_for_function("document.getElementById('helperCard').style.display === 'block'", timeout=15000)
+    title = pg.inner_text("#helperTitle")
+    pns = pg.evaluate("Array.from(document.querySelectorAll('#helperBtns .hPn')).map(e => e.textContent)")
+    check("DN4237 <-> AL1422: suggests L-coded patchcord", "L-coded patchcord" in title and len(pns) >= 1, (title, pns))
+    print("  suggested:", pns)
+
+    # 2. Clicking the first suggestion writes its part number onto edge e1 in draw.io
+    chosen = pns[0]
+    pg.click("#helperBtns .hOpt >> nth=0")
+    pg.wait_for_timeout(1500)
+    out = export()
+    m = re.search(r'<mxCell\b[^>]*id="e1"[^>]*>', out)
+    if not m:
+        m = re.search(r'<mxCell\b[^>]*value="' + re.escape(chosen) + r'"[^>]*>', out)
+    check(f"clicking {chosen} labels edge e1 in draw.io", bool(m) and chosen in m.group(0), out[:400])
+
+    # 3. AL1422 + PN2094 unlabelled edge -> A-coded patchcords
+    xml2 = wrap(dev("m1", "AL1422", 320, 140, 70, 240) + dev("s1", "PN2094", 540, 260, 40, 100) + edge("e2", "m1", "s1", "#2E2E2E"))
+    pg.evaluate("x => window.__helper(x)", xml2)
+    pg.wait_for_timeout(1000)
+    title2 = pg.inner_text("#helperTitle")
+    pns2 = pg.evaluate("Array.from(document.querySelectorAll('#helperBtns .hPn')).map(e => e.textContent)")
+    check("AL1422 <-> PN2094: suggests A-coded patchcord", "A-coded" in title2 and len(pns2) >= 1, (title2, pns2))
+
+    # 4. Family shape AL14x2 -> Search AL14 button opens Search Parts pre-filled
+    xml3 = wrap(dev("f1", "AL14x2", 300, 200, 70, 240))
+    pg.evaluate("x => window.__helper(x)", xml3)
+    pg.wait_for_timeout(1000)
+    title3 = pg.inner_text("#helperTitle")
+    check("family shape AL14x2 detected", "AL14x2" in title3, title3)
+    pg.click("#helperBtns .hOpt >> nth=0")
+    pg.wait_for_timeout(800)
+    check("Search Parts opens pre-filled with AL14", pg.is_visible("#partPanel") and pg.input_value("#partQuery") == "AL14", pg.input_value("#partQuery"))
+    pg.click("#partClose")
+
+    # 5. Live tips toggle off/on
+    pg.click("#helperToggle")
+    check("Live tips toggle turns off", "Off" in pg.inner_text("#helperToggle") and not pg.is_visible("#helperCard"))
+    pg.click("#helperToggle")
+    check("Live tips toggle turns back on", "On" in pg.inner_text("#helperToggle"))
+
+    br.close()
+
+print(f"\n{bad} problems")
+raise SystemExit(1 if bad else 0)

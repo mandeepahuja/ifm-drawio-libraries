@@ -6,7 +6,7 @@
 <title>BETA - ifm Architecture &amp; Quote Generator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
-<script src="diagram-engine-v2.js?v=65"></script>
+<script src="diagram-engine-v2.js?v=66"></script>
 <style>
   :root {
     --ifm-orange: #F28C28;
@@ -120,6 +120,38 @@
   #toast li, #notifPanel li { margin: 3px 0; }
   #toast .tMore { margin-top: 6px; color: #94A3B8; font-size: 12px; }
   #toast.error { border-left-color: #D32F2F; }
+  /* Live Helper card (powered by draw.io autosave; docked bottom-left above the page bar, never in the top bar) */
+  #helperCard {
+    position: fixed; bottom: 42px; left: 224px; width: 340px; max-width: calc(100vw - 240px); z-index: 55;
+    background: #202833; color: #F1F5F9; border: 1px solid #3C4454; border-left: 4px solid var(--ifm-orange);
+    border-radius: 7px; box-shadow: 0 8px 24px rgba(0,0,0,.38); font-size: 12.5px; display: none; overflow: hidden;
+  }
+  #helperCard .hHead { display: flex; align-items: center; gap: 6px; padding: 8px 10px; background: #18202C; border-bottom: 1px solid #2B3443; }
+  #helperCard .hHead b { flex: 1; font-size: 12.5px; color: #fff; }
+  #helperCard .hHead button { background: transparent; border: 0; color: #94A3B8; font-size: 16px; line-height: 1; cursor: pointer; padding: 0 3px; }
+  #helperCard .hHead button:hover { color: #fff; }
+  #helperCard .hBody { padding: 9px 10px; line-height: 1.4; }
+  #helperCard .hSub { color: #CBD5E1; font-size: 12px; margin-bottom: 7px; }
+  #helperCard .hBtns { display: flex; flex-direction: column; gap: 5px; }
+  #helperCard .hOpt {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; text-align: left;
+    background: #2A313D; color: #fff; border: 1px solid #3C4454; border-radius: 5px; padding: 6px 8px; font-size: 12px; cursor: pointer;
+  }
+  #helperCard .hOpt:hover { border-color: var(--ifm-orange); background: #333C4B; }
+  #helperCard .hOpt .hPn { font-weight: 700; color: #FFD7A8; }
+  #helperCard .hOpt .hMeta { color: #CBD5E1; font-size: 11px; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #helperCard .hOpt .hPr { color: #94A3B8; font-size: 11px; white-space: nowrap; }
+  #helperCard .hAct { margin-top: 7px; display: flex; gap: 8px; align-items: center; font-size: 11.5px; color: #94A3B8; }
+  #helperCard .hLink { background: transparent; border: 0; color: #FFD7A8; cursor: pointer; padding: 0; font-size: 11.5px; text-decoration: underline dotted; }
+  #helperCard .hAct .hMute { margin-left: auto; background: transparent; border: 0; color: #94A3B8; cursor: pointer; font-size: 11px; padding: 0; }
+  #helperCard .hAct .hMute:hover { color: #fff; }
+  #helperToggle {
+    position: fixed; bottom: 8px; right: 14px; z-index: 54;
+    background: #202833; color: #CBD5E1; border: 1px solid #3C4454; border-radius: 14px;
+    padding: 3px 10px; font-size: 11.5px; font-weight: 600; cursor: pointer; opacity: 0.88;
+  }
+  #helperToggle:hover { opacity: 1; border-color: var(--ifm-orange); color: #fff; }
+  #helperToggle.off { opacity: 0.55; }
   #toast.success { border-left-color: #2E9E5B; }
   #toast.warn { border-left-color: #E8A317; }
   #topbar button#btnNotif { position: relative; padding-left: 10px; padding-right: 10px; }
@@ -592,6 +624,18 @@
     </div>
     <div id="toast"></div>
   </div>
+  <div id="helperCard" role="region" aria-label="Live drawing helper">
+    <div class="hHead"><b id="helperTitle">Suggestion</b><button type="button" id="helperClose" title="Dismiss" aria-label="Dismiss">&times;</button></div>
+    <div class="hBody">
+      <div class="hSub" id="helperSub"></div>
+      <div class="hBtns" id="helperBtns"></div>
+      <div class="hAct">
+        <button type="button" class="hLink" id="helperZoom">Show on drawing</button>
+        <button type="button" class="hMute" id="helperMute" title="Pause automatic suggestions while drawing">Pause tips</button>
+      </div>
+    </div>
+  </div>
+  <button type="button" id="helperToggle" title="Turn live drawing suggestions on or off">Live tips: On</button>
 
 <script>
 (function () {
@@ -985,6 +1029,207 @@
   }
 
   // ---------------------------------------------------------------------
+  // Live Helper card: watches draw.io autosave XML and offers one-click cable
+  // picks or exact-part search as the engineer draws (no XML schema changes).
+  // ---------------------------------------------------------------------
+  var helperCard = document.getElementById("helperCard"), helperToggle = document.getElementById("helperToggle");
+  var helperOn = true, helperTimer = null, helperXml = "", helperZoomBox = null, helperDismissed = {}, helperLastSig = "";
+  try { if (localStorage.getItem("ifm_live_tips") === "0") helperOn = false; } catch (e) {}
+  function syncHelperToggle() {
+    helperToggle.textContent = helperOn ? "Live tips: On" : "Live tips: Off";
+    helperToggle.classList.toggle("off", !helperOn);
+    if (!helperOn) helperCard.style.display = "none";
+  }
+  syncHelperToggle();
+  helperToggle.addEventListener("click", function () {
+    helperOn = !helperOn;
+    try { localStorage.setItem("ifm_live_tips", helperOn ? "1" : "0"); } catch (e) {}
+    syncHelperToggle();
+    if (helperOn && helperXml) { helperDismissed = {}; helperLastSig = ""; runHelper(helperXml); }
+  });
+  document.getElementById("helperClose").addEventListener("click", function () {
+    if (helperLastSig) helperDismissed[helperLastSig] = true;
+    helperCard.style.display = "none";
+  });
+  document.getElementById("helperMute").addEventListener("click", function () {
+    helperOn = false;
+    try { localStorage.setItem("ifm_live_tips", "0"); } catch (e) {}
+    syncHelperToggle();
+  });
+  document.getElementById("helperZoom").addEventListener("click", function () {
+    if (helperZoomBox) showRegion(helperZoomBox);
+  });
+
+  function scheduleHelper(xml) {
+    helperXml = xml || "";
+    if (!helperOn || !helperXml) return;
+    clearTimeout(helperTimer);
+    helperTimer = setTimeout(function () { runHelper(helperXml); }, 450);
+  }
+
+  // Decide link kind, coding and patchcord vs cordset from BOTH endpoints of an edge
+  function helperCableSpec(aLabel, bLabel, strokeColor) {
+    var a = String(aLabel || "").toUpperCase().replace(/\s+/g, ""), b = String(bLabel || "").toUpperCase().replace(/\s+/g, "");
+    var ra = Engine.classifyLabel(a) || "", rb = Engine.classifyLabel(b) || "";
+    var Ta = portTableCache[a] || null, Tb = portTableCache[b] || null;
+    var pair = [{ l: a, r: ra, T: Ta }, { l: b, r: rb, T: Tb }];
+    var find = function (fn) { return pair[0] && fn(pair[0]) ? pair[0] : (pair[1] && fn(pair[1]) ? pair[1] : null); };
+    var other = function (x) { return x === pair[0] ? pair[1] : pair[0]; };
+    var col = String(strokeColor || "").toUpperCase();
+    var m = find(function (x) { return x.r === "master" || x.r === "switch"; });
+    var psu = find(function (x) { return x.r === "psu"; });
+    var pdm = find(function (x) { return x.r === "pwrsplit"; });
+    var hub = find(function (x) { return x.r === "hub"; });
+    var plc = find(function (x) { return x.r === "plc" || x.r === "cr" || x.r === "gateway"; });
+    // Ethernet link
+    if (col === "#5FB98E" || (m && plc) || (pair[0].r === "master" && pair[1].r === "master" && col !== "#FF0000")) {
+      var needRj = (m && m.T && m.T.eth && m.T.eth.c === "RJ45") || (plc && /CONTROLLOGIX|S7|M580|BMEP/i.test(plc.l));
+      return { kind: "p", coding: needRj ? null : "D", rj45: !!needRj, title: needRj ? "Ethernet cable (M12 / RJ45)" : "Ethernet cable (D-coded patchcord)" };
+    }
+    // 24 V power link
+    if (col === "#FF0000" || psu || pdm) {
+      var tgt = other(psu || pdm || pair[0]);
+      var tgtSock = tgt.T && (tgt.r === "hub" ? tgt.T.aux : tgt.T.pin);
+      var srcSock = (psu && psu.T && psu.T.outs) || (pdm && pdm.T && pdm.T.outs) || null;
+      var c = (tgtSock && tgtSock.c && tgtSock.c !== "?") ? tgtSock.c : (srcSock && srcSock.c ? srcSock.c : null);
+      if (c === "terminal") return { kind: "c", coding: null, rj45: false, title: "24 V cable (cordset for terminals)" };
+      var srcM12 = !!(srcSock && srcSock.c && srcSock.c !== "terminal");
+      if (!psu && pair[0].r === "master" && pair[1].r === "master") srcM12 = true;
+      return { kind: srcM12 ? "p" : "c", coding: c, rj45: false, title: "24 V cable (" + (c ? c + "-coded " : "") + (srcM12 ? "patchcord)" : "cordset)") };
+    }
+    // IO-Link / sensor link
+    if (m && hub) {
+      var hC = (hub.T && hub.T.inp && hub.T.inp.c) || "A";
+      var mTerm = !!(m.T && m.T.terminals);
+      return { kind: mTerm ? "c" : "p", coding: hC, rj45: false, title: "IO-Link hub cable (" + hC + "-coded " + (mTerm ? "cordset)" : "patchcord)") };
+    }
+    if (m) {
+      var isTerm = !!(m.T && m.T.terminals);
+      return { kind: isTerm ? "c" : "p", coding: "A", rj45: false, title: (isTerm ? "Sensor cordset (A-coded, terminals)" : "IO-Link / sensor patchcord (A-coded)") };
+    }
+    if (hub) return { kind: "p", coding: "A", rj45: false, title: "Sensor patchcord (A-coded)" };
+    return { kind: "p", coding: "A", rj45: false, title: "M12 patchcord (A-coded)" };
+  }
+
+  function helperPickCables(cidx, spec) {
+    var out = [], seenLen = {};
+    for (var i = 0; i < cidx.list.length && out.length < 12; i++) {
+      var r = cidx.list[i];
+      if (spec.kind && r[4] !== spec.kind) continue;
+      var desc = r[1] || "";
+      if (spec.rj45) { if (!/rj45/i.test(desc)) continue; }
+      else if (spec.coding) {
+        var cs = cableCodings({ d: desc });
+        if (!cs.length || cs.indexOf(spec.coding) < 0) continue;
+      }
+      if (!r[2] || r[2] < 1 || r[2] > 10) continue;
+      if (seenLen[r[2]]) continue;
+      seenLen[r[2]] = true;
+      out.push(r);
+    }
+    out.sort(function (a, b) { return a[2] - b[2]; });
+    return out.slice(0, 3);
+  }
+
+  function applyCableLabel(edgeId, pn) {
+    if (!helperXml) return;
+    var doc = new DOMParser().parseFromString(helperXml, "text/xml");
+    var cell = null;
+    Array.from(doc.querySelectorAll("mxCell[edge='1']")).forEach(function (c) {
+      if (c.getAttribute("id") === edgeId) cell = c;
+    });
+    if (!cell) return;
+    cell.setAttribute("value", pn);
+    var st = cell.getAttribute("style") || "";
+    if (!/labelBackgroundColor=/i.test(st)) {
+      if (st && !/;$/.test(st)) st += ";";
+      st += CABLE_LABEL_STYLE;
+      cell.setAttribute("style", st);
+    }
+    var outXml = new XMLSerializer().serializeToString(doc);
+    helperXml = outXml;
+    helperCard.style.display = "none";
+    post({ action: "merge", xml: outXml });
+    toast("Labelled cable with " + pn + ".", "success", 2500);
+  }
+
+  function runHelper(xml) {
+    if (!helperOn) return;
+    // don't pop up over Quick Build or Search Parts
+    if (document.getElementById("qbBackdrop").style.display === "flex" || partPanel.style.display === "flex") return;
+    Promise.all([fetchCatalogIndex().catch(function () { return null; }), fetchCablesIndex().catch(function () { return null; })]).then(function (rs) {
+      var cidx = rs[1];
+      if (!helperOn || !cidx) return;
+      var doc = new DOMParser().parseFromString(xml, "text/xml");
+      var model = pageModelOf(doc, lastExportPage || 0), root = model && model.querySelector("root");
+      if (!root) return;
+      var devs = {}, edges = [];
+      Array.from(root.querySelectorAll("mxCell")).forEach(function (c) {
+        var id = c.getAttribute("id") || "", st = c.getAttribute("style") || "", g = c.querySelector("mxGeometry");
+        if (c.getAttribute("vertex") === "1" && c.getAttribute("parent") === "1" && g && !/m12plug=1|qbcabpic=/i.test(st)) {
+          var val = stripHtmlText(c.getAttribute("value") || "");
+          if (!/^text;/.test(st) && val) {
+            devs[id] = { id: id, val: val, x: parseFloat(g.getAttribute("x") || "0"), y: parseFloat(g.getAttribute("y") || "0"), w: parseFloat(g.getAttribute("width") || "0"), h: parseFloat(g.getAttribute("height") || "0") };
+          }
+        } else if (c.getAttribute("edge") === "1" && c.getAttribute("source") && c.getAttribute("target")) {
+          edges.push(c);
+        }
+      });
+      // Priority 1: newly dropped family shape (e.g. PNxxxx, AL14x2)
+      var fam = Object.keys(devs).map(function (k) { return devs[k]; }).find(function (d) {
+        return /[A-Z0-9]x{1,4}(\b|\d)/.test(d.val) && !helperDismissed["fam:" + d.id + ":" + d.val];
+      });
+      if (fam) {
+        var sig = "fam:" + fam.id + ":" + fam.val;
+        helperLastSig = sig;
+        helperZoomBox = { x: fam.x, y: fam.y, w: fam.w, h: fam.h };
+        document.getElementById("helperTitle").textContent = "Family shape: " + fam.val;
+        document.getElementById("helperSub").textContent = "Replace this placeholder with an exact part number so Auto-Wire and the quote recognize it.";
+        var btns = document.getElementById("helperBtns"); btns.innerHTML = "";
+        var b = document.createElement("button"); b.type = "button"; b.className = "hOpt";
+        var prefix = fam.val.replace(/x+.*$/i, "").trim();
+        b.innerHTML = '<span class="hPn">Search ' + htmlEsc(prefix || fam.val) + '</span><span class="hMeta">Open Search Parts</span>';
+        b.addEventListener("click", function () {
+          helperDismissed[sig] = true; helperCard.style.display = "none";
+          openPartPanel("page", document.getElementById("btnAddPart"));
+          partQuery.value = prefix;
+          buildPartIndex().then(renderParts);
+        });
+        btns.appendChild(b);
+        helperCard.style.display = "block";
+        return;
+      }
+      // Priority 2: unlabelled cable between two labelled devices (newest edge first)
+      for (var i = edges.length - 1; i >= 0; i--) {
+        var e = edges[i], eid = e.getAttribute("id") || "", lbl = stripHtmlText(e.getAttribute("value") || "").trim();
+        var s = devs[e.getAttribute("source")], t = devs[e.getAttribute("target")];
+        if (!s || !t || lbl) continue;
+        var esig = "edge:" + eid + ":" + s.val + ">" + t.val;
+        if (helperDismissed[esig]) continue;
+        var sc = ((e.getAttribute("style") || "").match(/strokeColor=(#[0-9A-Fa-f]{6})/i) || [])[1] || "";
+        var spec = helperCableSpec(s.val, t.val, sc);
+        var picks = helperPickCables(cidx, spec);
+        if (!picks.length) continue;
+        helperLastSig = esig;
+        var x0 = Math.min(s.x, t.x), y0 = Math.min(s.y, t.y);
+        helperZoomBox = { x: x0, y: y0, w: Math.max(s.x + s.w, t.x + t.w) - x0, h: Math.max(s.y + s.h, t.y + t.h) - y0 };
+        document.getElementById("helperTitle").textContent = spec.title;
+        document.getElementById("helperSub").textContent = s.val + " \u2194 " + t.val + " \u2014 click to label this cable (and price it on the quote):";
+        var btns2 = document.getElementById("helperBtns"); btns2.innerHTML = "";
+        picks.forEach(function (r) {
+          var opt = document.createElement("button"); opt.type = "button"; opt.className = "hOpt";
+          opt.innerHTML = '<span class="hPn">' + htmlEsc(r[0]) + '</span><span class="hMeta">' + htmlEsc(r[2] + " m " + (r[1].split(";")[0].split(",").slice(1).join(",").trim() || r[1])) + '</span><span class="hPr">' + (r[3] ? "$" + r[3].toFixed(2) : "") + '</span>';
+          opt.addEventListener("click", (function (pn) { return function () { applyCableLabel(eid, pn); }; })(r[0]));
+          btns2.appendChild(opt);
+        });
+        helperCard.style.display = "block";
+        return;
+      }
+      helperCard.style.display = "none";
+    });
+  }
+
+  // ---------------------------------------------------------------------
   // postMessage plumbing to the embedded editor (proto=json)
   // ---------------------------------------------------------------------
   var frame = document.getElementById("editorFrame");
@@ -1114,6 +1359,7 @@
       }
     } else if (msg.event === "autosave") {
       stashAutosave(msg.xml);
+      scheduleHelper(msg.xml);
     } else if (msg.event === "merge") {
       // a part was added: show it
       if (pendingView) { post({ action: "viewbox", viewbox: pendingView }); pendingView = null; }
