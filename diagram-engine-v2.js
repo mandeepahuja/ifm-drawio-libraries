@@ -2342,7 +2342,7 @@
   function planKeep(nodes, opts) {
     var best = null, seen = {}, fallback = null;
     [0, 1, 2.5].forEach(function (up) {
-      if (best && !best.score.crossings && !best.score.through && !best.score.overlaps && !best.unrouted) return;
+      if (best && !best.score.crossings && !best.score.through && !best.score.overlaps && !best.unrouted && !best.score.loops) return;
       var base = planOnce(nodes.map(function (n) { return Object.assign({}, n); }), Object.assign({}, opts, { v: {}, keepUp: up }));
       base.routing = "hand";
       fallback = fallback || base;
@@ -2358,7 +2358,7 @@
         var alt = Object.assign({}, base, { cables: base.cables.map(function (c, i) { return Object.assign({}, c, { wps: routed[i] || [] }); }), routing: "grid" });
         alt.unrouted = routed.filter(function (r) { return !r; }).length;
         alt.score = score(alt);
-        if (!alt.score.crossings && !alt.score.through && !alt.score.overlaps && !alt.unrouted) clean = true;
+        if (!alt.score.crossings && !alt.score.through && !alt.score.overlaps && !alt.unrouted && !alt.score.loops) clean = true;
         if (!best || alt.unrouted < best.unrouted || (alt.unrouted === best.unrouted && alt.score.cost < best.score.cost)) best = alt;
       });
     });
@@ -2422,7 +2422,7 @@
             alt.score = score(alt); alt.routing = "grid";
             all.push(alt);
             if (alt.score.cost < best.score.cost) best = alt;
-            if (!alt.score.crossings && !alt.score.through && !alt.score.overlaps) clean = true;
+            if (!alt.score.crossings && !alt.score.through && !alt.score.overlaps && !alt.score.loops) clean = true;
           } catch (e) { /* keep the hand routing */ }
         });
       }); };
