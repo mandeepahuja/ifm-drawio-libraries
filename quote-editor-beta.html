@@ -6,7 +6,7 @@
 <title>BETA - ifm Architecture &amp; Quote Generator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
-<script src="diagram-engine-v2.js?v=66"></script>
+<script src="diagram-engine-v2.js?v=67"></script>
 <style>
   :root {
     --ifm-orange: #F28C28;
@@ -810,7 +810,7 @@
   // The part is added with a full-file merge, so the other pages stay and the open page stays open.
   // ---------------------------------------------------------------------
   var partPanel = document.getElementById("partPanel"), partQuery = document.getElementById("partQuery"), partList = document.getElementById("partList");
-  var partIndex = null, partRows = [], partOn = 0, pendingAddPart = null, pendingView = null, partMode = "page";
+  var partIndex = null, partRows = [], partOn = 0, pendingAddPart = null, pendingView = null, partMode = "page", replaceCellId = null, replaceCellLabel = "";
   function buildPartIndex() {
     if (partIndex) return Promise.resolve(partIndex);
     return Promise.all([fetchCatalogIndex(), fetchPartsIndex().catch(function () { return { p: {} }; })]).then(function (r) {
@@ -872,7 +872,7 @@
     partRows = searchParts(partQuery.value).filter(function (e) { return partMode !== "qb" || e.pn; });
     partOn = 0;
     partList.innerHTML = "";
-    var q = partQuery.value.trim(), where = partMode === "qb" ? "type it into Quick Build" : "put it on the open page";
+    var q = partQuery.value.trim(), where = partMode === "qb" ? "type it into Quick Build" : (replaceCellId ? "replace " + replaceCellLabel : "put it on the open page");
     document.getElementById("partNote").textContent = !q ? "Type to search. Click a part (or press Enter for the first) to " + where + "."
       : (partRows.length ? partRows.length + (partRows.length === 40 ? "+" : "") + " found. Click one, or press Enter for the highlighted one." : "Nothing found. Try fewer words, or the start of a part number.");
     var byLib = {};
@@ -884,7 +884,7 @@
       var ds = document.createElement("div"); ds.className = "pDesc"; ds.textContent = e.pn ? e.desc : "Library shape, no part number";
       var pr = document.createElement("div"); pr.className = "pPrice"; pr.textContent = priceText(e);
       mid.appendChild(pn); mid.appendChild(ds); if (pr.textContent) mid.appendChild(pr);
-      var add = document.createElement("button"); add.type = "button"; add.className = "pAdd"; add.textContent = partMode === "qb" ? "Add to " + qbTarget(e).name : "Add";
+      var add = document.createElement("button"); add.type = "button"; add.className = "pAdd"; add.textContent = partMode === "qb" ? "Add to " + qbTarget(e).name : (replaceCellId ? "Replace" : "Add");
       row.appendChild(pic); row.appendChild(mid); row.appendChild(add);
       row.addEventListener("click", function () { pickPart(e); });
       partList.appendChild(row);
@@ -931,8 +931,10 @@
     if (open) { partPanel.style.display = "none"; return; }
     openPartPanel("qb", this);
   });
-  function openPartPanel(mode, btn) {
+  function openPartPanel(mode, btn, repId, repLabel) {
     partMode = mode;
+    replaceCellId = (mode === "page" && repId) ? repId : null;
+    replaceCellLabel = replaceCellId ? (repLabel || "") : "";
     partPanel.classList.toggle("pQb", mode === "qb");
     var r = btn.getBoundingClientRect();
     partPanel.style.left = Math.max(8, Math.min(window.innerWidth - 528, mode === "qb" ? r.right - 520 : r.left)) + "px";
@@ -942,7 +944,7 @@
     renderParts();
     buildPartIndex().then(function () { if (partQuery.value.trim()) renderParts(); }).catch(function (e) { document.getElementById("partNote").textContent = "The part list could not be loaded: " + e.message; });
   }
-  document.getElementById("partClose").addEventListener("click", function () { partPanel.style.display = "none"; });
+  document.getElementById("partClose").addEventListener("click", function () { replaceCellId = null; replaceCellLabel = ""; partPanel.style.display = "none"; });
   // the panel opened from Quick Build goes when the Quick Build window closes (Close, Cancel, Build)
   new MutationObserver(function () {
     if (partMode === "qb" && document.getElementById("qbBackdrop").style.display === "none") partPanel.style.display = "none";
@@ -999,7 +1001,7 @@
     fetchCatalogIndex().then(function (idx) { return fetchLibraryItems(idx.libs[e.hit[0]]); }).then(function (items) {
       var it = items[e.hit[1]];
       if (!it) throw new Error("its picture is missing from the library");
-      pendingAddPart = { e: e, meta: extractShapeMeta(it), label: e.pn || (String(it.xml || "").match(/value="([^"]*)"/) || [])[1] || "" };
+      pendingAddPart = { e: e, meta: extractShapeMeta(it), label: e.pn || (String(it.xml || "").match(/value="([^"]*)"/) || [])[1] || "", replaceId: replaceCellId, replaceLabel: replaceCellLabel };
       pendingExportMode = "addpart";
       post({ action: "export", format: "xml" });
     }).catch(function (err) { toast("Could not add " + (e.pn || e.desc) + ": " + err.message, "error", 6000); });
@@ -1018,7 +1020,31 @@
       if (/^text;/.test(c.getAttribute("style") || "") || y < 110) return;      // the title block and legend do not decide where the part goes
       maxR = Math.max(maxR, x + w); minT = Math.min(minT, y);
     });
-    var m = job.meta, x = isFinite(maxR) ? Math.round(maxR + 60) : 80, y = isFinite(minT) ? Math.round(minT) : 140;
+    var m = job.meta;
+    if (job.replaceId) {
+      var target = null;
+      Array.from(root.querySelectorAll("mxCell[vertex='1']")).forEach(function (c) {
+        if (c.getAttribute("id") === job.replaceId) target = c;
+      });
+      if (target) {
+        var oldSt = target.getAttribute("style") || "";
+        var keepTags = (oldSt.match(/(?:qb(?:hub|via|acc|master|port|pair|pwr|iol|iolm|iolp)|flip[HV])=[^;]*;?/g) || []).join("");
+        target.setAttribute("value", job.label);
+        target.setAttribute("style", makeDevStyle(m.style, "bottom", keepTags));
+        var tg = target.querySelector("mxGeometry");
+        var tx = tg ? parseFloat(tg.getAttribute("x") || "0") : 0, ty = tg ? parseFloat(tg.getAttribute("y") || "0") : 0;
+        var tw = tg ? parseFloat(tg.getAttribute("width") || String(Math.round(m.w))) : Math.round(m.w);
+        var th = tg ? parseFloat(tg.getAttribute("height") || String(Math.round(m.h))) : Math.round(m.h);
+        pendingView = { x: tx - 260, y: ty - 180, width: tw + 520, height: th + 360, border: 10 };
+        replaceCellId = null; replaceCellLabel = "";
+        partPanel.style.display = "none";
+        post({ action: "merge", xml: new XMLSerializer().serializeToString(doc) });
+        toast("Replaced " + (job.replaceLabel || "shape") + " with " + job.label + ".", "success", 3500);
+        return;
+      }
+      replaceCellId = null; replaceCellLabel = "";
+    }
+    var x = isFinite(maxR) ? Math.round(maxR + 60) : 80, y = isFinite(minT) ? Math.round(minT) : 140;
     var id = "ap" + Date.now().toString(36);
     var style = makeDevStyle(m.style, "bottom", "");
     var f = new DOMParser().parseFromString('<wrap><mxCell id="' + id + '" value="' + escapeXmlAttr(job.label) + '" style="' + escapeXmlAttr(style) + '" vertex="1" parent="1"><mxGeometry x="' + x + '" y="' + y + '" width="' + Math.round(m.w) + '" height="' + Math.round(m.h) + '" as="geometry"/></mxCell></wrap>', "text/xml");
@@ -1191,7 +1217,7 @@
         b.innerHTML = '<span class="hPn">Search ' + htmlEsc(prefix || fam.val) + '</span><span class="hMeta">Open Search Parts</span>';
         b.addEventListener("click", function () {
           helperDismissed[sig] = true; helperCard.style.display = "none";
-          openPartPanel("page", document.getElementById("btnAddPart"));
+          openPartPanel("page", document.getElementById("btnAddPart"), fam.id, fam.val);
           partQuery.value = prefix;
           buildPartIndex().then(renderParts);
         });

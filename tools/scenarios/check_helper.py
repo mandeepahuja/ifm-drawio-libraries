@@ -74,6 +74,8 @@ with sync_playwright() as pw:
     pg.add_init_script("try { localStorage.setItem('ifm_whatsnew_seen', 'x'); localStorage.removeItem('ifm_live_tips'); } catch (e) {}")
     pg.goto(f"https://{HOST}/ifm-drawio-libraries/{PAGE}")
     pg.wait_for_function("window.__loads >= 1", timeout=90000)
+    if pg.is_visible("#qbTipLater"):
+        pg.click("#qbTipLater")
 
     def export():
         pg.evaluate("window.__probe = true; window.__exp = null; window.__post({ action: 'export', format: 'xml' })")
@@ -112,16 +114,25 @@ with sync_playwright() as pw:
     pns2 = pg.evaluate("Array.from(document.querySelectorAll('#helperBtns .hPn')).map(e => e.textContent)")
     check("AL1422 <-> PN2094: suggests A-coded patchcord", "A-coded" in title2 and len(pns2) >= 1, (title2, pns2))
 
-    # 4. Family shape AL14x2 -> Search AL14 button opens Search Parts pre-filled
+    # 4. Family shape AL14x2 -> Search AL14 button opens Search Parts in Replace mode; clicking replaces f1 in place
     xml3 = wrap(dev("f1", "AL14x2", 300, 200, 70, 240))
+    pg.evaluate("x => window.__load(x)", xml3)
+    pg.wait_for_function("window.__loads >= 3", timeout=60000)
+    pg.wait_for_timeout(1200)
     pg.evaluate("x => window.__helper(x)", xml3)
     pg.wait_for_timeout(1000)
     title3 = pg.inner_text("#helperTitle")
     check("family shape AL14x2 detected", "AL14x2" in title3, title3)
     pg.click("#helperBtns .hOpt >> nth=0")
-    pg.wait_for_timeout(800)
-    check("Search Parts opens pre-filled with AL14", pg.is_visible("#partPanel") and pg.input_value("#partQuery") == "AL14", pg.input_value("#partQuery"))
-    pg.click("#partClose")
+    pg.wait_for_timeout(1000)
+    btn_txt = pg.evaluate("(document.querySelector('#partList .pRow .pAdd') || {}).textContent || ''")
+    check("Search Parts opens pre-filled with AL14 in Replace mode", pg.is_visible("#partPanel") and pg.input_value("#partQuery") == "AL14" and btn_txt == "Replace", (pg.input_value("#partQuery"), btn_txt))
+    chosen_pn = pg.evaluate("(document.querySelector('#partList .pRow .pPn') || {}).textContent || ''")
+    pg.click("#partList .pRow >> nth=0")
+    pg.wait_for_timeout(1500)
+    rep_xml = export()
+    verts = [t for t in re.findall(r'<mxCell\b[^>]*>', rep_xml) if 'vertex="1"' in t]
+    check(f"replacing AL14x2 with {chosen_pn} keeps 1 cell in place", len(verts) == 1 and f'value="{chosen_pn}"' in verts[0] and 'AL14x2' not in rep_xml, (len(verts), verts))
 
     # 5. Live tips toggle off/on
     pg.click("#helperToggle")
