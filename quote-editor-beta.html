@@ -6,7 +6,7 @@
 <title>BETA - ifm Architecture &amp; Quote Generator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
-<script src="diagram-engine-v2.js?v=67"></script>
+<script src="diagram-engine-v2.js?v=68"></script>
 <style>
   :root {
     --ifm-orange: #F28C28;
@@ -1035,10 +1035,12 @@
         var tx = tg ? parseFloat(tg.getAttribute("x") || "0") : 0, ty = tg ? parseFloat(tg.getAttribute("y") || "0") : 0;
         var tw = tg ? parseFloat(tg.getAttribute("width") || String(Math.round(m.w))) : Math.round(m.w);
         var th = tg ? parseFloat(tg.getAttribute("height") || String(Math.round(m.h))) : Math.round(m.h);
-        pendingView = { x: tx - 260, y: ty - 180, width: tw + 520, height: th + 360, border: 10 };
         replaceCellId = null; replaceCellLabel = "";
         partPanel.style.display = "none";
-        post({ action: "merge", xml: new XMLSerializer().serializeToString(doc) });
+        var repXml = new XMLSerializer().serializeToString(doc);
+        helperXml = repXml;
+        reopenPage = lastExportPage;
+        loadDiagramIntoEditor(repXml, currentDocTitle);
         toast("Replaced " + (job.replaceLabel || "shape") + " with " + job.label + ".", "success", 3500);
         return;
       }

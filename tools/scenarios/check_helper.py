@@ -129,10 +129,12 @@ with sync_playwright() as pw:
     check("Search Parts opens pre-filled with AL14 in Replace mode", pg.is_visible("#partPanel") and pg.input_value("#partQuery") == "AL14" and btn_txt == "Replace", (pg.input_value("#partQuery"), btn_txt))
     chosen_pn = pg.evaluate("(document.querySelector('#partList .pRow .pPn') || {}).textContent || ''")
     pg.click("#partList .pRow >> nth=0")
-    pg.wait_for_timeout(1500)
+    pg.wait_for_timeout(2000)
     rep_xml = export()
     verts = [t for t in re.findall(r'<mxCell\b[^>]*>', rep_xml) if 'vertex="1"' in t]
-    check(f"replacing AL14x2 with {chosen_pn} keeps 1 cell in place", len(verts) == 1 and f'value="{chosen_pn}"' in verts[0] and 'AL14x2' not in rep_xml, (len(verts), verts))
+    fr = next(f for f in pg.frames if "diagrams.net" in f.url)
+    vis = fr.evaluate("Array.from(document.querySelectorAll('.geDiagramContainer foreignObject, .geDiagramContainer text')).map(e => e.textContent.trim()).filter(Boolean)")
+    check(f"replacing AL14x2 with {chosen_pn} keeps 1 cell in place", len(verts) == 1 and f'value="{chosen_pn}"' in verts[0] and 'AL14x2' not in rep_xml and chosen_pn in vis, (len(verts), verts, vis))
 
     # 5. Live tips toggle off/on
     pg.click("#helperToggle")
