@@ -6,7 +6,7 @@
 <title>BETA - ifm Architecture &amp; Quote Generator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
-<script src="diagram-engine-v2.js?v=62"></script>
+<script src="diagram-engine-v2.js?v=64"></script>
 <style>
   :root {
     --ifm-orange: #F28C28;
@@ -3756,25 +3756,105 @@
     return { mode: at >= 0 ? "cable" : "part", start: from + lead, end: pos, text: raw.slice(lead) };
   }
 
-  function cableMatches(cidx, text) {
+  // What socket/coding the cable currently being typed needs: { kind: ["p"|"c"], coding: "A"|"D"|"L", rj45: bool, label: string } or null.
+  // Reuses portTableCache (ports-table.json) so Quick Build's @ type-ahead only suggests cables that actually fit.
+  function cableContext(el, frag) {
+    var v = el.value, before = v.slice(0, frag.end), idx = 0, part = "";
+    var rowM = el.id && /^qbp(\d+)_(\d+)c$/.exec(el.id);
+    var headM = el.id && /^qbp(\d+)hc$/.exec(el.id);
+    var isCableBox = el.dataset && el.dataset.mode === "cable";
+    if (isCableBox) {
+      idx = before.split("|").length - 1;
+      if (rowM) {
+        var card = portCards[parseInt(rowM[1], 10)], rr = card && card.rows[parseInt(rowM[2], 10)];
+        part = rr && rr.part || "";
+        var Trm = card && portTableCache[String(card.token || "").toUpperCase().trim()];
+        if (Trm && Trm.terminals) return { kinds: ["c"], coding: "A", rj45: false, label: "A-coded cordset (push-in terminals)" };
+        return { kinds: ["p"], coding: "A", rj45: false, label: "A-coded patchcord" };
+      } else if (headM) {
+        var hc = portCards[parseInt(headM[1], 10)];
+        part = hc && hc.token || "";
+      }
+    } else {
+      var sep = Math.max(before.lastIndexOf(","), before.lastIndexOf(";"), before.lastIndexOf("\n"), before.lastIndexOf("("));
+      var seg = before.slice(sep + 1), at = seg.lastIndexOf("@");
+      if (at < 0) return null;
+      part = seg.slice(0, at).replace(/^\s*(?:\d+\s*[xX\u00D7]\s*)?/, "").trim();
+      idx = seg.slice(at + 1).split("|").length - 1;
+    }
+    var pn = String(part).toUpperCase().replace(/\s*\(.*$/, "").trim();
+    var T = portTableCache[pn] || null;
+    if (T) {
+      if (T.t === "master" || T.t === "fbio" || T.t === "switch") {
+        if (idx === 0) {
+          if (T.eth && T.eth.c === "RJ45") return { kinds: ["p"], coding: null, rj45: true, label: "Ethernet (RJ45)" };
+          if (T.eth && T.eth.c) return { kinds: ["p"], coding: T.eth.c, rj45: false, label: "Ethernet (" + T.eth.c + "-coded)" };
+          return { kinds: ["p"], coding: "D", rj45: false, label: "Ethernet (D-coded)" };
+        }
+        if (T.pin && T.pin.c === "terminal") return { kinds: ["c"], coding: null, rj45: false, label: "24 V cordset (terminals)" };
+        if (T.pin && T.pin.c) return { kinds: ["p", "c"], coding: T.pin.c, rj45: false, label: "24 V (" + T.pin.c + "-coded)" };
+      } else if (T.t === "hub") {
+        if (idx === 0) return { kinds: ["p"], coding: (T.inp && T.inp.c) || "A", rj45: false, label: "IO-Link (" + ((T.inp && T.inp.c) || "A") + "-coded patchcord)" };
+        if (T.aux && T.aux.c) return { kinds: ["p", "c"], coding: T.aux.c, rj45: false, label: "AUX 24 V (" + T.aux.c + "-coded)" };
+      } else if (T.t === "psu" && T.outs && T.outs.c) {
+        return { kinds: ["p", "c"], coding: T.outs.c, rj45: false, label: "24 V (" + T.outs.c + "-coded)" };
+      } else if (T.t === "pdm" && T.pin && T.pin.c) {
+        return { kinds: ["p", "c"], coding: T.pin.c, rj45: false, label: "24 V (" + T.pin.c + "-coded)" };
+      }
+    }
+    if (el.id === "qbMaster") {
+      return idx === 0 ? { kinds: ["p"], coding: "D", rj45: false, label: "Ethernet (D-coded)" } : { kinds: ["p", "c"], coding: null, rj45: false, label: "24 V power cable" };
+    }
+    if (el.id === "qbSensors" || el.id === "qbOthers" || /^qbp\d+_\d+p$/.test(el.id || "")) {
+      return { kinds: ["p"], coding: "A", rj45: false, label: "A-coded patchcord" };
+    }
+    return null;
+  }
+
+  function cableMatches(cidx, text, ctx) {
     var q = text.toLowerCase().replace(/(\d)\s*m\b/g, "$1 m");
     var len = null;
     var lm = q.match(/(?:^|\s)(\d+(?:\.\d+)?) m(?:\s|$)/);
     if (lm) { len = parseFloat(lm[1]); q = q.replace(lm[0], " "); }
     var words = q.split(/\s+/).filter(Boolean);
-    var pnFirst = [], rest = [];
-    for (var i = 0; i < cidx.list.length && pnFirst.length + rest.length < 400; i++) {
+    var fitFirst = [], pnFirst = [], rest = [];
+    var fitsCtx = function (r) {
+      if (!ctx) return false;
+      if (ctx.kinds && ctx.kinds.indexOf(r[4]) < 0) return false;
+      var desc = (r[1] || "");
+      if (ctx.rj45) return /rj45/i.test(desc);
+      if (ctx.coding) {
+        var cs = cableCodings({ d: desc });
+        if (!cs.length || cs.indexOf(ctx.coding) < 0) return false;
+      }
+      return true;
+    };
+    for (var i = 0; i < cidx.list.length; i++) {
+      if (pnFirst.length >= 8 && fitFirst.length >= 8) break;
       var r = cidx.list[i];
       if (len !== null && r[2] !== len) continue;
       var pn = r[0].toLowerCase(), hay = pn + " " + r[1].toLowerCase() + " " + (cidx.kinds[r[4]] || "").toLowerCase();
-      if (words.length === 1 && pn.indexOf(words[0]) === 0) { pnFirst.push(r); continue; }
-      var ok = true;
-      for (var w = 0; w < words.length; w++) if (hay.indexOf(words[w]) < 0) { ok = false; break; }
-      if (ok) rest.push(r);
+      var isPn = words.length === 1 && pn.indexOf(words[0]) === 0;
+      var ok = isPn;
+      if (!ok) {
+        ok = true;
+        for (var w = 0; w < words.length; w++) if (hay.indexOf(words[w]) < 0) { ok = false; break; }
+      }
+      if (!ok) continue;
+      if (isPn) { if (pnFirst.length < 8) pnFirst.push(r); }
+      else if (fitsCtx(r)) { if (fitFirst.length < 8) fitFirst.push(r); }
+      else if (rest.length < 8) rest.push(r);
     }
-    return pnFirst.concat(rest).slice(0, 8).map(function (r) {
+    // when a context matches, prefer cables that actually fit; fall back to all matches only if nothing fits (or the user typed a part prefix)
+    var chosen = pnFirst.concat(fitFirst);
+    var usedFilter = !!ctx && fitFirst.length > 0;
+    if (chosen.length < 8 && !usedFilter) chosen = chosen.concat(rest);
+    else if (!chosen.length) chosen = rest;
+    var items = chosen.slice(0, 8).map(function (r) {
       return { val: r[0], desc: r[1] + (r[3] ? " - $" + r[3].toFixed(2) : "") };
     });
+    items._filterLabel = usedFilter ? ctx.label : "";
+    return items;
   }
 
   function partMatches(idx, text) {
@@ -3802,13 +3882,14 @@
       // the one suggestion is what is typed already: nothing to offer, so Tab and Enter go on as usual
       if (list.length === 1 && list[0].val.toUpperCase() === frag.text.trim().toUpperCase()) { hideSuggest(); return; }
       sug.el = el; sug.start = frag.start; sug.end = frag.end; sug.list = list; sug.on = 0;
-      sugBox.innerHTML = list.map(function (m, i) {
+      var hdr = list._filterLabel ? '<div class="sHdr" style="padding:4px 10px;font-size:11px;color:#94A3B8;background:#18202C;border-bottom:1px solid #323B4D;pointer-events:none;">Filtered: ' + htmlEsc(list._filterLabel) + "</div>" : "";
+      sugBox.innerHTML = hdr + list.map(function (m, i) {
         return '<div data-i="' + i + '"' + (i === 0 ? ' class="on"' : "") + '><span class="sp">' + htmlEsc(m.val) + '</span><span class="sd">' + htmlEsc(m.desc) + "</span></div>";
       }).join("");
       el.parentNode.insertBefore(sugBox, el.nextSibling);
       sugBox.style.display = "block";
     };
-    if (frag.mode === "cable") fetchCablesIndex().then(function (c) { finish(cableMatches(c, frag.text)); }).catch(hideSuggest);
+    if (frag.mode === "cable") Promise.all([fetchCablesIndex(), fetchCatalogIndex().catch(function () { return null; })]).then(function (rs) { finish(cableMatches(rs[0], frag.text, cableContext(el, frag))); }).catch(hideSuggest);
     else if (frag.text.trim().length < 2) hideSuggest();
     else fetchCatalogIndex().then(function (i) { finish(partMatches(i, frag.text)); }).catch(hideSuggest);
   }
@@ -3826,9 +3907,11 @@
   }
 
   function moveSuggest(d) {
-    sug.on = (sug.on + d + sug.list.length) % sug.list.length;
-    Array.prototype.forEach.call(sugBox.children, function (c, i) { c.className = i === sug.on ? "on" : ""; });
-    sugBox.children[sug.on].scrollIntoView({ block: "nearest" });
+    var rows = sugBox.querySelectorAll("div[data-i]");
+    if (!rows.length) return;
+    sug.on = (sug.on + d + rows.length) % rows.length;
+    Array.prototype.forEach.call(rows, function (c, i) { c.className = i === sug.on ? "on" : ""; });
+    rows[sug.on].scrollIntoView({ block: "nearest" });
   }
 
   function attachSuggest(el) {
