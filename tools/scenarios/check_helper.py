@@ -186,7 +186,7 @@ with sync_playwright() as pw:
     vis3 = fr3.evaluate("Array.from(document.querySelectorAll('.geDiagramContainer foreignObject, .geDiagramContainer text')).map(e => e.textContent.trim()).filter(Boolean)")
     tmsg = pg.inner_text("#toast") if pg.is_visible("#toast") else ""
     check("Auto Pick Cables labels both unlabelled cables visibly & keeps wirable combo",
-          "EVF640" in vis3 and "EVC013" in vis3 and any("EVC810" in t for t in vis3) and "Auto-picked 2 cables" in tmsg,
+          "EVCA42" in vis3 and "EVC013" in vis3 and any("EVC810" in t for t in vis3) and "Auto-picked 2 cables" in tmsg,
           (vis3, tmsg))
     print("  Auto Pick toast:", tmsg.replace("\n", " | ").replace("\u2194", "<->").replace("\u2192", "->").replace("\u00b7", "-"))
 

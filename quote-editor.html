@@ -5,7 +5,7 @@
 <title>ifm Architecture &amp; Quote Generator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
-<script src="diagram-engine.js?v=70"></script>
+<script src="diagram-engine.js?v=71"></script>
 <style>
   :root {
     --ifm-orange: #F28C28;
@@ -164,6 +164,12 @@
     padding: 3px 10px; font-size: 11.5px; font-weight: 600; cursor: pointer; opacity: 0.92;
   }
   #btnPickCables:hover { opacity: 1; border-color: var(--ifm-orange); color: #fff; }
+  #btnAutoPickCables {
+    position: fixed; bottom: 8px; right: 208px; z-index: 54;
+    background: #202833; color: #93C5FD; border: 1px solid #3C4454; border-radius: 14px;
+    padding: 3px 10px; font-size: 11.5px; font-weight: 600; cursor: pointer; opacity: 0.92;
+  }
+  #btnAutoPickCables:hover { opacity: 1; border-color: var(--ifm-orange); color: #fff; }
   /* Pick Cables modal */
   #pcBackdrop { position: fixed; inset: 0; background: rgba(12,16,24,0.65); display: none; align-items: center; justify-content: center; z-index: 110; }
   #pcModal {
@@ -677,6 +683,7 @@
       </div>
     </div>
   </div>
+  <button type="button" id="btnAutoPickCables" title="Automatically pick matching ifm cables for every unlabelled or hinted cable on the open page (never overwrites valid part numbers)">Auto Pick Cables</button>
   <button type="button" id="btnPickCables" title="Label unlabelled or hinted cables on the open page with matching ifm cables">Pick Cables</button>
   <button type="button" id="helperToggle" title="Turn live drawing suggestions on or off">Live tips: On</button>
   <div id="pcBackdrop" role="dialog" aria-label="Pick Cables">
@@ -1181,10 +1188,12 @@
     var pdm = find(function (x) { return x.r === "pwrsplit"; });
     var hub = find(function (x) { return x.r === "hub"; });
     var plc = find(function (x) { return x.r === "plc" || x.r === "cr" || x.r === "gateway"; });
+    var wd = isWashdownDev(a) || isWashdownDev(b);
+    var wdTag = wd ? " \u00B7 Washdown/316L" : "";
     // Ethernet link
     if (col === "#5FB98E" || (m && plc) || (pair[0].r === "master" && pair[1].r === "master" && col !== "#FF0000")) {
       var needRj = (m && m.T && m.T.eth && m.T.eth.c === "RJ45") || (plc && /CONTROLLOGIX|S7|M580|BMEP/i.test(plc.l));
-      return { kind: "p", coding: needRj ? null : "D", rj45: !!needRj, title: needRj ? "Ethernet cable (M12 / RJ45)" : "Ethernet cable (D-coded patchcord)" };
+      return { kind: "p", coding: needRj ? null : "D", rj45: !!needRj, washdown: wd, title: (needRj ? "Ethernet cable (M12 / RJ45)" : "Ethernet cable (D-coded patchcord)") + wdTag };
     }
     // 24 V power link
     if (col === "#FF0000" || psu || pdm) {
@@ -1192,23 +1201,23 @@
       var tgtSock = tgt.T && (tgt.r === "hub" ? tgt.T.aux : tgt.T.pin);
       var srcSock = (psu && psu.T && psu.T.outs) || (pdm && pdm.T && pdm.T.outs) || null;
       var c = (tgtSock && tgtSock.c && tgtSock.c !== "?") ? tgtSock.c : (srcSock && srcSock.c ? srcSock.c : null);
-      if (c === "terminal") return { kind: "c", coding: null, rj45: false, title: "24 V cable (cordset for terminals)" };
+      if (c === "terminal") return { kind: "c", coding: null, rj45: false, washdown: wd, title: "24 V cable (cordset for terminals)" + wdTag };
       var srcM12 = !!(srcSock && srcSock.c && srcSock.c !== "terminal");
       if (!psu && pair[0].r === "master" && pair[1].r === "master") srcM12 = true;
-      return { kind: srcM12 ? "p" : "c", coding: c, rj45: false, title: "24 V cable (" + (c ? c + "-coded " : "") + (srcM12 ? "patchcord)" : "cordset)") };
+      return { kind: srcM12 ? "p" : "c", coding: c, rj45: false, washdown: wd, title: "24 V cable (" + (c ? c + "-coded " : "") + (srcM12 ? "patchcord)" : "cordset)") + wdTag };
     }
     // IO-Link / sensor link
     if (m && hub) {
       var hC = (hub.T && hub.T.inp && hub.T.inp.c) || "A";
       var mTerm = !!(m.T && m.T.terminals);
-      return { kind: mTerm ? "c" : "p", coding: hC, rj45: false, title: "IO-Link hub cable (" + hC + "-coded " + (mTerm ? "cordset)" : "patchcord)") };
+      return { kind: mTerm ? "c" : "p", coding: hC, rj45: false, washdown: wd, title: "IO-Link hub cable (" + hC + "-coded " + (mTerm ? "cordset)" : "patchcord)") + wdTag };
     }
     if (m) {
       var isTerm = !!(m.T && m.T.terminals);
-      return { kind: isTerm ? "c" : "p", coding: "A", rj45: false, title: (isTerm ? "Sensor cordset (A-coded, terminals)" : "IO-Link / sensor patchcord (A-coded)") };
+      return { kind: isTerm ? "c" : "p", coding: "A", rj45: false, washdown: wd, title: (isTerm ? "Sensor cordset (A-coded, terminals)" : "IO-Link / sensor patchcord (A-coded)") + wdTag };
     }
-    if (hub) return { kind: "p", coding: "A", rj45: false, title: "Sensor patchcord (A-coded)" };
-    return { kind: "p", coding: "A", rj45: false, title: "M12 patchcord (A-coded)" };
+    if (hub) return { kind: "p", coding: "A", rj45: false, washdown: wd, title: "Sensor patchcord (A-coded)" + wdTag };
+    return { kind: "p", coding: "A", rj45: false, washdown: wd, title: "M12 patchcord (A-coded)" + wdTag };
   }
 
   // Return matching cables for a link spec; if hintText is given (e.g. "2m", "5m PUR", "EVC", "?"), filter by it too.
@@ -1221,8 +1230,9 @@
     var lm = q.match(/(?:^|\s)(\d+(?:\.\d+)?) m(?:\s|$)/);
     if (lm) { wantLen = parseFloat(lm[1]); q = q.replace(lm[0], " "); }
     var words = q.split(/\s+/).filter(Boolean);
-    var out = [], seenLen = {}, fallback = [], stdByLen = {};
-    var STD_LENS = [2, 5, 10];
+    // rank matching cables by environment (washdown/316L/EPDM vs industrial) before picking default 2/5/10 m lengths
+    var scored = [];
+    var fallback = [];
     for (var i = 0; i < cidx.list.length; i++) {
       var r = cidx.list[i];
       if (spec.kind && r[4] !== spec.kind) continue;
@@ -1236,15 +1246,21 @@
       if (wantLen !== null && r[2] !== wantLen) continue;
       if (words.length) {
         var hay = (r[0] + " " + desc).toLowerCase();
-        var ok = words.every(function (w) { return hay.indexOf(w) >= 0; });
-        if (!ok) continue;
+        if (!words.every(function (w) { return hay.indexOf(w) >= 0; })) continue;
       } else if (!maxCount && (!r[2] || r[2] < 1 || r[2] > 10)) continue;
-      if (maxCount) { out.push(r); if (out.length >= limit) break; }
+      scored.push({ r: r, sc: specEnvScore(r[0], !!spec.washdown), idx: i });
+    }
+    scored.sort(function (a, b) { return (b.sc - a.sc) || (a.idx - b.idx); });
+    var out = [], seenLen = {}, stdByLen = {};
+    var STD_LENS = [2, 5, 10];
+    for (var j = 0; j < scored.length; j++) {
+      var rr = scored[j].r;
+      if (maxCount) { out.push(rr); if (out.length >= limit) break; }
       else {
-        if (wantLen === null && STD_LENS.indexOf(r[2]) >= 0 && !stdByLen[r[2]]) stdByLen[r[2]] = r;
-        if (wantLen === null && seenLen[r[2]]) continue;
-        seenLen[r[2]] = true;
-        out.push(r);
+        if (wantLen === null && STD_LENS.indexOf(rr[2]) >= 0 && !stdByLen[rr[2]]) stdByLen[rr[2]] = rr;
+        if (wantLen === null && seenLen[rr[2]]) continue;
+        seenLen[rr[2]] = true;
+        out.push(rr);
       }
     }
     if (!maxCount && wantLen === null && !words.length) {
@@ -1357,13 +1373,14 @@
           inp.setAttribute("autocomplete", "off");
           inp.placeholder = "Type a part number or words (e.g. 5m PUR, EVC, EVF), or click for suggestions";
           // attach the row's exact socket coding spec so the shared autocomplete filters to matching cables
-          inp._pcSpec = { kinds: row.spec.kind ? [row.spec.kind] : null, coding: row.spec.coding || null, rj45: !!row.spec.rj45, label: row.spec.title };
+          inp._pcSpec = { kinds: row.spec.kind ? [row.spec.kind] : null, coding: row.spec.coding || null, rj45: !!row.spec.rj45, washdown: !!row.spec.washdown, label: row.spec.title };
           var hintEl = document.createElement("div"); hintEl.className = "pcHint";
           function syncHint() {
             var v = inp.value.trim().toUpperCase().replace(/\s+/g, "");
             if (!v) { hintEl.textContent = "Leave blank to skip."; return; }
             var rec = cidx.map[v];
-            hintEl.textContent = rec ? (cableShortDesc([v, rec.d, rec.len, rec.price, rec.kind]) + (rec.price ? " \u2014 $" + rec.price.toFixed(2) : "")) : "Custom text / combo (kept as typed)";
+            var bg = rec ? specBadges(v) : "";
+            hintEl.textContent = rec ? (cableShortDesc([v, rec.d, rec.len, rec.price, rec.kind]) + (bg ? " · " + bg : "") + (rec.price ? " \u2014 $" + rec.price.toFixed(2) : "")) : "Custom text / combo (kept as typed)";
           }
           if (row.hint && row.opts[0]) inp.value = row.opts[0][0];
           inp.addEventListener("input", syncHint);
@@ -1381,6 +1398,34 @@
   document.getElementById("btnPickCables").addEventListener("click", function () {
     if (!ready) { toast("Editor still loading, try again in a moment.", "error"); return; }
     pendingExportMode = "pickcables";
+    post({ action: "export", format: "xml" });
+  });
+  // Auto Pick Cables: separate from Auto-Wire / Wire in Place; fills every unlabelled or hinted cable (never overwrites valid ones)
+  function autoPickCables(xml) {
+    pcXml = xml;
+    Promise.all([fetchCatalogIndex().catch(function () { return null; }), fetchCablesIndex().catch(function () { return null; })]).then(function (rs) {
+      var cidx = rs[1];
+      if (!cidx) { toast("Could not load cables-index.json.", "error", 5000); return; }
+      var rows = collectPageCables(xml, cidx);
+      if (!rows.length) { pcXml = ""; toast("Every cable on the open page already has a valid ifm part number.", "success", 3500); return; }
+      var updates = [], notes = [];
+      rows.forEach(function (row) {
+        // Respect any typed hint (e.g. "5m"); otherwise default to standard 2 m
+        var best = row.hint ? helperPickCables(cidx, row.spec, row.hint, 1)[0] : helperPickCables(cidx, row.spec, "2m", 1)[0];
+        if (!best) best = helperPickCables(cidx, row.spec, "", 1)[0];
+        if (!best) return;
+        updates.push({ id: row.id, pn: best[0] });
+        var bg = specBadges(best[0]);
+        notes.push(row.from + " \u2194 " + row.to + " \u2192 " + best[0] + " (" + row.spec.title + (bg ? " · " + bg : "") + ")");
+      });
+      if (!updates.length) { pcXml = ""; toast("No matching cables found for the unlabelled edges.", "warn", 4500); return; }
+      applyCableLabels(updates);
+      toast("Auto-picked " + updates.length + " cable" + (updates.length === 1 ? "" : "s") + " (existing valid labels kept).\n" + notes.join("\n"), "success", 8000);
+    });
+  }
+  document.getElementById("btnAutoPickCables").addEventListener("click", function () {
+    if (!ready) { toast("Editor still loading, try again in a moment.", "error"); return; }
+    pendingExportMode = "autopickcables";
     post({ action: "export", format: "xml" });
   });
   document.getElementById("pcClose").addEventListener("click", function () { hideSuggest(); pcBackdrop.style.display = "none"; });
@@ -1482,13 +1527,14 @@
         var btns2 = document.getElementById("helperBtns"); btns2.innerHTML = "";
         picks.forEach(function (r) {
           var opt = document.createElement("button"); opt.type = "button"; opt.className = "hOpt";
-          opt.innerHTML = '<span class="hPn">' + htmlEsc(r[0]) + '</span><span class="hMeta">' + htmlEsc(cableShortDesc(r)) + '</span><span class="hPr">' + (r[3] ? "$" + r[3].toFixed(2) : "") + '</span>';
+          var obg = specBadges(r[0]);
+          opt.innerHTML = '<span class="hPn">' + htmlEsc(r[0]) + '</span><span class="hMeta">' + htmlEsc(cableShortDesc(r) + (obg ? " · " + obg : "")) + '</span><span class="hPr">' + (r[3] ? "$" + r[3].toFixed(2) : "") + '</span>';
           opt.addEventListener("click", (function (pn) { return function () { applyCableLabel(eid, pn); }; })(r[0]));
           btns2.appendChild(opt);
         });
         helperEdgeId = eid;
         helperInput.value = lbl || "";
-        helperInput._pcSpec = { kinds: spec.kind ? [spec.kind] : null, coding: spec.coding || null, rj45: !!spec.rj45, label: spec.title };
+        helperInput._pcSpec = { kinds: spec.kind ? [spec.kind] : null, coding: spec.coding || null, rj45: !!spec.rj45, washdown: !!spec.washdown, label: spec.title };
         if (!helperInput._sugAttached) { attachSuggest(helperInput); helperInput._sugAttached = true; }
         helperCustom.classList.add("on");
         helperCard.style.display = "block";
@@ -1656,6 +1702,9 @@
       } else if (pendingExportMode === "pickcables") {
         pendingExportMode = "quote";
         openPickCables(msg.xml);
+      } else if (pendingExportMode === "autopickcables") {
+        pendingExportMode = "quote";
+        autoPickCables(msg.xml);
       } else if (pendingExportMode === "quickbuild-append") {
         pendingExportMode = "quote";
         var specToRun = pendingQuickBuildSpec;
@@ -3034,10 +3083,40 @@
         if (typeof Engine !== "undefined" && Engine.setPortTable) Engine.setPortTable(portTableCache);
         return idx;
       });
+    }).then(function (idx) {
+      // specs-index.json: real ifm.com environment/rating flags (IP, washdown, 316L, EPDM, drag-chain, shielded, A, wire)
+      var surl = (location.protocol === "http:" || location.protocol === "https:") ? "specs-index.json" : (BASE_URL + "specs-index.json");
+      return fetch(surl).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; }).then(function (s) {
+        specsCache = (s && s.p) || {};
+        return idx;
+      });
     });
   }
 
-  var cablesCache = null, partsCache = null, portTableCache = {};
+  var cablesCache = null, partsCache = null, portTableCache = {}, specsCache = {};
+  function specOf(pn) { return specsCache[String(pn || "").toUpperCase().replace(/\s+/g, "")] || null; }
+  function isWashdownDev(pn) { var s = specOf(pn); return !!(s && (s.env === "w" || s.ss || s.ep)); }
+  function specEnvScore(pn, wantWashdown) {
+    var s = specOf(pn);
+    if (!s) return 0;
+    if (wantWashdown) return (s.env === "w" ? 100 : 0) + (s.ss ? 50 : 0) + (s.ep ? 30 : 0) + (s.ip === "69K" ? 10 : 0);
+    return (s.env === "i" ? 40 : 0) + (s.env === "w" ? -20 : 0);
+  }
+  function specBadges(pn) {
+    var s = specOf(pn);
+    if (!s) return "";
+    var out = [];
+    if (s.env === "w") out.push("Washdown");
+    else if (s.env === "e") out.push("Welding");
+    if (s.ss) out.push("316L");
+    if (s.ep) out.push("EPDM");
+    if (s.ip) out.push("IP" + s.ip);
+    if (s.sh) out.push("Shielded");
+    if (s.dr) out.push("Drag");
+    if (s.a != null) out.push(s.a + " A");
+    if (s.w) out.push(s.w.replace("x", "\u00D7"));
+    return out.join(" \u00B7 ");
+  }
   // parts-index.json: { asof, p: { SKU: [description, US list price or 0] } } for every part in the libraries
   function fetchPartsIndex() {
     if (partsCache) return Promise.resolve(partsCache);
@@ -4318,15 +4397,16 @@
     if (T) {
       if (T.t === "master" || T.t === "fbio" || T.t === "switch") {
         if (idx === 0) {
-          if (T.eth && T.eth.c === "RJ45") return { kinds: ["p"], coding: null, rj45: true, label: "Ethernet (RJ45)" };
-          if (T.eth && T.eth.c) return { kinds: ["p"], coding: T.eth.c, rj45: false, label: "Ethernet (" + T.eth.c + "-coded)" };
-          return { kinds: ["p"], coding: "D", rj45: false, label: "Ethernet (D-coded)" };
+          var cwd = isWashdownDev(pn), cwt = cwd ? " \u00B7 Washdown/316L" : "";
+          if (T.eth && T.eth.c === "RJ45") return { kinds: ["p"], coding: null, rj45: true, washdown: cwd, label: "Ethernet (RJ45)" + cwt };
+          if (T.eth && T.eth.c) return { kinds: ["p"], coding: T.eth.c, rj45: false, washdown: cwd, label: "Ethernet (" + T.eth.c + "-coded)" + cwt };
+          return { kinds: ["p"], coding: "D", rj45: false, washdown: cwd, label: "Ethernet (D-coded)" + cwt };
         }
-        if (T.pin && T.pin.c === "terminal") return { kinds: ["c"], coding: null, rj45: false, label: "24 V cordset (terminals)" };
+        if (T.pin && T.pin.c === "terminal") return { kinds: ["c"], coding: null, rj45: false, washdown: isWashdownDev(pn), label: "24 V cordset (terminals)" };
         if (T.pin && T.pin.c) {
-          var pk = psuOutKind();
-          if (pk) return { kinds: [pk.kind], coding: T.pin.c, rj45: false, label: "24 V (" + T.pin.c + "-coded " + pk.label + ")" };
-          return { kinds: ["p", "c"], coding: T.pin.c, rj45: false, label: "24 V (" + T.pin.c + "-coded)" };
+          var pk = psuOutKind(), pwd = isWashdownDev(pn), pwt = pwd ? " \u00B7 Washdown/316L" : "";
+          if (pk) return { kinds: [pk.kind], coding: T.pin.c, rj45: false, washdown: pwd, label: "24 V (" + T.pin.c + "-coded " + pk.label + ")" + pwt };
+          return { kinds: ["p", "c"], coding: T.pin.c, rj45: false, washdown: pwd, label: "24 V (" + T.pin.c + "-coded)" + pwt };
         }
       } else if (T.t === "hub") {
         if (idx === 0) return { kinds: ["p"], coding: (T.inp && T.inp.c) || "A", rj45: false, label: "IO-Link (" + ((T.inp && T.inp.c) || "A") + "-coded patchcord)" };
@@ -4389,10 +4469,14 @@
     // always prefer cables that fit the socket context (even when typing "E" — almost every ifm cable starts with E);
     // fall back to unfiltered matches only if nothing fits
     var fitted = fitPn.concat(fitFirst);
+    if (ctx && ctx.washdown !== undefined && fitted.length > 1) {
+      fitted.sort(function (a, b) { return specEnvScore(b[0], !!ctx.washdown) - specEnvScore(a[0], !!ctx.washdown); });
+    }
     var usedFilter = !!ctx && fitted.length > 0;
     var chosen = usedFilter ? fitted : pnFirst.concat(rest);
     var items = chosen.slice(0, 8).map(function (r) {
-      return { val: r[0], desc: r[1] + (r[3] ? " - $" + r[3].toFixed(2) : "") };
+      var bg = specBadges(r[0]);
+      return { val: r[0], desc: r[1] + (bg ? " [" + bg + "]" : "") + (r[3] ? " - $" + r[3].toFixed(2) : "") };
     });
     items._filterLabel = usedFilter ? ctx.label : "";
     return items;
