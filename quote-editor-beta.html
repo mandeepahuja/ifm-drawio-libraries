@@ -6,7 +6,7 @@
 <title>BETA - ifm Architecture &amp; Quote Generator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
-<script src="diagram-engine-v2.js?v=76"></script>
+<script src="diagram-engine-v2.js?v=77"></script>
 <style>
   :root {
     --ifm-orange: #F28C28;
@@ -2745,6 +2745,39 @@
         return;
       }
       if (!e.label && (e.kind === "eth" || e.kind === "pwr" || e.kind === "io" || e.kind === "sio")) unlabelled++;
+      // Check labelled cable coding directly against source/target output sockets (catches e.g. A-coded E70450 plugged into L-coded DN4237 even when the other end like CR1204 has no port table)
+      if (e.label && cablesCache && cablesCache.map && (e.kind === "pwr" || (a && (a.role === "psu" || a.role === "pwrsplit")) || (b && (b.role === "psu" || b.role === "pwrsplit")))) {
+        var cLinks = cablesFromLabel(e.label, cablesCache);
+        [[a, b], [b, a]].forEach(function (pair) {
+          var dev = pair[0], other = pair[1];
+          if (!dev) return;
+          var Td = Engine.tableFor ? Engine.tableFor(dev.label.toUpperCase()) : null;
+          if (!Td) return;
+          var allowed = [], sockName = "";
+          if (Td.t === "psu" && Td.outs && Td.outs.c && Td.outs.c !== "?" && Td.outs.c !== "terminal") {
+            allowed = [Td.outs.c]; sockName = "24 V outputs";
+          } else if (Td.t === "pdm") {
+            var oT = other && Engine.tableFor ? Engine.tableFor(other.label.toUpperCase()) : null;
+            if (oT && oT.t === "psu") {
+              if (Td.pin && Td.pin.c && Td.pin.c !== "?" && Td.pin.c !== "terminal") { allowed = [Td.pin.c]; sockName = "24 V input"; }
+            } else {
+              if (Td.outs && Td.outs.c && Td.outs.c !== "?" && Td.outs.c !== "terminal") allowed.push(Td.outs.c);
+              if (Td.thru && Td.thru.c && Td.thru.c !== "?" && Td.thru.c !== "terminal" && allowed.indexOf(Td.thru.c) < 0) allowed.push(Td.thru.c);
+              sockName = "outputs";
+            }
+          }
+          if (!allowed.length) return;
+          cLinks.forEach(function (p) {
+            var cod = cableCodings(p.rec);
+            if (cod.length && !cod.some(function (x) { return allowed.indexOf(x) >= 0; })) {
+              var hint = allowed.indexOf("L") >= 0 && cod.indexOf("A") >= 0
+                ? " Use an L-coded to A-coded power splitter (e.g. 818405 or 818182), or an A-coded supply (e.g. DN4218)."
+                : " Use a cable with " + allowed.join("/") + "-coded connectors.";
+              add(p.pn + " has " + cod.join("/") + "-coded connectors, but the " + sockName + " of " + nameOf(dev) + " " + (sockName === "24 V input" ? "is" : "are") + " " + allowed.join("/") + "-coded." + hint, dev.b);
+            }
+          });
+        });
+      }
       [[a, true], [b, false]].forEach(function (x) {
         var d = x[0];
         if (!d || !SOCKETED[d.role] || !d.pts.length) return;
@@ -2919,7 +2952,30 @@
       if (link.length) child.cables[c.kind === "pwr" ? 1 : 0] = child.cables[c.kind === "pwr" ? 1 : 0].concat(link);
     });
     items.forEach(function (it) { if (!it.cables[0].length && !it.cables[1].length) it.cables = null; });
-    return wiringWarnings(items);
+    var warns = wiringWarnings(items);
+    // Also check 24 V cable coding against the SOURCE socket (PSU outputs, PDM input/outputs), so cables to devices without a port table (e.g. CR1204 + E70450) are caught
+    plan.cables.forEach(function (c) {
+      if (c.kind !== "pwr" || !c.label || !cablesCache) return;
+      var src = plan.nodes.filter(function (n) { return n.id === c.src; })[0];
+      var Ts = src && Engine.tableFor ? Engine.tableFor(String(src.label || "").toUpperCase()) : null;
+      if (!Ts) return;
+      var allowed = [];
+      if (Ts.t === "psu" && Ts.outs && Ts.outs.c && Ts.outs.c !== "?" && Ts.outs.c !== "terminal") allowed = [Ts.outs.c];
+      else if (Ts.t === "pdm") {
+        if (Ts.outs && Ts.outs.c && Ts.outs.c !== "?" && Ts.outs.c !== "terminal") allowed.push(Ts.outs.c);
+        if (Ts.thru && Ts.thru.c && Ts.thru.c !== "?" && Ts.thru.c !== "terminal" && allowed.indexOf(Ts.thru.c) < 0) allowed.push(Ts.thru.c);
+      } else if (Ts.pout && Ts.pout.c && Ts.pout.c !== "?" && Ts.pout.c !== "terminal") allowed = [Ts.pout.c];
+      if (!allowed.length) return;
+      cablesFromLabel(c.label, cablesCache).forEach(function (p) {
+        var cod = cableCodings(p.rec);
+        if (cod.length && !cod.some(function (x) { return allowed.indexOf(x) >= 0; })) {
+          var w = p.pn + " has " + cod.join("/") + "-coded connectors, but the 24 V outputs of " + src.label + " are " + allowed.join("/") + "-coded." +
+            (allowed.indexOf("L") >= 0 && cod.indexOf("A") >= 0 ? " Use an L-coded to A-coded power splitter (e.g. 818405 or 818182), or an A-coded supply (e.g. DN4218)." : " Use a cable with " + allowed.join("/") + "-coded connectors.");
+          if (warns.indexOf(w) < 0) warns.push(w);
+        }
+      });
+    });
+    return warns;
   }
 
   // The legend of a diagram made by Quick Build: a colour sample (a line, id lg0 ... lg3) left of each text. Auto-Wire used to delete the lines with the cables;

@@ -153,6 +153,18 @@ with sync_playwright() as pw:
     pg.wait_for_timeout(2000)
     wt = pg.inner_text("#toast")
     check("UserObject-wrapped labelled cables are recognized (not flagged unlabelled)", "no part number" not in wt and "no problems found" in wt, wt[:300])
+
+    # regression: A-coded E70450 plugged directly into L-coded DN4237 (even when CR1204 has no port table)
+    E70450_BAD = page([
+        dev("psu", "DN4237", "DN4237", 40, 200),
+        dev("cr", "CR1204", "AE2400", 300, 200),
+        '<UserObject id="ep1" label="E70450" tooltip="test"><mxCell style="strokeColor=#FF0000;exitX=%.3f;exitY=%.3f;entryX=%.3f;entryY=%.3f;" edge="1" parent="1" source="psu" target="cr"><mxGeometry relative="1" as="geometry"/></mxCell></UserObject>' % (P("DN4237", 2) + P("AE2400", 0)),
+    ])
+    pg.evaluate("document.getElementById('toast').style.display = 'none'")
+    pg.evaluate("(x) => window.__check(x)", E70450_BAD)
+    pg.wait_for_timeout(2000)
+    et = pg.inner_text("#toast")
+    check("finds: A-coded E70450 plugged into L-coded DN4237", "E70450 has A-coded connectors" in et and "DN4237 are L-coded" in et, et[:400])
     br.close()
 
 print("\n%d problems" % bad)
