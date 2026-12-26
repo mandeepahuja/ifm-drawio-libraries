@@ -6,7 +6,7 @@
 <title>BETA - ifm Architecture &amp; Quote Generator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
-<script src="diagram-engine-v2.js?v=72"></script>
+<script src="diagram-engine-v2.js?v=73"></script>
 <style>
   :root {
     --ifm-orange: #F28C28;
@@ -165,6 +165,12 @@
     padding: 3px 10px; font-size: 11.5px; font-weight: 600; cursor: pointer; opacity: 0.92;
   }
   #btnPickCables:hover { opacity: 1; border-color: var(--ifm-orange); color: #fff; }
+  #btnAutoPickCables {
+    position: fixed; bottom: 8px; right: 208px; z-index: 54;
+    background: #202833; color: #93C5FD; border: 1px solid #3C4454; border-radius: 14px;
+    padding: 3px 10px; font-size: 11.5px; font-weight: 600; cursor: pointer; opacity: 0.92;
+  }
+  #btnAutoPickCables:hover { opacity: 1; border-color: var(--ifm-orange); color: #fff; }
   /* Pick Cables modal */
   #pcBackdrop { position: fixed; inset: 0; background: rgba(12,16,24,0.65); display: none; align-items: center; justify-content: center; z-index: 110; }
   #pcModal {
@@ -678,6 +684,7 @@
       </div>
     </div>
   </div>
+  <button type="button" id="btnAutoPickCables" title="Automatically pick matching ifm cables for every unlabelled or hinted cable on the open page (never overwrites valid part numbers)">Auto Pick Cables</button>
   <button type="button" id="btnPickCables" title="Label unlabelled or hinted cables on the open page with matching ifm cables">Pick Cables</button>
   <button type="button" id="helperToggle" title="Turn live drawing suggestions on or off">Live tips: On</button>
   <div id="pcBackdrop" role="dialog" aria-label="Pick Cables">
@@ -1394,6 +1401,34 @@
     pendingExportMode = "pickcables";
     post({ action: "export", format: "xml" });
   });
+  // Auto Pick Cables: separate from Auto-Wire / Wire in Place; fills every unlabelled or hinted cable (never overwrites valid ones)
+  function autoPickCables(xml) {
+    pcXml = xml;
+    Promise.all([fetchCatalogIndex().catch(function () { return null; }), fetchCablesIndex().catch(function () { return null; })]).then(function (rs) {
+      var cidx = rs[1];
+      if (!cidx) { toast("Could not load cables-index.json.", "error", 5000); return; }
+      var rows = collectPageCables(xml, cidx);
+      if (!rows.length) { pcXml = ""; toast("Every cable on the open page already has a valid ifm part number.", "success", 3500); return; }
+      var updates = [], notes = [];
+      rows.forEach(function (row) {
+        // Respect any typed hint (e.g. "5m"); otherwise default to standard 2 m
+        var best = row.hint ? helperPickCables(cidx, row.spec, row.hint, 1)[0] : helperPickCables(cidx, row.spec, "2m", 1)[0];
+        if (!best) best = helperPickCables(cidx, row.spec, "", 1)[0];
+        if (!best) return;
+        updates.push({ id: row.id, pn: best[0] });
+        var bg = specBadges(best[0]);
+        notes.push(row.from + " \u2194 " + row.to + " \u2192 " + best[0] + " (" + row.spec.title + (bg ? " · " + bg : "") + ")");
+      });
+      if (!updates.length) { pcXml = ""; toast("No matching cables found for the unlabelled edges.", "warn", 4500); return; }
+      applyCableLabels(updates);
+      toast("Auto-picked " + updates.length + " cable" + (updates.length === 1 ? "" : "s") + " (existing valid labels kept).\n" + notes.join("\n"), "success", 8000);
+    });
+  }
+  document.getElementById("btnAutoPickCables").addEventListener("click", function () {
+    if (!ready) { toast("Editor still loading, try again in a moment.", "error"); return; }
+    pendingExportMode = "autopickcables";
+    post({ action: "export", format: "xml" });
+  });
   document.getElementById("pcClose").addEventListener("click", function () { hideSuggest(); pcBackdrop.style.display = "none"; });
   document.getElementById("pcCancel").addEventListener("click", function () { hideSuggest(); pcBackdrop.style.display = "none"; });
   Array.prototype.forEach.call(document.querySelectorAll("#pcModal .pcDef button"), function (b) {
@@ -1668,6 +1703,9 @@
       } else if (pendingExportMode === "pickcables") {
         pendingExportMode = "quote";
         openPickCables(msg.xml);
+      } else if (pendingExportMode === "autopickcables") {
+        pendingExportMode = "quote";
+        autoPickCables(msg.xml);
       } else if (pendingExportMode === "quickbuild-append") {
         pendingExportMode = "quote";
         var specToRun = pendingQuickBuildSpec;

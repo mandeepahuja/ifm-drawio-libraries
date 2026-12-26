@@ -176,6 +176,20 @@ with sync_playwright() as pw:
     check("Pick Cables applies both labels visibly in draw.io", all(v in vis2 for v in chosen_vals), (chosen_vals, vis2))
     print("  Pick Cables applied:", chosen_vals)
 
+    # 6. Auto Pick Cables button: separate from Auto-Wire, picks matching cables and keeps valid wirable combo
+    pg.evaluate("x => window.__load(x)", xml4)
+    pg.wait_for_function("window.__loads >= 8", timeout=60000)
+    pg.wait_for_timeout(1200)
+    pg.click("#btnAutoPickCables")
+    pg.wait_for_timeout(2000)
+    fr3 = next(f for f in pg.frames if "diagrams.net" in f.url)
+    vis3 = fr3.evaluate("Array.from(document.querySelectorAll('.geDiagramContainer foreignObject, .geDiagramContainer text')).map(e => e.textContent.trim()).filter(Boolean)")
+    tmsg = pg.inner_text("#toast") if pg.is_visible("#toast") else ""
+    check("Auto Pick Cables labels both unlabelled cables visibly & keeps wirable combo",
+          "EVF640" in vis3 and "EVC013" in vis3 and any("EVC810" in t for t in vis3) and "Auto-picked 2 cables" in tmsg,
+          (vis3, tmsg))
+    print("  Auto Pick toast:", tmsg.replace("\n", " | ").replace("\u2194", "<->").replace("\u2192", "->").replace("\u00b7", "-"))
+
     # 5. Live tips toggle off/on
     pg.click("#helperToggle")
     check("Live tips toggle turns off", "Off" in pg.inner_text("#helperToggle") and not pg.is_visible("#helperCard"))
