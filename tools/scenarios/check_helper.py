@@ -103,10 +103,8 @@ with sync_playwright() as pw:
     pg.click("#helperBtns .hOpt >> nth=0")
     pg.wait_for_timeout(1500)
     out = export()
-    m = re.search(r'<mxCell\b[^>]*id="e1"[^>]*>', out)
-    if not m:
-        m = re.search(r'<mxCell\b[^>]*value="' + re.escape(chosen) + r'"[^>]*>', out)
-    check(f"clicking {chosen} labels edge e1 in draw.io", bool(m) and chosen in m.group(0), out[:400])
+    m = re.search(r'<(?:UserObject|mxCell)\b[^>]*\b(?:value|label)="' + re.escape(chosen) + r'"[^>]*>', out)
+    check(f"clicking {chosen} labels edge e1 in draw.io", bool(m) and 'id="e1"' in m.group(0), out[:400])
 
     # 3. AL1422 + PN2094 cable with hint "5m" -> suggests 5 m A-coded patchcords and replaces the hint visibly
     xml2 = wrap(dev("m1", "AL1422", 320, 140, 70, 240) + dev("s1", "PN2094", 540, 260, 40, 100) +
@@ -189,6 +187,11 @@ with sync_playwright() as pw:
           "EVCA42" in vis3 and "EVC013" in vis3 and any("EVC810" in t for t in vis3) and "Auto-picked 2 cables" in tmsg,
           (vis3, tmsg))
     print("  Auto Pick toast:", tmsg.replace("\n", " | ").replace("\u2194", "<->").replace("\u2192", "->").replace("\u00b7", "-"))
+    # Verify native draw.io hover tooltip (<UserObject tooltip="...">) was written on labelled cables
+    tip_xml = export()
+    check("labelled cable EVC013 has native draw.io tooltip with description, specs & price",
+          "<UserObject" in tip_xml and 'label="EVC013"' in tip_xml and "tooltip=" in tip_xml and "2 m PUR-Cable" in tip_xml and "US list:" in tip_xml,
+          tip_xml[:500])
 
     # 5. Live tips toggle off/on
     pg.click("#helperToggle")

@@ -6,7 +6,7 @@
 <title>BETA - ifm Architecture &amp; Quote Generator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
-<script src="diagram-engine-v2.js?v=73"></script>
+<script src="diagram-engine-v2.js?v=74"></script>
 <style>
   :root {
     --ifm-orange: #F28C28;
@@ -1274,16 +1274,70 @@
     return out.slice(0, limit);
   }
 
+  // Build a plain-text hover tooltip for a labelled cable (description, length, specs, US list price).
+  function cableTooltip(label) {
+    if (!label || !cablesCache || !cablesCache.map) return "";
+    var raw = stripHtmlText(String(label).replace(/<br\s*\/?>/gi, "\n")).trim();
+    if (!raw) return "";
+    var parts = raw.split(/[\n+]+/).map(function (s) { return s.trim(); }).filter(Boolean);
+    var lines = [], found = 0;
+    parts.forEach(function (part) {
+      var mLen = /\(([\d.,]+)\s*m\)/i.exec(part);
+      var pn = part.replace(/\(.*?\)/g, "").trim().toUpperCase();
+      var rec = cablesCache.map[pn];
+      if (!rec) return;
+      found++;
+      var head = rec.d + (mLen ? " (" + mLen[1] + " m)" : "");
+      var bg = specBadges(pn);
+      var line = pn + " \u2014 " + head;
+      if (bg) line += "\n" + bg;
+      if (rec.price) line += "\nUS list: $" + Number(rec.price).toFixed(2);
+      lines.push(line);
+    });
+    return found ? lines.join("\n\n") : "";
+  }
+  function cellWrap(c) { var p = c && c.parentNode; return p && /^(?:object|UserObject)$/i.test(p.nodeName) ? p : c; }
+  function edgeIdOf(c) { var w = cellWrap(c); return (w && w.getAttribute("id")) || (c && c.getAttribute("id")) || ""; }
+  function edgeRawLabel(c) {
+    var w = cellWrap(c);
+    var v = (w !== c ? (w.getAttribute("label") || "") : (c.getAttribute("value") || ""));
+    return stripHtmlText(v.replace(/<br\s*\/?>/gi, "\n")).trim();
+  }
+  function setEdgeLabelAndTooltip(doc, c, pn) {
+    var tip = cableTooltip(pn), w = cellWrap(c);
+    var st = c.getAttribute("style") || "";
+    if (!/labelBackgroundColor=/i.test(st)) {
+      if (st && !/;$/.test(st)) st += ";";
+      st += CABLE_LABEL_STYLE;
+      c.setAttribute("style", st);
+    }
+    if (tip) {
+      if (w === c) {
+        var uo = doc.createElement("UserObject");
+        uo.setAttribute("id", c.getAttribute("id") || ("c" + Date.now().toString(36)));
+        uo.setAttribute("label", pn);
+        uo.setAttribute("tooltip", tip);
+        c.removeAttribute("id");
+        c.removeAttribute("value");
+        c.parentNode.replaceChild(uo, c);
+        uo.appendChild(c);
+      } else {
+        w.setAttribute("label", pn);
+        w.setAttribute("tooltip", tip);
+      }
+    } else {
+      if (w !== c) { w.setAttribute("label", pn); w.removeAttribute("tooltip"); }
+      else c.setAttribute("value", pn);
+    }
+  }
+
   function cableShortDesc(r) {
     // r[1] already includes the length (e.g. "Connection cable, 5 m PUR-Cable; ..."): avoid doubling it
     var head = String(r[1] || "").split(";")[0];
     return head.replace(/^(?:Connection cable|Female cordset|Male cordset|Jumper cable|Patchcord),?\s*/i, "").trim() || head;
   }
 
-  function rawCableLabel(cell) {
-    var v = (cell && cell.getAttribute("value")) || "";
-    return stripHtmlText(v.replace(/<br\s*\/?>/gi, "\n")).trim();
-  }
+  function rawCableLabel(cell) { return edgeRawLabel(cell); }
 
   function isKnownCableLabel(cidx, lbl) {
     if (!lbl) return false;
@@ -1302,15 +1356,9 @@
     updates.forEach(function (u) { byId[u.id] = u.pn; });
     var count = 0;
     Array.from(doc.querySelectorAll("mxCell[edge='1']")).forEach(function (c) {
-      var pn = byId[c.getAttribute("id")];
+      var pn = byId[edgeIdOf(c)];
       if (!pn) return;
-      c.setAttribute("value", pn);
-      var st = c.getAttribute("style") || "";
-      if (!/labelBackgroundColor=/i.test(st)) {
-        if (st && !/;$/.test(st)) st += ";";
-        st += CABLE_LABEL_STYLE;
-        c.setAttribute("style", st);
-      }
+      setEdgeLabelAndTooltip(doc, c, pn);
       count++;
     });
     if (!count) return;
@@ -1349,7 +1397,7 @@
       var spec = helperCableSpec(s.val, t.val, sc);
       var opts = helperPickCables(cidx, spec, lbl, 40);
       if (!opts.length) return;
-      rows.push({ id: e.getAttribute("id") || "", from: s.val, to: t.val, hint: lbl, spec: spec, opts: opts });
+      rows.push({ id: edgeIdOf(e), from: s.val, to: t.val, hint: lbl, spec: spec, opts: opts });
     });
     return rows;
   }
@@ -1511,7 +1559,7 @@
       }
       // Priority 2: unlabelled or hinted cable (e.g. "2m", "5m PUR", "EVC", "?") between two labelled devices (newest edge first)
       for (var i = edges.length - 1; i >= 0; i--) {
-        var e = edges[i], eid = e.getAttribute("id") || "", lbl = rawCableLabel(e);
+        var e = edges[i], eid = edgeIdOf(e), lbl = rawCableLabel(e);
         var s = devs[e.getAttribute("source")], t = devs[e.getAttribute("target")];
         if (!s || !t || isKnownCableLabel(cidx, lbl)) continue;
         var esig = "edge:" + eid + ":" + s.val + ">" + t.val + ":" + lbl;
@@ -2703,8 +2751,12 @@
         return '<mxPoint x="' + Math.round(p.x + (dx || 0)) + '" y="' + Math.round(p.y + (dy || 0)) + '"/>';
       }).join("") + "</Array>";
     }
-    var xml = '<mxCell id="' + id + '" value="' + escapeXmlAttr(c.label || "") + '" style="' + escapeXmlAttr(style + (c.label ? CABLE_LABEL_STYLE : "")) + '" edge="1" parent="1" source="' + c.src + '" target="' + c.tgt + '">' +
-      '<mxGeometry' + (c.labelX ? ' x="' + c.labelX.toFixed(3) + '"' : "") + ' relative="1" as="geometry">' + pts + "</mxGeometry></mxCell>";
+    var tip = c.label ? cableTooltip(c.label) : "";
+    var geoXml = '<mxGeometry' + (c.labelX ? ' x="' + c.labelX.toFixed(3) + '"' : "") + ' relative="1" as="geometry">' + pts + "</mxGeometry></mxCell>";
+    var stXml = escapeXmlAttr(style + (c.label ? CABLE_LABEL_STYLE : ""));
+    var xml = tip
+      ? '<UserObject id="' + id + '" label="' + escapeXmlAttr(c.label) + '" tooltip="' + escapeXmlAttr(tip) + '"><mxCell style="' + stXml + '" edge="1" parent="1" source="' + c.src + '" target="' + c.tgt + '">' + geoXml + "</UserObject>"
+      : '<mxCell id="' + id + '" value="' + escapeXmlAttr(c.label || "") + '" style="' + stXml + '" edge="1" parent="1" source="' + c.src + '" target="' + c.tgt + '">' + geoXml;
     var plug = makeM12PlugStyle(c.color);
     if (c.plugStart) xml += '<mxCell id="' + id + '_a" value="" style="' + plug + '" vertex="1" connectable="0" parent="' + id + '"><mxGeometry x="-1" relative="1" width="12" height="12" as="geometry"><mxPoint x="-6" y="-6" as="offset"/></mxGeometry></mxCell>';
     if (c.plugEnd) xml += '<mxCell id="' + id + '_b" value="" style="' + plug + '" vertex="1" connectable="0" parent="' + id + '"><mxGeometry x="1" relative="1" width="12" height="12" as="geometry"><mxPoint x="-6" y="-6" as="offset"/></mxGeometry></mxCell>';
@@ -2812,24 +2864,28 @@
       if (c.getAttribute("edge") !== "1") return;
       // a line attached to nothing at either end is not a cable (the colour samples of the legend, an annotation): it stays
       if (!c.getAttribute("source") && !c.getAttribute("target")) return;
-      edgeIds[c.getAttribute("id") || ""] = true;
-      var lbl = c.getAttribute("value");
+      var eid = edgeIdOf(c), ew = cellWrap(c);
+      edgeIds[eid] = true;
+      var lbl = ew !== c ? ew.getAttribute("label") : c.getAttribute("value");
       if (lbl && c.getAttribute("source") && c.getAttribute("target")) {
         // the label belongs to the kind of cable it is on (two devices can have a 24 V and an IO-Link cable between them: a supply and its master). Only the tool's
         // own cables have a colour that says their kind; a cable drawn by hand (default colour) keeps its label for whatever cable replaces it
         var stc = (c.getAttribute("style") || "").match(/strokeColor=(#[0-9A-Fa-f]{6})/), kc = stc && { "#5FB98E": "eth", "#FF0000": "pwr", "#2E2E2E": "io", "#1F6FD1": "sio" }[stc[1].toUpperCase()];
-        var kp = kc && autoEdgeId.test(c.getAttribute("id") || "") ? kc + ":" : "";
+        var kp = kc && autoEdgeId.test(eid) ? kc + ":" : "";
         cableLabels[kp + c.getAttribute("source") + "|" + c.getAttribute("target")] = lbl;
         cableLabels[kp + c.getAttribute("target") + "|" + c.getAttribute("source")] = lbl;
       }
-      if (c.getAttribute("source") && c.getAttribute("target") && !autoEdgeId.test(c.getAttribute("id") || "")) {
+      if (c.getAttribute("source") && c.getAttribute("target") && !autoEdgeId.test(eid)) {
         manualLinks.push([c.getAttribute("source"), c.getAttribute("target"), c.getAttribute("style") || ""]);
       } else if (c.getAttribute("source") && c.getAttribute("target")) {
         toolLinks[c.getAttribute("source") + "|" + c.getAttribute("target")] = true;
       }
     });
     all.forEach(function (c) {
-      if (edgeIds[c.getAttribute("id") || ""] || edgeIds[c.getAttribute("parent") || ""]) c.parentNode.removeChild(c);
+      var w = cellWrap(c), wid = (w && w.getAttribute("id")) || c.getAttribute("id") || "";
+      if (edgeIds[wid] || edgeIds[c.getAttribute("parent") || ""]) {
+        if (w && w.parentNode) w.parentNode.removeChild(w);
+      }
     });
 
     var items = [], textLabels = [];
