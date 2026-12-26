@@ -6,7 +6,7 @@
 <title>BETA - ifm Architecture &amp; Quote Generator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
-<script src="diagram-engine-v2.js?v=75"></script>
+<script src="diagram-engine-v2.js?v=76"></script>
 <style>
   :root {
     --ifm-orange: #F28C28;
@@ -170,15 +170,23 @@
   #pcBackdrop { position: fixed; inset: 0; background: rgba(12,16,24,0.65); display: none; align-items: center; justify-content: center; z-index: 110; }
   #pcModal {
     background: #1F2633; color: #F1F5F9; border: 1px solid #384357; border-top: 4px solid var(--ifm-orange);
-    border-radius: 8px; width: min(820px, calc(100vw - 32px)); max-height: min(680px, calc(100vh - 48px));
+    border-radius: 8px; width: min(920px, calc(100vw - 32px)); max-height: min(720px, calc(100vh - 48px));
     display: flex; flex-direction: column; box-shadow: 0 12px 36px rgba(0,0,0,.45); font-size: 13px; overflow: hidden;
   }
-  #pcModal .pcHead { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-bottom: 1px solid #323B4D; }
-  #pcModal .pcHead h3 { margin: 0; font-size: 15px; color: #fff; flex: 1; }
-  #pcModal .pcDef { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #CBD5E1; }
+  #pcModal .pcHead { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 12px 14px; border-bottom: 1px solid #323B4D; }
+  #pcModal .pcHead h3 { margin: 0; font-size: 15px; color: #fff; }
+  #pcModal .pcTabs { display: inline-flex; border: 1px solid #3C4454; border-radius: 5px; overflow: hidden; margin-right: auto; }
+  #pcModal .pcTabs button { background: #18202C; color: #CBD5E1; border: 0; padding: 4px 10px; font-size: 12px; font-weight: 600; cursor: pointer; }
+  #pcModal .pcTabs button.on { background: var(--ifm-orange); color: #fff; }
+  #pcModal .pcDef { display: flex; align-items: center; gap: 5px; font-size: 12px; color: #CBD5E1; }
   #pcModal .pcDef button { background: #2A313D; color: #fff; border: 1px solid #3C4454; border-radius: 4px; padding: 3px 8px; font-size: 11.5px; cursor: pointer; }
   #pcModal .pcDef button:hover { border-color: var(--ifm-orange); }
-  #pcList { overflow: auto; padding: 6px 14px; }
+  #pcModal .pcFilters { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 8px 14px; background: #18202C; border-bottom: 1px solid #323B4D; font-size: 12px; color: #CBD5E1; }
+  #pcModal .pcFilters label { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; white-space: nowrap; }
+  #pcModal .pcFilters select, #pcModal .pcFilters input[type="text"] { background: #141A22; color: #fff; border: 1px solid #3C4454; border-radius: 4px; padding: 4px 7px; font-size: 12px; }
+  #pcModal .pcFilters input[type="text"] { flex: 1; min-width: 150px; }
+  #pcModal .pcFilters input[type="checkbox"] { margin: 0; width: auto; }
+  #pcList { overflow: auto; padding: 6px 14px; flex: 1; }
   #pcModal .pcRow { display: grid; grid-template-columns: 200px 1fr; gap: 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid #2B3443; position: relative; }
   #pcModal .pcRow:last-child { border-bottom: 0; }
   #pcModal .pcFrom { font-weight: 600; color: #fff; font-size: 12.5px; }
@@ -688,6 +696,10 @@
     <div id="pcModal">
       <div class="pcHead">
         <h3>Pick Cables</h3>
+        <div class="pcTabs" role="tablist" aria-label="Which cables to show">
+          <button type="button" id="pcTabOpen" class="on" role="tab">Unlabelled</button>
+          <button type="button" id="pcTabAll" role="tab">All cables</button>
+        </div>
         <div class="pcDef">Set length:
           <button type="button" data-len="1">1 m</button>
           <button type="button" data-len="2">2 m</button>
@@ -695,6 +707,29 @@
           <button type="button" data-len="10">10 m</button>
         </div>
         <button type="button" class="tX" id="pcClose" aria-label="Close" style="background:transparent;border:0;color:#94A3B8;font-size:20px;cursor:pointer;">&times;</button>
+      </div>
+      <div class="pcFilters">
+        <label>Environment:
+          <select id="pcEnv">
+            <option value="auto">Auto (match device)</option>
+            <option value="i">Industrial</option>
+            <option value="w">Washdown / 316L</option>
+            <option value="e">Welding</option>
+          </select>
+        </label>
+        <label>Jacket:
+          <select id="pcJacket">
+            <option value="">Any</option>
+            <option value="PUR">PUR</option>
+            <option value="PVC">PVC</option>
+            <option value="MPPE">MPPE</option>
+            <option value="TPE">TPE</option>
+          </select>
+        </label>
+        <label><input type="checkbox" id="pcDrag" /> Drag chain</label>
+        <label><input type="checkbox" id="pcShield" /> Shielded</label>
+        <label><input type="checkbox" id="pcSiFree" /> Silicone-free</label>
+        <input type="text" id="pcSearch" placeholder="Filter by device or cable…" autocomplete="off" />
       </div>
       <div id="pcList"></div>
       <div class="pcFoot"><span id="pcNote"></span><button type="button" id="pcCancel">Cancel</button><button type="button" id="pcApply" class="primary">Apply selected</button></div>
@@ -1231,6 +1266,7 @@
     // rank matching cables by environment (washdown/316L/EPDM vs industrial) before picking default 2/5/10 m lengths
     var scored = [];
     var fallback = [];
+    var flt = spec.filters || null;
     for (var i = 0; i < cidx.list.length; i++) {
       var r = cidx.list[i];
       if (spec.kind && r[4] !== spec.kind) continue;
@@ -1240,13 +1276,15 @@
         var cs = cableCodings({ d: desc });
         if (!cs.length || cs.indexOf(spec.coding) < 0) continue;
       }
+      if (flt && !matchesCableFilters(r, flt)) continue;
       if (fallback.length < limit) fallback.push(r);
       if (wantLen !== null && r[2] !== wantLen) continue;
       if (words.length) {
         var hay = (r[0] + " " + desc).toLowerCase();
         if (!words.every(function (w) { return hay.indexOf(w) >= 0; })) continue;
       } else if (!maxCount && (!r[2] || r[2] < 1 || r[2] > 10)) continue;
-      scored.push({ r: r, sc: specEnvScore(r[0], !!spec.washdown), idx: i });
+      var wantWd = (flt && flt.env && flt.env !== "auto") ? (flt.env === "w") : !!spec.washdown;
+      scored.push({ r: r, sc: specEnvScore(r[0], wantWd), idx: i });
     }
     scored.sort(function (a, b) { return (b.sc - a.sc) || (a.idx - b.idx); });
     var out = [], seenLen = {}, stdByLen = {};
@@ -1370,10 +1408,41 @@
   function applyCableLabel(edgeId, pn) { applyCableLabels([{ id: edgeId, pn: pn }]); }
 
   // ---------------------------------------------------------------------
-  // Pick Cables modal: label all unlabelled or hinted cables on the open page
-  // ---------------------------------------------------------------------
-  var pcBackdrop = document.getElementById("pcBackdrop"), pcList = document.getElementById("pcList"), pcXml = "", pcRows = [];
-  function collectPageCables(xml, cidx) {
+  function matchesCableFilters(r, flt) {
+    if (!flt) return true;
+    var sp = specOf(r[0]), desc = String(r[1] || "").toUpperCase();
+    if (flt.jacket && desc.indexOf(flt.jacket) < 0) return false;
+    if (flt.env === "w" && !(sp && (sp.env === "w" || sp.ss || sp.ep))) return false;
+    if (flt.env === "e" && !(sp && sp.env === "e")) return false;
+    if (flt.env === "i" && sp && sp.env === "w") return false;
+    if (flt.drag && !(sp && sp.dr)) return false;
+    if (flt.shield && !(sp && sp.sh)) return false;
+    if (flt.siFree && !(sp && sp.sf)) return false;
+    return true;
+  }
+
+  // Pick Cables modal: view/edit unlabelled OR already-labelled cables on the open page
+  var pcBackdrop = document.getElementById("pcBackdrop"), pcList = document.getElementById("pcList");
+  var pcTabOpen = document.getElementById("pcTabOpen"), pcTabAll = document.getElementById("pcTabAll");
+  var pcEnv = document.getElementById("pcEnv"), pcJacket = document.getElementById("pcJacket");
+  var pcDrag = document.getElementById("pcDrag"), pcShield = document.getElementById("pcShield"), pcSiFree = document.getElementById("pcSiFree");
+  var pcSearch = document.getElementById("pcSearch");
+  var pcXml = "", pcAllRows = [], pcRows = [], pcShowAll = false, pcCidx = null, pcDraftVals = {};
+  function pcFilters() {
+    return { env: pcEnv.value, jacket: pcJacket.value, drag: pcDrag.checked, shield: pcShield.checked, siFree: pcSiFree.checked };
+  }
+  function pcFilterLabel(row, flt) {
+    var parts = [row.spec.title];
+    if (flt.env === "w") parts.push("Washdown/316L");
+    else if (flt.env === "e") parts.push("Welding");
+    else if (flt.env === "i") parts.push("Industrial");
+    if (flt.jacket) parts.push(flt.jacket);
+    if (flt.drag) parts.push("Drag");
+    if (flt.shield) parts.push("Shielded");
+    if (flt.siFree) parts.push("Si-free");
+    return parts.join(" \u00B7 ");
+  }
+  function collectPageCables(xml, cidx, includeLabelled) {
     var doc = new DOMParser().parseFromString(xml, "text/xml");
     var model = pageModelOf(doc, lastExportPage || 0), root = model && model.querySelector("root");
     if (!root) return [];
@@ -1389,58 +1458,101 @@
       var s = devs[e.getAttribute("source")], t = devs[e.getAttribute("target")];
       if (!s || !t) return;
       var lbl = rawCableLabel(e);
-      if (isKnownCableLabel(cidx, lbl)) return;
+      var known = isKnownCableLabel(cidx, lbl);
+      if (known && !includeLabelled) return;
       var sc = ((e.getAttribute("style") || "").match(/strokeColor=(#[0-9A-Fa-f]{6})/i) || [])[1] || "";
       var spec = helperCableSpec(s.val, t.val, sc);
-      var opts = helperPickCables(cidx, spec, lbl, 40);
-      if (!opts.length) return;
-      rows.push({ id: edgeIdOf(e), from: s.val, to: t.val, hint: lbl, spec: spec, opts: opts });
+      rows.push({ id: edgeIdOf(e), from: s.val, to: t.val, hint: known ? "" : lbl, orig: lbl, labelled: known, spec: spec });
     });
     return rows;
   }
+  function renderPickCables() {
+    var cidx = pcCidx;
+    if (!cidx) return;
+    var flt = pcFilters(), q = pcSearch.value.trim().toLowerCase();
+    var openCount = pcAllRows.filter(function (r) { return !r.labelled; }).length;
+    pcTabOpen.textContent = "Unlabelled (" + openCount + ")";
+    pcTabAll.textContent = "All cables (" + pcAllRows.length + ")";
+    pcTabOpen.classList.toggle("on", !pcShowAll);
+    pcTabAll.classList.toggle("on", pcShowAll);
+    pcRows = pcAllRows.filter(function (row) {
+      if (!pcShowAll && row.labelled) return false;
+      if (q) {
+        var cur = (pcDraftVals[row.id] != null ? pcDraftVals[row.id] : row.orig) || "";
+        var hay = (row.from + " " + row.to + " " + row.orig + " " + cur + " " + row.spec.title).toLowerCase();
+        if (hay.indexOf(q) < 0) return false;
+      }
+      return true;
+    });
+    pcList.innerHTML = "";
+    if (!pcRows.length) {
+      pcList.innerHTML = '<div class="pcEmpty">' + (!pcShowAll && openCount === 0 ? 'Every cable already has a valid part number. Switch to <b>All cables</b> to change existing ones.' : 'No cables match the current filter.') + '</div>';
+      document.getElementById("pcNote").textContent = "0 cables shown.";
+      return;
+    }
+    pcRows.forEach(function (row, idx) {
+      var div = document.createElement("div"); div.className = "pcRow";
+      var info = document.createElement("div");
+      var sub = row.spec.title + (row.hint ? ' \u00B7 hint: "' + row.hint + '"' : (row.labelled ? ' \u00B7 current: ' + row.orig.replace(/\n/g, " + ") : ""));
+      info.innerHTML = '<div class="pcFrom">' + htmlEsc(row.from + " \u2194 " + row.to) + '</div><div class="pcKind">' + htmlEsc(sub) + "</div>";
+      var wrap = document.createElement("div"); wrap.className = "pcInWrap";
+      var inp = document.createElement("input");
+      inp.type = "text"; inp.setAttribute("data-idx", idx); inp.setAttribute("data-id", row.id); inp.setAttribute("data-mode", "cable");
+      inp.setAttribute("autocomplete", "off");
+      inp.placeholder = "Type a part number or words (e.g. 5m PUR, EVC, EVF), or click for suggestions";
+      inp._pcSpec = {
+        kinds: row.spec.kind ? [row.spec.kind] : null,
+        coding: row.spec.coding || null,
+        rj45: !!row.spec.rj45,
+        washdown: flt.env === "auto" ? !!row.spec.washdown : (flt.env === "w"),
+        filters: flt,
+        label: pcFilterLabel(row, flt)
+      };
+      var hintEl = document.createElement("div"); hintEl.className = "pcHint";
+      function syncHint() {
+        var v = inp.value.trim().toUpperCase().replace(/\s+/g, "");
+        if (!v) { hintEl.textContent = row.labelled ? "Blank keeps " + row.orig.replace(/\n/g, " + ") + "." : "Leave blank to skip."; return; }
+        var rec = cidx.map[v];
+        var bg = rec ? specBadges(v) : "";
+        hintEl.textContent = rec ? (cableShortDesc([v, rec.d, rec.len, rec.price, rec.kind]) + (bg ? " \u00B7 " + bg : "") + (rec.price ? " \u2014 $" + rec.price.toFixed(2) : "")) : "Custom text / combo (kept as typed)";
+      }
+      if (pcDraftVals[row.id] != null) inp.value = pcDraftVals[row.id];
+      else if (row.labelled) inp.value = row.orig.replace(/\n/g, " + ");
+      else if (row.hint) {
+        var first = helperPickCables(cidx, Object.assign({}, row.spec, { filters: flt }), row.hint, 1)[0];
+        if (first) { inp.value = first[0]; pcDraftVals[row.id] = first[0]; }
+      }
+      inp.addEventListener("input", function () { pcDraftVals[row.id] = inp.value; syncHint(); });
+      attachSuggest(inp);
+      syncHint();
+      wrap.appendChild(inp); wrap.appendChild(hintEl);
+      div.appendChild(info); div.appendChild(wrap);
+      pcList.appendChild(div);
+    });
+    document.getElementById("pcNote").textContent = pcRows.length + " cable" + (pcRows.length === 1 ? "" : "s") + " shown" + (pcShowAll ? " (existing cables included — only changed rows apply)." : " without a valid part number.");
+  }
   function openPickCables(xml) {
     pcXml = xml;
+    pcDraftVals = {};
     Promise.all([fetchCatalogIndex().catch(function () { return null; }), fetchCablesIndex().catch(function () { return null; })]).then(function (rs) {
       var cidx = rs[1];
       if (!cidx) { toast("Could not load cables-index.json.", "error", 5000); return; }
-      pcRows = collectPageCables(xml, cidx);
-      pcList.innerHTML = "";
-      if (!pcRows.length) {
-        pcList.innerHTML = '<div class="pcEmpty">Every cable on the open page already has a valid ifm part number.</div>';
-        document.getElementById("pcNote").textContent = "0 cables need labels.";
-      } else {
-        pcRows.forEach(function (row, idx) {
-          var div = document.createElement("div"); div.className = "pcRow";
-          var info = document.createElement("div");
-          info.innerHTML = '<div class="pcFrom">' + htmlEsc(row.from + " \u2194 " + row.to) + '</div><div class="pcKind">' + htmlEsc(row.spec.title + (row.hint ? ' \u00B7 hint: "' + row.hint + '"' : "")) + "</div>";
-          var wrap = document.createElement("div"); wrap.className = "pcInWrap";
-          var inp = document.createElement("input");
-          inp.type = "text"; inp.setAttribute("data-idx", idx); inp.setAttribute("data-mode", "cable");
-          inp.setAttribute("autocomplete", "off");
-          inp.placeholder = "Type a part number or words (e.g. 5m PUR, EVC, EVF), or click for suggestions";
-          // attach the row's exact socket coding spec so the shared autocomplete filters to matching cables
-          inp._pcSpec = { kinds: row.spec.kind ? [row.spec.kind] : null, coding: row.spec.coding || null, rj45: !!row.spec.rj45, washdown: !!row.spec.washdown, label: row.spec.title };
-          var hintEl = document.createElement("div"); hintEl.className = "pcHint";
-          function syncHint() {
-            var v = inp.value.trim().toUpperCase().replace(/\s+/g, "");
-            if (!v) { hintEl.textContent = "Leave blank to skip."; return; }
-            var rec = cidx.map[v];
-            var bg = rec ? specBadges(v) : "";
-            hintEl.textContent = rec ? (cableShortDesc([v, rec.d, rec.len, rec.price, rec.kind]) + (bg ? " · " + bg : "") + (rec.price ? " \u2014 $" + rec.price.toFixed(2) : "")) : "Custom text / combo (kept as typed)";
-          }
-          if (row.hint && row.opts[0]) inp.value = row.opts[0][0];
-          inp.addEventListener("input", syncHint);
-          attachSuggest(inp);
-          syncHint();
-          wrap.appendChild(inp); wrap.appendChild(hintEl);
-          div.appendChild(info); div.appendChild(wrap);
-          pcList.appendChild(div);
-        });
-        document.getElementById("pcNote").textContent = pcRows.length + " cable" + (pcRows.length === 1 ? "" : "s") + " without a valid part number.";
-      }
+      pcCidx = cidx;
+      pcAllRows = collectPageCables(xml, cidx, true);
+      var hasOpen = pcAllRows.some(function (r) { return !r.labelled; });
+      // When every cable already has a valid part number, open straight onto All cables so engineers can swap any of them
+      pcShowAll = !hasOpen && pcAllRows.length > 0;
+      pcSearch.value = "";
+      renderPickCables();
       pcBackdrop.style.display = "flex";
     });
   }
+  pcTabOpen.addEventListener("click", function () { hideSuggest(); pcShowAll = false; renderPickCables(); });
+  pcTabAll.addEventListener("click", function () { hideSuggest(); pcShowAll = true; renderPickCables(); });
+  [pcEnv, pcJacket, pcDrag, pcShield, pcSiFree].forEach(function (el) {
+    el.addEventListener("change", function () { hideSuggest(); renderPickCables(); });
+  });
+  pcSearch.addEventListener("input", function () { hideSuggest(); renderPickCables(); });
   document.getElementById("btnPickCables").addEventListener("click", function () {
     if (!ready) { toast("Editor still loading, try again in a moment.", "error"); return; }
     pendingExportMode = "pickcables";
@@ -1478,28 +1590,35 @@
   document.getElementById("pcCancel").addEventListener("click", function () { hideSuggest(); pcBackdrop.style.display = "none"; });
   Array.prototype.forEach.call(document.querySelectorAll("#pcModal .pcDef button"), function (b) {
     b.addEventListener("click", function () {
-      var want = parseFloat(b.getAttribute("data-len"));
+      var want = parseFloat(b.getAttribute("data-len")), flt = pcFilters();
       fetchCablesIndex().then(function (cidx) {
+        var missed = 0;
         Array.prototype.forEach.call(pcList.querySelectorAll("input[type='text']"), function (inp) {
           var row = pcRows[parseInt(inp.getAttribute("data-idx"), 10)];
           if (!row) return;
-          var best = helperPickCables(cidx, row.spec, want + "m", 1)[0];
+          var best = helperPickCables(cidx, Object.assign({}, row.spec, { filters: flt }), want + "m", 1)[0];
           if (best && best[2] === want) {
             inp.value = best[0];
+            pcDraftVals[row.id] = best[0];
             inp.dispatchEvent(new Event("input", { bubbles: true }));
-          }
+          } else { missed++; }
         });
         hideSuggest();
+        if (missed) toast(missed + " cable" + (missed === 1 ? " had" : "s had") + " no " + want + " m match with the active filters (left unchanged).", "warn", 4000);
       });
     });
   });
   document.getElementById("pcApply").addEventListener("click", function () {
     var updates = [];
-    Array.prototype.forEach.call(pcList.querySelectorAll("input[type='text']"), function (inp) {
-      var val = inp.value.trim();
+    pcAllRows.forEach(function (row) {
+      var raw = pcDraftVals[row.id];
+      if (raw == null) return;
+      var val = raw.trim();
       if (!val) return;
-      var row = pcRows[parseInt(inp.getAttribute("data-idx"), 10)];
-      if (row) updates.push({ id: row.id, pn: val });
+      // Never overwrite an existing label when the user did not actually change it
+      var origNorm = row.orig.replace(/\n/g, " + ").trim();
+      if (row.labelled && val.toUpperCase() === origNorm.toUpperCase()) return;
+      updates.push({ id: row.id, pn: val });
     });
     hideSuggest();
     pcBackdrop.style.display = "none";
@@ -4495,11 +4614,12 @@
       if (!ctx) return false;
       if (ctx.kinds && ctx.kinds.indexOf(r[4]) < 0) return false;
       var desc = (r[1] || "");
-      if (ctx.rj45) return /rj45/i.test(desc);
-      if (ctx.coding) {
+      if (ctx.rj45) { if (!/rj45/i.test(desc)) return false; }
+      else if (ctx.coding) {
         var cs = cableCodings({ d: desc });
         if (!cs.length || cs.indexOf(ctx.coding) < 0) return false;
       }
+      if (ctx.filters && !matchesCableFilters(r, ctx.filters)) return false;
       return true;
     };
     for (var i = 0; i < cidx.list.length; i++) {

@@ -174,9 +174,35 @@ with sync_playwright() as pw:
     check("Pick Cables applies both labels visibly in draw.io", all(v in vis2 for v in chosen_vals), (chosen_vals, vis2))
     print("  Pick Cables applied:", chosen_vals)
 
-    # 6. Auto Pick Cables button: separate from Auto-Wire, picks matching cables and keeps valid wirable combo
+    # 6. Pick Cables when EVERY cable is already labelled: auto-opens "All cables" tab, filters by Environment/Jacket/device, edits existing cable
+    pg.click("#btnPickCables")
+    pg.wait_for_function("document.getElementById('pcBackdrop').style.display === 'flex'", timeout=15000)
+    all_tab_on = pg.evaluate("document.getElementById('pcTabAll').classList.contains('on')")
+    all_count = pg.evaluate("document.querySelectorAll('#pcList .pcRow').length")
+    check("Pick Cables auto-opens 'All cables' when everything is labelled", all_tab_on and all_count == 3, (all_tab_on, all_count))
+    # Filter by device name "PN2094" -> narrows to 1 row
+    pg.fill("#pcSearch", "PN2094")
+    pn_rows = pg.evaluate("document.querySelectorAll('#pcList .pcRow').length")
+    check("Pick Cables search narrows to PN2094 cable", pn_rows == 1, pn_rows)
+    # Apply Washdown / 316L + 5 m filter -> updates PN2094 cable to a washdown 5 m cable
+    pg.select_option("#pcEnv", "w")
+    pg.click("#pcModal .pcDef button[data-len='5']")
+    pg.wait_for_timeout(400)
+    wd_val = pg.input_value("#pcList .pcRow >> nth=0 >> input[type='text']")
+    wd_hint = pg.inner_text("#pcList .pcRow >> nth=0 >> .pcHint")
+    check("Pick Cables Washdown/316L + 5 m picks a washdown 5 m cable", bool(wd_val) and "Washdown" in wd_hint and "5 m" in wd_hint, (wd_val, wd_hint))
+    pg.click("#pcApply")
+    pg.wait_for_timeout(2000)
+    fr_ed = next(f for f in pg.frames if "diagrams.net" in f.url)
+    vis_ed = fr_ed.evaluate("Array.from(document.querySelectorAll('.geDiagramContainer foreignObject, .geDiagramContainer text')).map(e => e.textContent.trim()).filter(Boolean)")
+    check("Pick Cables swaps existing PN2094 cable visibly in draw.io", wd_val in vis_ed and "EVC014" not in vis_ed, (wd_val, vis_ed))
+    # Reset filters so subsequent checks start fresh
+    pg.evaluate("document.getElementById('pcEnv').value='auto'; document.getElementById('pcJacket').value=''; document.getElementById('pcDrag').checked=false; document.getElementById('pcShield').checked=false; document.getElementById('pcSiFree').checked=false; document.getElementById('pcSearch').value='';")
+
+    # 7. Auto Pick Cables button: separate from Auto-Wire, picks matching cables and keeps valid wirable combo
+    prev_l = pg.evaluate("window.__loads")
     pg.evaluate("x => window.__load(x)", xml4)
-    pg.wait_for_function("window.__loads >= 8", timeout=60000)
+    pg.wait_for_function("window.__loads > %d" % prev_l, timeout=60000)
     pg.wait_for_timeout(1200)
     pg.click("#btnAutoPickCables")
     pg.wait_for_timeout(2000)
