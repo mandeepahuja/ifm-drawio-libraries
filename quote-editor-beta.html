@@ -6,7 +6,7 @@
 <title>BETA - ifm Architecture &amp; Quote Generator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
-<script src="diagram-engine-v2.js?v=74"></script>
+<script src="diagram-engine-v2.js?v=75"></script>
 <style>
   :root {
     --ifm-orange: #F28C28;
@@ -152,25 +152,20 @@
   #helperCard .hLink { background: transparent; border: 0; color: #FFD7A8; cursor: pointer; padding: 0; font-size: 11.5px; text-decoration: underline dotted; }
   #helperCard .hAct .hMute { margin-left: auto; background: transparent; border: 0; color: #94A3B8; cursor: pointer; font-size: 11px; padding: 0; }
   #helperCard .hAct .hMute:hover { color: #fff; }
-  #helperToggle {
+  #bottomTools {
     position: fixed; bottom: 8px; right: 14px; z-index: 54;
-    background: #202833; color: #CBD5E1; border: 1px solid #3C4454; border-radius: 14px;
-    padding: 3px 10px; font-size: 11.5px; font-weight: 600; cursor: pointer; opacity: 0.88;
+    display: flex; align-items: center; gap: 6px;
   }
-  #helperToggle:hover { opacity: 1; border-color: var(--ifm-orange); color: #fff; }
+  #bottomTools button {
+    background: #202833; border: 1px solid #3C4454; border-radius: 14px;
+    padding: 3px 10px; font-size: 11.5px; font-weight: 600; cursor: pointer; opacity: 0.92;
+    white-space: nowrap;
+  }
+  #bottomTools button:hover { opacity: 1; border-color: var(--ifm-orange); color: #fff; }
+  #helperToggle { color: #CBD5E1; opacity: 0.88; }
   #helperToggle.off { opacity: 0.55; }
-  #btnPickCables {
-    position: fixed; bottom: 8px; right: 118px; z-index: 54;
-    background: #202833; color: #FFD7A8; border: 1px solid #3C4454; border-radius: 14px;
-    padding: 3px 10px; font-size: 11.5px; font-weight: 600; cursor: pointer; opacity: 0.92;
-  }
-  #btnPickCables:hover { opacity: 1; border-color: var(--ifm-orange); color: #fff; }
-  #btnAutoPickCables {
-    position: fixed; bottom: 8px; right: 208px; z-index: 54;
-    background: #202833; color: #93C5FD; border: 1px solid #3C4454; border-radius: 14px;
-    padding: 3px 10px; font-size: 11.5px; font-weight: 600; cursor: pointer; opacity: 0.92;
-  }
-  #btnAutoPickCables:hover { opacity: 1; border-color: var(--ifm-orange); color: #fff; }
+  #btnPickCables { color: #FFD7A8; }
+  #btnAutoPickCables { color: #93C5FD; }
   /* Pick Cables modal */
   #pcBackdrop { position: fixed; inset: 0; background: rgba(12,16,24,0.65); display: none; align-items: center; justify-content: center; z-index: 110; }
   #pcModal {
@@ -684,9 +679,11 @@
       </div>
     </div>
   </div>
-  <button type="button" id="btnAutoPickCables" title="Automatically pick matching ifm cables for every unlabelled or hinted cable on the open page (never overwrites valid part numbers)">Auto Pick Cables</button>
-  <button type="button" id="btnPickCables" title="Label unlabelled or hinted cables on the open page with matching ifm cables">Pick Cables</button>
-  <button type="button" id="helperToggle" title="Turn live drawing suggestions on or off">Live tips: On</button>
+  <div id="bottomTools">
+    <button type="button" id="btnAutoPickCables" title="Automatically pick matching ifm cables for every unlabelled or hinted cable on the open page (never overwrites valid part numbers)">Auto Pick Cables</button>
+    <button type="button" id="btnPickCables" title="Label unlabelled or hinted cables on the open page with matching ifm cables">Pick Cables</button>
+    <button type="button" id="helperToggle" title="Turn live drawing suggestions on or off">Live tips: On</button>
+  </div>
   <div id="pcBackdrop" role="dialog" aria-label="Pick Cables">
     <div id="pcModal">
       <div class="pcHead">
@@ -1827,7 +1824,7 @@
   }
 
   // ---------------------------------------------------------------------
-  // "Open .drawio" ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â load a local file into the embedded editor
+  // "Open .drawio" — load a local file into the embedded editor
   // ---------------------------------------------------------------------
   var fileOpen = document.getElementById("fileOpen");
   // ---------------------------------------------------------------------
@@ -1880,7 +1877,7 @@
   });
 
   // ---------------------------------------------------------------------
-  // "Export Diagram (.png)" ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â downloads a picture of the current diagram,
+  // "Export Diagram (.png)" — downloads a picture of the current diagram,
   // so it can go in an email/proposal alongside the Excel BOM.
   // ---------------------------------------------------------------------
   document.getElementById("btnExportPng").addEventListener("click", function () {
@@ -1889,7 +1886,7 @@
   });
 
   // ---------------------------------------------------------------------
-  // "Bring Cables to Front" ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â selects every edge (cable), brings them to
+  // "Bring Cables to Front" — selects every edge (cable), brings them to
   // the front of the z-order, and clears selection so an immediate
   // keypress doesn't edit/delete every cable. One-click action via
   // invokeAction (selectEdges -> toFront -> selectNone).
@@ -1976,7 +1973,7 @@
 
   function normalizePartToken(rawPart) {
     var cleaned = String(rawPart).trim()
-      .replace(/\s+[-ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã¢â‚¬Å“ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â:]\s+.*$/, "")
+      .replace(/\s+[-–—:]\s+.*$/, "")
       .replace(/\s*\([^)]*\)\s*$/, "")
       .trim();
     if (cleaned.length !== 6) return null;
@@ -2566,7 +2563,7 @@
         var s = c.getAttribute("source"), t = c.getAttribute("target");
         if (!s && !t) return;      // a line attached to nothing (the legend, an annotation) is not a cable
         var col = (st.match(/strokeColor=(#[0-9A-Fa-f]{6})/) || [])[1];
-        edges.push({ c: c, s: s, t: t, st: st, kind: col ? colKind[col.toUpperCase()] || "" : "", label: stripHtmlText(c.getAttribute("value") || "") });
+        edges.push({ c: c, s: s, t: t, st: st, kind: col ? colKind[col.toUpperCase()] || "" : "", label: edgeRawLabel(c) });
       }
     });
     // a device without a label takes the nearest free text, as Auto-Wire does
@@ -3689,7 +3686,7 @@
       if (T.cap && T.cap.ai) sg.push(T.cap.ai + " AI"); if (T.cap && T.cap.ao) sg.push(T.cap.ao + " AO");
       parts.push(T.io.n + (T.t === "master" ? " IO-Link ports" + (T.io.c === "terminal" ? " (push-in terminals)" : "") + ": " : " ports: ") + segs.join("; ") + (sg.length ? " [" + sg.join(", ") + "]" : ""));
     }
-    return parts.filter(Boolean).join(" Â· ");
+    return parts.filter(Boolean).join(" \u00B7 ");
   }
 
   // Does the cable on a link have a connector on BOTH ends? The catalog types say it: a cordset ("c") has one connector and flying leads on the other end,

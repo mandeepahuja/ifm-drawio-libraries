@@ -361,6 +361,18 @@ Arranged the page the way you want it? Click **Wire in Place** (next to Auto-Wir
 | Black | IO-Link (M12) |
 | Blue | Standard sensor: anything on a hub, and a sensor without IO-Link or a `DI` / `DO` on a master (M12) |
 
+### Picking cables and live tips (bottom right)
+
+**Auto-Wire** and **Wire in Place** never pick cables for you. Three separate buttons in the bottom-right corner help you pick and label them:
+
+- **Live tips: On/Off:** as you draw, a small card at the bottom left reacts to two things:
+  - A **family placeholder shape** (`AL14x2`, `AL42x3`, `PNxxxx`) — opens **Search Parts** in **Replace** mode and swaps the shape in place with the exact part number.
+  - An **unlabelled cable** or a **hint** you typed on a cable (`5m`, `2m PUR`, `EVC`, `?`) — shows 3 matching cables (defaulting to **2 m / 5 m / 10 m**) plus a search box where you can type any cable part number and click **Apply**.
+- **Pick Cables:** opens a list of every unlabelled or hinted cable on the open page. Each row has a searchable box filtered to cables that fit both sockets (you can also type any custom cable or wirable combo), with **1 m / 2 m / 5 m / 10 m** preset buttons at the top. Valid existing labels and wirable combos are skipped.
+- **Auto Pick Cables:** labels every unlabelled or hinted cable in one click (never overwrites valid cables), respects any typed hint (else picks **2 m**), and lists every choice and its specs in the message/bell panel.
+- **Washdown vs. industrial & hover tooltips:** when either end is a hygienic/washdown device (like `AL1423` or `AL42x3`), suggestions automatically prefer washdown / 316L stainless / EPDM cables (`EVF…`); standard devices prefer industrial cables (`EVC…`). Hover over any labelled cable on the canvas to see its description, length, ratings (`IP69K · Drag · 4 A · 4×0.34`), and US list price.
+- **In Quick Build:** typing `@` (or `|` for a master's 24 V cable) filters suggestions by both socket coding and power supply type — M12 IP67 supplies (`DN4237`, `DN4217`, `DN4218`) suggest **patchcords**, while screw-terminal supplies (`DN4012`) suggest **cordsets**.
+
 ---
 
 ## 8. Generate the quote

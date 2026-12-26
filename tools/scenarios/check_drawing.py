@@ -137,6 +137,22 @@ with sync_playwright() as pw:
         if not t.startswith("Check Drawing: no problems found"):
             clean.append("%d: %s" % (i, t[:200].replace("\n", " | ")))
     check("clean drawings: no problems on any of the %d team scenarios" % len(sc), not clean, clean)
+
+    # regression: Check Drawing must recognize cables wrapped in <UserObject label="..." tooltip="...">
+    WRAPPED = page([
+        dev("plc", "CONTROLLOGIX", "CONTROLLOGIX", 40, 120),
+        dev("psu", "DN4237", "DN4237", 40, 320),
+        dev("m1", "AL1422", "AL1422", 340, 160),
+        dev("s1", "PN2094", "PN2094", 580, 260),
+        '<UserObject id="e1" label="EVC930" tooltip="test"><mxCell style="strokeColor=#5FB98E;entryX=%.3f;entryY=%.3f;" edge="1" parent="1" source="plc" target="m1"><mxGeometry relative="1" as="geometry"/></mxCell></UserObject>' % P("AL1422", 0),
+        '<UserObject id="e2" label="EVCA42" tooltip="test"><mxCell style="strokeColor=#FF0000;exitX=%.3f;exitY=%.3f;entryX=%.3f;entryY=%.3f;" edge="1" parent="1" source="psu" target="m1"><mxGeometry relative="1" as="geometry"/></mxCell></UserObject>' % (P("DN4237", 2) + P("AL1422", 2)),
+        '<UserObject id="e3" label="EVC013" tooltip="test"><mxCell style="strokeColor=#2E2E2E;exitX=%.3f;exitY=%.3f;entryX=%.3f;entryY=%.3f;" edge="1" parent="1" source="m1" target="s1"><mxGeometry relative="1" as="geometry"/></mxCell></UserObject>' % (P("AL1422", 5) + P("PN2094", 0)),
+    ])
+    pg.evaluate("document.getElementById('toast').style.display = 'none'")
+    pg.evaluate("(x) => window.__check(x)", WRAPPED)
+    pg.wait_for_timeout(2000)
+    wt = pg.inner_text("#toast")
+    check("UserObject-wrapped labelled cables are recognized (not flagged unlabelled)", "no part number" not in wt and "no problems found" in wt, wt[:300])
     br.close()
 
 print("\n%d problems" % bad)
