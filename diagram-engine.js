@@ -2105,7 +2105,7 @@
   var GRID = 10, TURN = 40, CROSS = 400, SOFT_CROSS = 20, OVERLAP = 1500, STUB = 14, NEAR = 22, CLEAR = 8;
   // a cable running in the lane next to another cable's (10 px, so 6 px of air round a 4 px cable) or two lanes over (20 px) costs extra per cell: parallel cables
   // keep a gap where there is room. Cables of the same net (the Ethernet bus, the 24 V bus) may still share one lane, but not sit in neighbouring ones.
-  var PAR1 = 15, PAR2 = 0, AUXTOP = true, PWRNET = 2;
+  var PAR1 = 15, PAR2 = 0, PAR_IO = 6, AUXTOP = true, PWRNET = 2;
   // cost of one crossing of two cables in the layout score (the router's own CROSS is the same idea, in grid steps). A crossing is drawn as a hop (the page
   // gives every cable jumpStyle=arc), so it is a small blemish, not a fault: what it must be worth is the detour a cable would otherwise make round a device.
   var CROSS_COST = 900, LOOP_COST = 20, LOOP_MARGIN = 40, DETOUR_COST = 2, BEND_COST = 40, DETOUR_FREE = 80, BENDS_FREE = 3, ORDER_COST = 500, TIER_BONUS = 3500, TIGHT_COST = 800, TIGHT_GAP = 16, TIGHT_LEN = 30, FORCE_TOP = null;
@@ -2262,7 +2262,10 @@
           var use = nd === 0 || nd === 2 ? useH : useV, o1 = nd === 0 || nd === 2 ? W : 1;
           if (PAR1 || PAR2) {
             var inb = nd === 0 || nd === 2 ? ny : nx, lim = nd === 0 || nd === 2 ? H : W, a1 = inb - 1 >= 0 ? use[ncell - o1] : 0, b1 = inb + 1 < lim ? use[ncell + o1] : 0;
-            if (a1 || b1) { if (isTrunk(net) || (a1 && isTrunk(a1)) || (b1 && isTrunk(b1))) step += PAR1; }
+            if (a1 || b1) {
+              if (isTrunk(net) || (a1 && isTrunk(a1)) || (b1 && isTrunk(b1))) step += PAR1;
+              else if (PAR_IO && ((a1 && a1 !== net) || (b1 && b1 !== net))) step += PAR_IO;
+            }
             else {
               var a2 = inb - 2 >= 0 ? use[ncell - 2 * o1] : 0, b2 = inb + 2 < lim ? use[ncell + 2 * o1] : 0;
               if (((a2 && a2 !== net) || (b2 && b2 !== net)) && (isTrunk(net) || (a2 && isTrunk(a2)) || (b2 && isTrunk(b2)))) step += PAR2;
