@@ -6,7 +6,7 @@
 <title>BETA - ifm Architecture &amp; Quote Generator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
-<script src="diagram-engine-v2.js?v=78"></script>
+<script src="diagram-engine-v2.js?v=79"></script>
 <style>
   :root {
     --ifm-orange: #F28C28;
@@ -187,8 +187,14 @@
   #pcModal .pcFilters input[type="text"] { flex: 1; min-width: 150px; }
   #pcModal .pcFilters input[type="checkbox"] { margin: 0; width: auto; }
   #pcList { overflow: auto; padding: 6px 14px; flex: 1; }
-  #pcModal .pcRow { display: grid; grid-template-columns: 200px 1fr; gap: 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid #2B3443; position: relative; }
+  #pcModal .pcRow { display: grid; grid-template-columns: 200px auto 1fr; gap: 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid #2B3443; position: relative; }
   #pcModal .pcRow:last-child { border-bottom: 0; }
+  #pcModal .pcLenCol { display: inline-flex; align-items: center; gap: 3px; }
+  #pcModal .pcLenCol button { background: #18202C; color: #CBD5E1; border: 1px solid #3C4454; border-radius: 4px; padding: 3px 6px; font-size: 11px; font-weight: 600; cursor: pointer; min-width: 24px; }
+  #pcModal .pcLenCol button:hover { border-color: var(--ifm-orange); color: #fff; }
+  #pcModal .pcLenCol button.on { background: var(--ifm-orange); border-color: var(--ifm-orange); color: #fff; }
+  #pcModal .pcLenCol select { background: #18202C; color: #CBD5E1; border: 1px solid #3C4454; border-radius: 4px; padding: 2px 3px; font-size: 11px; cursor: pointer; max-width: 62px; }
+  #pcModal .pcLenCol select.on { border-color: var(--ifm-orange); color: #FFD7A8; }
   #pcModal .pcFrom { font-weight: 600; color: #fff; font-size: 12.5px; }
   #pcModal .pcKind { color: #94A3B8; font-size: 11.5px; margin-top: 2px; }
   #pcModal .pcInWrap { position: relative; }
@@ -700,7 +706,7 @@
           <button type="button" id="pcTabOpen" class="on" role="tab">Unlabelled</button>
           <button type="button" id="pcTabAll" role="tab">All cables</button>
         </div>
-        <div class="pcDef">Set length:
+        <div class="pcDef">Set all shown:
           <button type="button" data-len="1">1 m</button>
           <button type="button" data-len="2">2 m</button>
           <button type="button" data-len="5">5 m</button>
@@ -1564,6 +1570,17 @@
       var info = document.createElement("div");
       var sub = row.spec.title + (row.hint ? ' \u00B7 hint: "' + row.hint + '"' : (row.labelled ? ' \u00B7 current: ' + row.orig.replace(/\n/g, " + ") : ""));
       info.innerHTML = '<div class="pcFrom">' + htmlEsc(row.from + " \u2194 " + row.to) + '</div><div class="pcKind">' + htmlEsc(sub) + "</div>";
+      var lenCol = document.createElement("div"); lenCol.className = "pcLenCol";
+      var QUICK_LENS = [1, 2, 5, 10], MORE_LENS = [0.3, 0.5, 0.6, 1.5, 3, 15, 20, 25];
+      var lenBtns = [];
+      var moreSel = document.createElement("select");
+      moreSel.title = "Other cable lengths (m)";
+      var moreDef = document.createElement("option"); moreDef.value = ""; moreDef.textContent = "More";
+      moreSel.appendChild(moreDef);
+      MORE_LENS.forEach(function (lm) {
+        var mo = document.createElement("option"); mo.value = String(lm); mo.textContent = lm + " m";
+        moreSel.appendChild(mo);
+      });
       var wrap = document.createElement("div"); wrap.className = "pcInWrap";
       var inp = document.createElement("input");
       inp.type = "text"; inp.setAttribute("data-idx", idx); inp.setAttribute("data-id", row.id); inp.setAttribute("data-mode", "cable");
@@ -1578,13 +1595,45 @@
         label: pcFilterLabel(row, flt)
       };
       var hintEl = document.createElement("div"); hintEl.className = "pcHint";
+      function syncLenHighlight() {
+        var v = inp.value.trim().toUpperCase().replace(/\s+/g, ""), rec = cidx.map[v];
+        var curLen = rec && rec.len != null ? rec.len : null;
+        lenBtns.forEach(function (b) { b.classList.toggle("on", curLen === parseFloat(b.getAttribute("data-rlen"))); });
+        if (curLen != null && MORE_LENS.indexOf(curLen) >= 0) { moreSel.value = String(curLen); moreSel.classList.add("on"); }
+        else { moreSel.value = ""; moreSel.classList.remove("on"); }
+      }
       function syncHint() {
         var v = inp.value.trim().toUpperCase().replace(/\s+/g, "");
-        if (!v) { hintEl.textContent = row.labelled ? "Blank keeps " + row.orig.replace(/\n/g, " + ") + "." : "Leave blank to skip."; return; }
+        if (!v) { hintEl.textContent = row.labelled ? "Blank keeps " + row.orig.replace(/\n/g, " + ") + "." : "Leave blank to skip."; syncLenHighlight(); return; }
         var rec = cidx.map[v];
         var bg = rec ? specBadges(v) : "";
         hintEl.textContent = rec ? (cableShortDesc([v, rec.d, rec.len, rec.price, rec.kind]) + (bg ? " \u00B7 " + bg : "") + (rec.price ? " \u2014 $" + rec.price.toFixed(2) : "")) : "Custom text / combo (kept as typed)";
+        syncLenHighlight();
       }
+      function applyRowLen(want) {
+        var best = helperPickCables(cidx, Object.assign({}, row.spec, { filters: flt }), want + "m", 1)[0];
+        if (best && best[2] === want) {
+          inp.value = best[0];
+          pcDraftVals[row.id] = best[0];
+          inp.dispatchEvent(new Event("input", { bubbles: true }));
+          hideSuggest();
+        } else {
+          toast("No " + want + " m match for " + row.from + " \u2194 " + row.to + " with the active filters.", "warn", 3500);
+          syncLenHighlight();
+        }
+      }
+      QUICK_LENS.forEach(function (lm) {
+        var lb = document.createElement("button"); lb.type = "button";
+        lb.textContent = lm + " m"; lb.setAttribute("data-rlen", String(lm));
+        lb.title = "Pick a " + lm + " m cable for " + row.from + " \u2194 " + row.to;
+        lb.addEventListener("click", function () { applyRowLen(lm); });
+        lenBtns.push(lb); lenCol.appendChild(lb);
+      });
+      moreSel.addEventListener("change", function () {
+        if (!moreSel.value) return;
+        applyRowLen(parseFloat(moreSel.value));
+      });
+      lenCol.appendChild(moreSel);
       if (pcDraftVals[row.id] != null) inp.value = pcDraftVals[row.id];
       else if (row.labelled) inp.value = row.orig.replace(/\n/g, " + ");
       else if (row.hint) {
@@ -1595,7 +1644,7 @@
       attachSuggest(inp);
       syncHint();
       wrap.appendChild(inp); wrap.appendChild(hintEl);
-      div.appendChild(info); div.appendChild(wrap);
+      div.appendChild(info); div.appendChild(lenCol); div.appendChild(wrap);
       pcList.appendChild(div);
     });
     document.getElementById("pcNote").textContent = pcRows.length + " cable" + (pcRows.length === 1 ? "" : "s") + " shown" + (pcShowAll ? " (existing cables included — only changed rows apply)." : " without a valid part number.");

@@ -163,6 +163,18 @@ with sync_playwright() as pw:
     pg.click("#pcModal .pcDef button[data-len='2']")
     chosen_vals = pg.evaluate("Array.from(document.querySelectorAll('#pcList input[type=\"text\"]')).map(i => i.value)")
     check("Pick Cables '2 m' preset fills 2 m cables", all(bool(v) for v in chosen_vals), chosen_vals)
+    # Per-row length controls: set row 1 to 10 m using its own button (row 0 stays 2 m)
+    pg.click("#pcList .pcRow >> nth=1 >> .pcLenCol button[data-rlen='10']")
+    pg.wait_for_timeout(300)
+    r0_len_on = pg.evaluate("document.querySelectorAll('#pcList .pcRow')[0].querySelector('button[data-rlen=\"2\"]').classList.contains('on')")
+    r1_len_on = pg.evaluate("document.querySelectorAll('#pcList .pcRow')[1].querySelector('button[data-rlen=\"10\"]').classList.contains('on')")
+    r1_hint = pg.inner_text("#pcList .pcRow >> nth=1 >> .pcHint")
+    check("Pick Cables per-row 10 m sets only row 1 (row 0 stays 2 m)", r0_len_on and r1_len_on and "10 m" in r1_hint, (r0_len_on, r1_len_on, r1_hint))
+    # Per-row More dropdown: pick 15 m for row 1
+    pg.select_option("#pcList .pcRow >> nth=1 >> .pcLenCol select", "15")
+    pg.wait_for_timeout(300)
+    r1_hint_15 = pg.inner_text("#pcList .pcRow >> nth=1 >> .pcHint")
+    check("Pick Cables per-row More dropdown picks 15 m for row 1", "15 m" in r1_hint_15, r1_hint_15)
     # Type a custom cable part number directly in row 2
     pg.fill("#pcList .pcRow >> nth=1 >> input[type='text']", "EVC014")
     chosen_vals = pg.evaluate("Array.from(document.querySelectorAll('#pcList input[type=\"text\"]')).map(i => i.value)")
