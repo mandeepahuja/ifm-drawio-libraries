@@ -24,6 +24,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 SRC = HERE / "specs-map.json"
+PC_SRC = HERE / "port-class-map.json"
 DST = REPO / "specs-index.json"
 
 
@@ -96,16 +97,27 @@ def compact(raw):
 
 def main():
     data = json.loads(SRC.read_text(encoding="utf-8"))
+    pc_map = json.loads(PC_SRC.read_text(encoding="utf-8")).get("p", {}) if PC_SRC.exists() else {}
     out = {}
+    class_b = 0
     for sku, raw in sorted(data.get("p", {}).items()):
         c = compact(raw)
+        pc = (pc_map.get(sku, {}).get("cls") or "").strip().upper()
+        if pc.startswith("B"):
+            c["pc"] = "B"
+            class_b += 1
         if c:
             out[sku] = c
+    for sku, rec in sorted(pc_map.items()):
+        pc = (rec.get("cls") or "").strip().upper()
+        if pc.startswith("B") and sku not in out:
+            out[sku] = {"pc": "B"}
+            class_b += 1
     DST.write_text(
         json.dumps({"asof": data.get("asof", ""), "p": out}, ensure_ascii=False, separators=(",", ":")),
         encoding="utf-8",
     )
-    print(f"wrote {len(out)} SKUs -> {DST} ({DST.stat().st_size // 1024} KB)")
+    print(f"wrote {len(out)} SKUs (Class B={class_b}) -> {DST} ({DST.stat().st_size // 1024} KB)")
 
 
 if __name__ == "__main__":
