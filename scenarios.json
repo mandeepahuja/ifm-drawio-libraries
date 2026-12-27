@@ -22,6 +22,16 @@
       "title": "Sensors with accessories"
     },
     {
+      "group": "Process",
+      "name": "CIP skid: SMF flow, conductivity and washdown sensors",
+      "description": "Food & beverage CIP skid on an IP69K washdown AL1423 master with dual SMF320 magnetic-inductive flow meters, LDL200/LDL100 conductivity sensors, flush pressure, temperature, tank level, valve positioner, and EVF washdown cables.",
+      "plc": "CONTROLLOGIX",
+      "psu": "DN4237",
+      "master": "AL1423 @ EVF552 | EVF631",
+      "sensors": "2x SMF320 @ EVF043, LDL200 @ EVF044, LDL100 @ EVF044, PI1704 @ EVF043, TA2115 @ EVF043, LMT100 @ EVF044, MVQ301 @ EVF044",
+      "title": "CIP Skid System"
+    },
+    {
       "group": "Machine",
       "name": "Conveyor: eight inductive sensors on a hub",
       "description": "An AL2301 hub on one master port takes eight standard inductive sensors. A laser distance sensor and a pressure sensor use master ports.",
