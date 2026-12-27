@@ -6,7 +6,7 @@
 <title>BETA - ifm Architecture &amp; Quote Generator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
-<script src="diagram-engine-v2.js?v=80"></script>
+<script src="diagram-engine-v2.js?v=81"></script>
 <style>
   :root {
     --ifm-orange: #F28C28;
@@ -228,6 +228,12 @@
   #partPanel .pTabs button:hover { color: #fff; }
   #partPanel .pTabs button.on { color: #fff; border-bottom-color: var(--ifm-orange); }
   #partPanel .pGrp { padding: 6px 12px 3px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: #FFD7A8; background: #18202C; border-top: 1px solid #2B3443; }
+  #partPanel .pChips { display: flex; flex-wrap: wrap; gap: 4px; padding: 6px 12px; background: #18202C; border-bottom: 1px solid #323B4D; }
+  #partPanel .pChips button { background: #2A313D; color: #CBD5E1; border: 1px solid #3C4454; border-radius: 12px; padding: 2px 8px; font-size: 11px; cursor: pointer; }
+  #partPanel .pChips button.on { background: var(--ifm-orange); border-color: var(--ifm-orange); color: #fff; font-weight: 600; }
+  #partPanel .pChips label { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; color: #94A3B8; margin-left: auto; cursor: pointer; }
+  .qbAccLink { background: transparent; border: 1px solid #3C4454; border-radius: 4px; color: #FFD7A8; font-size: 10.5px; padding: 0 5px; margin-left: 5px; cursor: pointer; vertical-align: middle; }
+  .qbAccLink:hover { border-color: var(--ifm-orange); color: #fff; }
   #partPanel .pHead { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid #323B4D; }
   #partPanel .pHead input { flex: 1; background: #141A22; color: #fff; border: 1px solid #3C4454; border-radius: 5px; padding: 8px 10px; font-size: 14px; }
   #partPanel .pHead input:focus { outline: 2px solid var(--ifm-orange); border-color: transparent; }
@@ -925,7 +931,8 @@
   // ---------------------------------------------------------------------
   var partPanel = document.getElementById("partPanel"), partQuery = document.getElementById("partQuery"), partList = document.getElementById("partList");
   var partTabParts = document.getElementById("partTabParts"), partTabAcc = document.getElementById("partTabAcc");
-  var partIndex = null, accIndex = null, compatAccCache = null, partRows = [], partOn = 0, partTab = "parts";
+  var partIndex = null, accIndex = null, compatAccCache = null, partRows = [], partOn = 0, partTab = "parts", accCatFilter = "", accShowCerts = false, accLastPart = "";
+  function isCertGroup(name) { return /certificate|test report|declaration of compliance/i.test(name || ""); }
   var pendingAddPart = null, pendingView = null, partMode = "page", replaceCellId = null, replaceCellLabel = "";
   function fetchCompatAccessories() {
     if (compatAccCache) return Promise.resolve(compatAccCache);
@@ -1045,7 +1052,41 @@
       return row;
     }
     if (compatList && compatList.length) {
-      compatList.forEach(function (entry) {
+      if (accLastPart !== up) { accLastPart = up; accCatFilter = ""; }
+      var hwGroups = compatList.filter(function (en) { return !isCertGroup(compat.g[en[0]]); });
+      var certCount = compatList.reduce(function (s, en) { return s + (isCertGroup(compat.g[en[0]]) ? (en[1] || []).length : 0); }, 0);
+      var visibleGroups = compatList.filter(function (en) {
+        var gn = compat.g[en[0]] || "";
+        if (!accShowCerts && isCertGroup(gn)) return false;
+        if (accCatFilter && gn !== accCatFilter) return false;
+        return true;
+      });
+      // Category filter chips + Show certificates toggle
+      var chipsBar = document.createElement("div"); chipsBar.className = "pChips";
+      var allBtn = document.createElement("button"); allBtn.type = "button";
+      allBtn.className = !accCatFilter ? "on" : "";
+      allBtn.textContent = "All hardware (" + hwGroups.reduce(function (s, en) { return s + (en[1] || []).length; }, 0) + ")";
+      allBtn.addEventListener("click", function () { accCatFilter = ""; renderAccessories(); });
+      chipsBar.appendChild(allBtn);
+      compatList.forEach(function (en) {
+        var gn = compat.g[en[0]] || "Accessories";
+        if (!accShowCerts && isCertGroup(gn)) return;
+        var cb = document.createElement("button"); cb.type = "button";
+        cb.className = accCatFilter === gn ? "on" : "";
+        cb.textContent = gn + " (" + (en[1] || []).length + ")";
+        cb.addEventListener("click", function () { accCatFilter = gn; renderAccessories(); });
+        chipsBar.appendChild(cb);
+      });
+      if (certCount) {
+        var cl = document.createElement("label");
+        var chk = document.createElement("input"); chk.type = "checkbox"; chk.checked = accShowCerts;
+        chk.addEventListener("change", function () { accShowCerts = chk.checked; if (!accShowCerts && isCertGroup(accCatFilter)) accCatFilter = ""; renderAccessories(); });
+        cl.appendChild(chk);
+        cl.appendChild(document.createTextNode(" Certificates (" + certCount + ")"));
+        chipsBar.appendChild(cl);
+      }
+      partList.appendChild(chipsBar);
+      visibleGroups.forEach(function (entry) {
         var gName = compat.g[entry[0]] || "Accessories", skus = entry[1] || [];
         var hdr = document.createElement("div"); hdr.className = "pGrp"; hdr.textContent = gName + " (" + skus.length + ")";
         partList.appendChild(hdr);
@@ -1058,7 +1099,7 @@
           partList.appendChild(makeAccRow(e, idx));
         });
       });
-      document.getElementById("partNote").textContent = partRows.length + " official ifm.com accessories for " + up + ". Click one to " + where + ".";
+      document.getElementById("partNote").textContent = partRows.length + " compatible accessor" + (partRows.length === 1 ? "y" : "ies") + " for " + up + (certCount && !accShowCerts ? " (certificates hidden)" : "") + ". Click one to " + where + ".";
       return;
     }
     if (!q) {
@@ -4232,8 +4273,8 @@
     var spec = readSpec();
     var items = specToItems(spec);
     if (!items.length) { box.innerHTML = '<div class="qbEmpty">Nothing to build yet. Enter some part numbers above.</div>'; clearTimeout(draftTimer); draftToken++; setDraftEmpty("The draft diagram appears here as you type."); syncPorts(); return; }
-    Promise.all([fetchCatalogIndex(), hasCables(items) ? fetchCablesIndex().catch(function () { return null; }) : Promise.resolve(null)]).then(function (loaded) {
-      var idx = loaded[0], cidx = loaded[1];
+    Promise.all([fetchCatalogIndex(), hasCables(items) ? fetchCablesIndex().catch(function () { return null; }) : Promise.resolve(null), fetchCompatAccessories().catch(function () { return null; })]).then(function (loaded) {
+      var idx = loaded[0], cidx = loaded[1], compat = loaded[2] || compatAccCache || { g: [], p: {} };
       resolveItems(idx, items, spec.allowGuess);
       addPowerCordsets(idx, items);
       resolveCables(items, cidx);
@@ -4265,7 +4306,12 @@
         var T0 = portTableCache[String(it.token).toUpperCase()];
         if (T0 && (it.status === "exact" || it.status === "family")) cableHtml = '<div class="qbCable"><b>Datasheet:</b> ' + htmlEsc(portSummary(T0)) + "</div>" + cableHtml;
         var plain = detail.replace(/&[a-z#0-9]+;/g, " ");
-        html += '<tr class="qbRow' + (cableHtml ? " qbHas" : "") + '"><td>' + g.qty + '</td><td>' + htmlEsc(it.token) + (it.hubId ? ' <span class="qbDim">(on hub, standard sensor)</span>' : (it.viaId ? ' <span class="qbDim">(on ' + htmlEsc((items.filter(function (x) { return x.id === it.viaId; })[0] || {}).token || '') + ')</span>' : (it.portNo ? ' <span class="qbDim">(port X' + it.portNo + ')</span>' : ""))) + (it.pwrVia ? ' <span class="qbDim">(24 V from ' + htmlEsc((items.filter(function (x) { return x.id === it.pwrVia; })[0] || {}).token || '') + ')</span>' : "") + '</td><td>' + it.role + '</td><td><span class="qbBadge ' + badge[0] + '">' + badge[1] + '</span> <span class="qbName" title="' + htmlEsc(plain) + '">' + detail + "</span>" + pnChips + (cableHtml ? '<div class="qbMore2">' + cableHtml + "</div>" : "") + "</td></tr>";
+        var tokUp = String(it.token).toUpperCase().replace(/\s+/g, "");
+        var accLink = "";
+        if (!it.acc && compat.p && compat.p[tokUp] && compat.p[tokUp].some(function (en) { return !isCertGroup(compat.g[en[0]]); })) {
+          accLink = ' <button type="button" class="qbAccLink" data-accfor="' + htmlEsc(tokUp) + '" title="Browse compatible accessories for ' + htmlEsc(tokUp) + '">+ Acc</button>';
+        }
+        html += '<tr class="qbRow' + (cableHtml ? " qbHas" : "") + '"><td>' + g.qty + '</td><td>' + htmlEsc(it.token) + (it.hubId ? ' <span class="qbDim">(on hub, standard sensor)</span>' : (it.viaId ? ' <span class="qbDim">(on ' + htmlEsc((items.filter(function (x) { return x.id === it.viaId; })[0] || {}).token || '') + ')</span>' : (it.portNo ? ' <span class="qbDim">(port X' + it.portNo + ')</span>' : ""))) + (it.pwrVia ? ' <span class="qbDim">(24 V from ' + htmlEsc((items.filter(function (x) { return x.id === it.pwrVia; })[0] || {}).token || '') + ')</span>' : "") + '</td><td>' + it.role + '</td><td><span class="qbBadge ' + badge[0] + '">' + badge[1] + '</span> <span class="qbName" title="' + htmlEsc(plain) + '">' + detail + "</span>" + accLink + pnChips + (cableHtml ? '<div class="qbMore2">' + cableHtml + "</div>" : "") + "</td></tr>";
       });
       html += "</table>";
 
@@ -4283,6 +4329,16 @@
         var plan = Engine.plan(nodes, { sequential: true, quick: true });
         plan.capacity.forEach(function (c) {
           caps.push('<span class="qbChip qbCap ' + (c.used > c.total ? "bad" : "ok") + '" title="' + htmlEsc(c.label + " (" + c.role + ")") + '">' + htmlEsc(c.label) + " " + c.used + "/" + c.total + (c.role === "hub" ? " ports" : " IO-Link ports") + "</span>");
+          // Subtle tip for unused port caps when the master/hub has a compatible protective cap in compat-accessories.json
+          if (c.used < c.total && compat.p) {
+            var cu = String(c.label || "").toUpperCase().replace(/\s+/g, "");
+            var capEntry = (compat.p[cu] || []).filter(function (en) { return /protective cap/i.test(compat.g[en[0]] || ""); })[0];
+            if (capEntry && capEntry[1] && capEntry[1].length) {
+              var freeN = c.total - c.used, capSku = capEntry[1][0];
+              var capMeta = idx.acc && idx.acc[capSku];
+              caps.push('<span class="qbChip" style="cursor:pointer;" data-accfor="' + htmlEsc(cu) + '" title="' + htmlEsc("Tip: " + freeN + " unused port(s) on " + c.label + " — compatible protective cap " + capSku + (capMeta && capMeta[2] ? " ($" + Number(capMeta[2]).toFixed(2) + ")" : "")) + '">' + htmlEsc(freeN + " free \u00B7 cap " + capSku) + '</span>');
+            }
+          }
         });
         plan.warnings.forEach(function (w) { warns.push('<div class="qbWarn">' + htmlEsc(w) + "</div>"); });
       } else {
@@ -4297,6 +4353,15 @@
         (nBad ? '<span class="qbChip bad">' + nBad + " not found</span>" : "") +
         '<span class="qbChip ' + (warns.length ? "warn" : "ok") + '">' + (warns.length ? warns.length + " to check" : "no warnings") + "</span>" + caps.join("") + "</div>";
       box.innerHTML = chips + warns.join("") + html;
+      Array.prototype.forEach.call(box.querySelectorAll("[data-accfor]"), function (b) {
+        b.addEventListener("click", function () {
+          var pn = b.getAttribute("data-accfor");
+          openPartPanel("qb", document.getElementById("qbSearchBtn"));
+          setPartTab("acc");
+          partQuery.value = pn;
+          buildAccIndex().then(renderParts);
+        });
+      });
       scheduleDraft(items, idx);
       syncPorts();
     }).catch(function (e) { box.innerHTML = '<div class="qbWarn">Preview unavailable: ' + htmlEsc(e.message) + "</div>"; });
@@ -4968,6 +5033,43 @@
     return out;
   }
 
+  // If caret is inside a sensor/device's brackets like PN2094(|) or PN2094(E30|), return that parent SKU (skips masters/hubs so hub sensors keep normal search).
+  function bracketParentOf(el, frag) {
+    if (!el || (el.dataset && el.dataset.mode === "cable")) return "";
+    var before = el.value.slice(0, frag.end);
+    var depth = 0, openAt = -1;
+    for (var i = before.length - 1; i >= 0; i--) {
+      var ch = before[i];
+      if (ch === ")") depth++;
+      else if (ch === "(") { if (depth === 0) { openAt = i; break; } depth--; }
+    }
+    if (openAt < 0) return "";
+    var prev = before.slice(0, openAt);
+    var m = /([A-Za-z0-9]{4,10})\s*$/.exec(prev);
+    if (!m) return "";
+    var pn = m[1].toUpperCase(), role = typeof Engine !== "undefined" ? Engine.classifyLabel(pn) : null;
+    if (role === "master" || role === "hub" || role === "pwrsplit") return "";
+    return pn;
+  }
+
+  function compatAccMatches(idx, compat, parentPn, text) {
+    var list = compat && compat.p && compat.p[parentPn];
+    if (!list || !list.length) return [];
+    var q = String(text || "").trim().toLowerCase(), accMap = (idx && idx.acc) || {}, out = [];
+    list.forEach(function (en) {
+      var gn = compat.g[en[0]] || "";
+      if (isCertGroup(gn)) return;
+      (en[1] || []).forEach(function (sku) {
+        var meta = accMap[sku], desc = meta ? (meta[1] || "") : "", price = meta ? (meta[2] || 0) : 0;
+        if (q && (sku + " " + desc + " " + gn).toLowerCase().indexOf(q) < 0) return;
+        out.push({ val: sku, desc: gn + (desc ? ": " + desc : "") + (price ? " - $" + Number(price).toFixed(2) : "") });
+      });
+    });
+    var items = out.slice(0, 8);
+    items._filterLabel = parentPn + " compatible accessories";
+    return items;
+  }
+
   function showSuggest(el) {
     var frag = currentFragment(el);
     var token = ++sugToken;
@@ -4985,8 +5087,18 @@
       sugBox.style.display = "block";
     };
     if (frag.mode === "cable") Promise.all([fetchCablesIndex(), fetchCatalogIndex().catch(function () { return null; })]).then(function (rs) { finish(cableMatches(rs[0], frag.text, cableContext(el, frag))); }).catch(hideSuggest);
-    else if (frag.text.trim().length < 2) hideSuggest();
-    else fetchCatalogIndex().then(function (i) { finish(partMatches(i, frag.text)); }).catch(hideSuggest);
+    else {
+      var bp = bracketParentOf(el, frag);
+      if (bp) {
+        Promise.all([fetchCatalogIndex(), fetchCompatAccessories()]).then(function (rs) {
+          var hit = compatAccMatches(rs[0], rs[1], bp, frag.text);
+          if (hit.length) finish(hit);
+          else if (frag.text.trim().length >= 2) finish(partMatches(rs[0], frag.text));
+          else hideSuggest();
+        }).catch(hideSuggest);
+      } else if (frag.text.trim().length < 2) hideSuggest();
+      else fetchCatalogIndex().then(function (i) { finish(partMatches(i, frag.text)); }).catch(hideSuggest);
+    }
   }
   var sugToken = 0;
 

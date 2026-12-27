@@ -62,9 +62,27 @@ with sync_playwright() as pw:
     pg.wait_for_timeout(900)
     grps = pg.evaluate("Array.from(document.querySelectorAll('#partList .pGrp')).map(e => e.textContent)")
     pns = pg.evaluate("Array.from(document.querySelectorAll('#partList .pRow .pPn')).map(e => e.textContent)")
-    check("PN2094 shows grouped official compatible accessories",
-          any("Mounting adapters" in g for g in grps) and any("Protective caps" in g for g in grps) and "E30000" in pns,
-          (grps[:4], pns[:6]))
+    chips = pg.evaluate("Array.from(document.querySelectorAll('#partList .pChips button')).map(e => e.textContent)")
+    check("PN2094 hides certificates by default & shows hardware chips",
+          any("Mounting adapters" in g for g in grps) and any("Protective caps" in g for g in grps)
+          and not any("Calibration" in g or "Test reports" in g for g in grps)
+          and any("All hardware" in c for c in chips) and "E30000" in pns,
+          (grps[:5], chips[:5], pns[:6]))
+    # Toggle a single category chip (Angle brackets)
+    pg.click("#partList .pChips button:has-text('Angle brackets')")
+    pg.wait_for_timeout(300)
+    ang = pg.evaluate("Array.from(document.querySelectorAll('#partList .pRow .pPn')).map(e => e.textContent)")
+    check("category chip 'Angle brackets' narrows PN2094 to E30421", ang == ["E30421"], ang)
+    # Reset to All hardware and enable Certificates checkbox
+    pg.click("#partList .pChips button:has-text('All hardware')")
+    pg.click("#partList .pChips label input[type='checkbox']")
+    pg.wait_for_timeout(300)
+    grps_all = pg.evaluate("Array.from(document.querySelectorAll('#partList .pGrp')).map(e => e.textContent)")
+    check("Certificates checkbox reveals Calibration certificates & Test reports",
+          any("Calibration" in g for g in grps_all) and any("Test reports" in g for g in grps_all), grps_all)
+    # Verify backfilled metadata on E12598 (Protective cap)
+    cap_desc = pg.evaluate("(() => { const r = Array.from(document.querySelectorAll('#partList .pRow')).find(e => e.querySelector('.pPn').textContent === 'E12598'); return r ? r.innerText : ''; })()")
+    check("backfilled E12598 shows description and US list price", "Protective cap" in cap_desc and "$" in cap_desc, cap_desc)
 
     pg.fill("#partQuery", "mounting clamp")
     pg.wait_for_timeout(700)
@@ -92,6 +110,28 @@ with sync_playwright() as pw:
     pg.wait_for_timeout(300)
     val = pg.input_value("#qbSensors")
     check("Quick Build Accessories tab inserts E30421 inside PN2094()", val == "PN2094(E30421)", val)
+
+    # 5. Smart PN2094(|) bracket autocomplete in Quick Build + Preview +Acc link & unused port cap chip
+    pg.click("#partClose")
+    pg.fill("#qbMaster", "AL1422")
+    pg.fill("#qbSensors", "PN2094()")
+    pg.focus("#qbSensors")
+    pg.evaluate("var e = document.getElementById('qbSensors'); e.setSelectionRange(7, 7); e.dispatchEvent(new Event('input', { bubbles: true }));")
+    pg.wait_for_timeout(900)
+    sug_hdr = pg.evaluate("(document.querySelector('#qbSuggest .sHdr') || {}).textContent || ''")
+    sug_pns = pg.evaluate("Array.from(document.querySelectorAll('#qbSuggest div[data-i] .sp')).map(e => e.textContent)")
+    check("Quick Build PN2094(|) auto-suggests compatible hardware accessories",
+          "PN2094 compatible accessories" in sug_hdr and "E30000" in sug_pns, (sug_hdr, sug_pns))
+    pg.press("#qbSensors", "Escape")
+    pg.wait_for_timeout(800)
+    cap_chip = pg.evaluate("Array.from(document.querySelectorAll('#qbPreview .qbChip')).map(e => e.textContent).join(' | ')")
+    check("Quick Build preview shows unused port cap hint (E12839)", "cap E12839" in cap_chip, cap_chip)
+    acc_btn = pg.query_selector("#qbPreview .qbAccLink[data-accfor='PN2094']")
+    check("Quick Build preview shows + Acc link for PN2094", bool(acc_btn))
+    if acc_btn:
+        acc_btn.click()
+        pg.wait_for_timeout(600)
+        check("+ Acc link opens Accessories tab pre-filled with PN2094", pg.is_visible("#partPanel") and pg.input_value("#partQuery") == "PN2094" and pg.evaluate("document.getElementById('partTabAcc').classList.contains('on')"))
     br.close()
 
 print(f"\n{bad} problems")
