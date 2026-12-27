@@ -37,8 +37,11 @@ KEEP = {
     "Drag chain suitability": "drag",
     "Free from silicone": "si",
     "Max. current load total": "amp",
+    "Current consumption": "ma",
     "Operating voltage": "volt",
     "Ambient temperature": "temp",
+    "Medium temperature": "mtemp",
+    "IO-Link revision": "iol",
     "Cable": "cable",
 }
 
@@ -71,6 +74,13 @@ def load_targets(mode, limit):
         pts = json.loads((REPO / "ports-table.json").read_text(encoding="utf-8"))["p"]
         return [k for k in sorted(pts) if not k.startswith("818")]
     cab = json.loads((REPO / "cables-index.json").read_text(encoding="utf-8"))["c"]
+    cab_set = {r[0] for r in cab}
+    if mode == "sensors":
+        cat = json.loads((REPO / "catalog-index.json").read_text(encoding="utf-8"))["skus"]
+        skus = sorted(k for k in cat if k not in cab_set and "x" not in k.lower() and "*" not in k and not k.startswith("818") and k not in ("RJ45", "RUT240", "RUT955"))
+        if limit:
+            skus = skus[:limit]
+        return skus
     skus = [r[0] for r in cab]
     if limit:
         skus = skus[:limit]

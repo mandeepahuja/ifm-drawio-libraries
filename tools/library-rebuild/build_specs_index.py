@@ -82,6 +82,12 @@ def compact(raw):
     amp = parse_amp(raw.get("amp"))
     if amp is not None:
         out["a"] = amp
+    ma = parse_amp(raw.get("ma"))
+    if ma is not None:
+        out["ma"] = ma
+    temp = (raw.get("temp") or "").replace("...", "..").strip()
+    if temp and re.match(r"^-?\d+\s*\.\.\s*-?\d+$", temp):
+        out["t"] = re.sub(r"\s+", "", temp)
     wire = parse_wire(raw.get("cable", ""))
     if wire:
         out["w"] = wire

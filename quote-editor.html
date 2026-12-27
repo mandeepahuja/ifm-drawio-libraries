@@ -5,7 +5,7 @@
 <title>ifm Architecture &amp; Quote Generator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
-<script src="diagram-engine.js?v=78"></script>
+<script src="diagram-engine.js?v=79"></script>
 <style>
   :root {
     --ifm-orange: #F28C28;
@@ -3690,7 +3690,9 @@
 
   var cablesCache = null, partsCache = null, portTableCache = {}, specsCache = {};
   function specOf(pn) { return specsCache[String(pn || "").toUpperCase().replace(/\s+/g, "")] || null; }
-  function isWashdownDev(pn) { var s = specOf(pn); return !!(s && (s.env === "w" || s.ss || s.ep)); }
+  // Only treat a part as washdown when its datasheet says washdown/hygienic (env==="w") or it is non-industrial 316L+EPDM;
+  // industrial pressure/flow sensors (e.g. PN2094, SM6020) have 316L process fittings without washdown housings.
+  function isWashdownDev(pn) { var s = specOf(pn); return !!(s && (s.env === "w" || (s.env !== "i" && s.ss && s.ep))); }
   function specEnvScore(pn, wantWashdown) {
     var s = specOf(pn);
     if (!s) return 0;
