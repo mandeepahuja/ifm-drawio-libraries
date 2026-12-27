@@ -6,7 +6,7 @@
 <title>BETA - ifm Architecture &amp; Quote Generator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
-<script src="diagram-engine-v2.js?v=82"></script>
+<script src="diagram-engine-v2.js?v=83"></script>
 <style>
   :root {
     --ifm-orange: #F28C28;
@@ -5134,7 +5134,7 @@
     var m = /([A-Za-z0-9]{4,10})\s*$/.exec(prev);
     if (!m) return "";
     var pn = m[1].toUpperCase(), role = typeof Engine !== "undefined" ? Engine.classifyLabel(pn) : null;
-    if (role === "master" || role === "hub" || role === "pwrsplit") return "";
+    if ((role === "master" && el.id !== "qbMaster") || role === "hub" || role === "pwrsplit") return "";
     return pn;
   }
 

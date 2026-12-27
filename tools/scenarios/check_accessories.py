@@ -132,6 +132,35 @@ with sync_playwright() as pw:
         acc_btn.click()
         pg.wait_for_timeout(600)
         check("+ Acc link opens Accessories tab pre-filled with PN2094", pg.is_visible("#partPanel") and pg.input_value("#partQuery") == "PN2094" and pg.evaluate("document.getElementById('partTabAcc').classList.contains('on')"))
+
+    # 6. Non-400 IO-Link accessories (245_030_020_010 & 245_030_020_015) and EIO404
+    pg.click("#partList .pChips button:has-text('IO-Link accessories')")
+    pg.wait_for_timeout(300)
+    iol_pns = pg.evaluate("Array.from(document.querySelectorAll('#partList .pRow .pPn')).map(e => e.textContent)")
+    check("PN2094 'IO-Link accessories' chip shows E30398, E30444, E30446, E43406, E43410, ZZ1060",
+          all(x in iol_pns for x in ["E30398", "E30444", "E30446", "E43406", "E43410", "ZZ1060"]), iol_pns)
+
+    pg.fill("#partQuery", "AL1422")
+    pg.wait_for_timeout(700)
+    al_grps = pg.evaluate("Array.from(document.querySelectorAll('#partList .pGrp')).map(e => e.textContent)")
+    al_pns = pg.evaluate("Array.from(document.querySelectorAll('#partList .pRow .pPn')).map(e => e.textContent)")
+    check("AL1422 shows Mounting accessories (E78002), IO-Link - Displays (E30443), and converters (DP1213)",
+          any("Mounting accessories" in g for g in al_grps) and "E78002" in al_pns and "E30443" in al_pns and "DP1213" in al_pns,
+          (al_grps, al_pns))
+
+    pg.fill("#partQuery", "EIO404")
+    pg.wait_for_timeout(500)
+    eio_pns = pg.evaluate("Array.from(document.querySelectorAll('#partList .pRow .pPn')).map(e => e.textContent)")
+    check("Accessories search finds EIO404 (Bluetooth mesh base station)", "EIO404" in eio_pns, eio_pns)
+
+    pg.click("#partClose")
+    pg.fill("#qbMaster", "AL1422()")
+    pg.focus("#qbMaster")
+    pg.evaluate("var e = document.getElementById('qbMaster'); e.setSelectionRange(7, 7); e.dispatchEvent(new Event('input', { bubbles: true }));")
+    pg.wait_for_timeout(700)
+    msug_pns = pg.evaluate("Array.from(document.querySelectorAll('#qbSuggest div[data-i] .sp')).map(e => e.textContent)")
+    check("Quick Build AL1422(|) auto-suggests E78002 and E12839",
+          "E78002" in msug_pns and "E12839" in msug_pns, msug_pns)
     br.close()
 
 print(f"\n{bad} problems")

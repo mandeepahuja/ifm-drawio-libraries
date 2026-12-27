@@ -59,6 +59,26 @@ def load_targets(mode):
     return pilot + rest
 
 
+# Non-cable accessory categories kept in compat-accessories.json:
+# - 400_*: general Accessories tree (mounting, adapters, protection, caps, tools, certs, ...)
+# - 245_030_020_*: IO-Link accessories (E30398, E30446, EIO330, E43406/10, E30444, ZZ1060) & Mounting (E30429, E78000, E78002, E89209)
+# - 245_030_040_010: IO-Link displays (E30391, E30430, E30443)
+# - 245_030_050_010: IO-Link converters (DP1213, DP1222, DP2200, ...)
+# - 270_020_010_060_010: Bluetooth mesh IO-Link adapter (EIO344)
+# - 290_020_030 / 290_030_020: Fuses (DF*) and passive power distributors (EBC171, EBF017)
+# - 210_010_010_050: Vibration controller accessories (ZB0929, ZJ4005)
+EXTRA_CAT_PREFIXES = (
+    "400_",
+    "245_030_020_",
+    "245_030_040_010",
+    "245_030_050_010",
+    "270_020_010_060_010",
+    "290_020_030",
+    "290_030_020",
+    "210_010_010_050",
+)
+
+
 def compile_out(raw_map):
     groups = []
     gidx = {}
@@ -66,8 +86,8 @@ def compile_out(raw_map):
     for sku, rec in sorted(raw_map.items()):
         entries = []
         for pid, head, prods in rec.get("cats", []):
-            # Keep non-cable accessory categories (400_*); skip cables (280_*) since cables have their own picker
-            if not pid.startswith("400_"):
+            # Keep non-cable accessory categories; skip cables (280_*) since cables have their own picker
+            if not pid.startswith(EXTRA_CAT_PREFIXES):
                 continue
             if not prods or not head:
                 continue
