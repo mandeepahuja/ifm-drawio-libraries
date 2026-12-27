@@ -231,7 +231,30 @@ with sync_playwright() as pw:
           "<UserObject" in tip_xml and 'label="EVC013"' in tip_xml and "tooltip=" in tip_xml and "2 m PUR-Cable" in tip_xml and "US list:" in tip_xml,
           tip_xml[:500])
 
-    # 5. Live tips toggle off/on
+    # 8. Combo cable in Pick Cables & Live Helper: inline Combo builder + "+" saved as "<br>" (one part per line for quote/Check Drawing/Auto-Wire)
+    prev_l2 = pg.evaluate("window.__loads")
+    pg.evaluate("x => window.__load(x)", xml4)
+    pg.wait_for_function("window.__loads > %d" % prev_l2, timeout=60000)
+    pg.wait_for_timeout(1000)
+    pg.click("#btnPickCables")
+    pg.wait_for_function("document.getElementById('pcBackdrop').style.display === 'flex'", timeout=15000)
+    pg.click("#pcList .pcRow >> nth=1 >> .pcComboBtn")
+    pg.wait_for_selector("#pcList .pcCombo")
+    pg.select_option("#pcList .pcCombo select >> nth=1", "E11686")
+    pg.fill("#pcList .pcCombo input[type='number']", "12")
+    pg.click("#pcList .pcCombo button:has-text('Use combo')")
+    combo_val = pg.input_value("#pcList .pcRow >> nth=1 >> input[type='text']")
+    check("Pick Cables Combo builder populates + combo with bulk length", " + E11686 12 m" in combo_val, combo_val)
+    # Explicitly type EVC810 + E11686 12 m + EVC812 and apply
+    pg.fill("#pcList .pcRow >> nth=1 >> input[type='text']", "EVC810 + E11686 12 m + EVC812")
+    pg.click("#pcApply")
+    pg.wait_for_timeout(2000)
+    combo_xml = export()
+    check("Pick Cables saves + combo as multi-line <br> (EVC810 / E11686 (12 m) / EVC812) with tooltip",
+          "EVC810&lt;br&gt;E11686 (12 m)&lt;br&gt;EVC812" in combo_xml and "E11686" in combo_xml and "EVC812" in combo_xml,
+          combo_xml[:600])
+
+    # 9. Live tips toggle off/on
     pg.click("#helperToggle")
     check("Live tips toggle turns off", "Off" in pg.inner_text("#helperToggle") and not pg.is_visible("#helperCard"))
     pg.click("#helperToggle")
