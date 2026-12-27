@@ -6,7 +6,7 @@
 <title>BETA - ifm Architecture &amp; Quote Generator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
-<script src="diagram-engine-v2.js?v=79"></script>
+<script src="diagram-engine-v2.js?v=80"></script>
 <style>
   :root {
     --ifm-orange: #F28C28;
@@ -223,6 +223,11 @@
   #notifPanel .nEmpty { padding: 18px 14px; color: #94A3B8; }
   #partPanel { position: fixed; top: 52px; left: 16px; width: 520px; max-width: calc(100vw - 32px); max-height: 75vh; display: none; flex-direction: column; z-index: 60;
     background: #202833; color: #fff; border-radius: 8px; box-shadow: 0 8px 28px rgba(0,0,0,.4); font-size: 13px; }
+  #partPanel .pTabs { display: flex; gap: 4px; padding: 7px 12px 0; border-bottom: 1px solid #323B4D; background: #18202C; }
+  #partPanel .pTabs button { background: transparent; color: #94A3B8; border: 0; border-bottom: 2px solid transparent; padding: 5px 10px; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+  #partPanel .pTabs button:hover { color: #fff; }
+  #partPanel .pTabs button.on { color: #fff; border-bottom-color: var(--ifm-orange); }
+  #partPanel .pGrp { padding: 6px 12px 3px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: #FFD7A8; background: #18202C; border-top: 1px solid #2B3443; }
   #partPanel .pHead { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid #323B4D; }
   #partPanel .pHead input { flex: 1; background: #141A22; color: #fff; border: 1px solid #3C4454; border-radius: 5px; padding: 8px 10px; font-size: 14px; }
   #partPanel .pHead input:focus { outline: 2px solid var(--ifm-orange); border-color: transparent; }
@@ -426,6 +431,10 @@
     <button id="btnNotif" title="Messages: the results and warnings of Quick Build, Auto-Wire and the quote" aria-label="Messages">&#128276;<span class="nBadge" id="notifBadge"></span></button>
   </div>
   <div id="partPanel" role="dialog" aria-label="Search parts">
+    <div class="pTabs" role="tablist" aria-label="Search category">
+      <button type="button" id="partTabParts" class="on" role="tab">Parts</button>
+      <button type="button" id="partTabAcc" role="tab" title="Find official compatible accessories for a part (e.g. PN2094) or search all accessories by word — loaded as images from ifm.com, not kept in libraries">Accessories</button>
+    </div>
     <div class="pHead"><input type="text" id="partQuery" placeholder="Part number or words, e.g. PN2094, pressure 10 bar, IO-Link master EtherNet/IP" autocomplete="off" /><button type="button" class="tX" id="partClose" title="Close" aria-label="Close" style="background:transparent;border:0;color:#94A3B8;font-size:18px;cursor:pointer;">&times;</button></div>
     <div class="pNote" id="partNote">Type to search. Click a part (or press Enter for the first) to put it on the open page.</div>
     <div id="partList"></div>
@@ -915,7 +924,39 @@
   // The part is added with a full-file merge, so the other pages stay and the open page stays open.
   // ---------------------------------------------------------------------
   var partPanel = document.getElementById("partPanel"), partQuery = document.getElementById("partQuery"), partList = document.getElementById("partList");
-  var partIndex = null, partRows = [], partOn = 0, pendingAddPart = null, pendingView = null, partMode = "page", replaceCellId = null, replaceCellLabel = "";
+  var partTabParts = document.getElementById("partTabParts"), partTabAcc = document.getElementById("partTabAcc");
+  var partIndex = null, accIndex = null, compatAccCache = null, partRows = [], partOn = 0, partTab = "parts";
+  var pendingAddPart = null, pendingView = null, partMode = "page", replaceCellId = null, replaceCellLabel = "";
+  function fetchCompatAccessories() {
+    if (compatAccCache) return Promise.resolve(compatAccCache);
+    var url = (location.protocol === "http:" || location.protocol === "https:") ? "compat-accessories.json" : (BASE_URL + "compat-accessories.json");
+    return fetch(url).then(function (r) { return r.ok ? r.json() : { g: [], p: {} }; }).catch(function () { return { g: [], p: {} }; }).then(function (j) { compatAccCache = j; return j; });
+  }
+  function buildAccIndex() {
+    if (accIndex) return Promise.resolve(accIndex);
+    return Promise.all([fetchCatalogIndex(), fetchCompatAccessories()]).then(function (rs) {
+      var idx = rs[0], map = (idx && idx.acc) || {}, out = [];
+      Object.keys(map).forEach(function (pn) {
+        var r = map[pn];
+        out.push({ pn: pn, pic: r[0] || "", desc: r[1] || "", price: r[2] || 0, acc: true, hay: (pn + " " + (r[1] || "")).toLowerCase() });
+      });
+      accIndex = out;
+      return out;
+    });
+  }
+  function setPartTab(tab) {
+    partTab = tab;
+    partTabParts.classList.toggle("on", tab === "parts");
+    partTabAcc.classList.toggle("on", tab === "acc");
+    partQuery.placeholder = tab === "acc"
+      ? "Enter a device part (e.g. PN2094, SM6020, AL1422) or words (clamp, gasket, bracket)"
+      : "Part number or words, e.g. PN2094, pressure 10 bar, IO-Link master EtherNet/IP";
+    partQuery.focus();
+    if (tab === "acc") buildAccIndex().then(renderParts);
+    else buildPartIndex().then(renderParts);
+  }
+  partTabParts.addEventListener("click", function () { setPartTab("parts"); });
+  partTabAcc.addEventListener("click", function () { setPartTab("acc"); });
   function buildPartIndex() {
     if (partIndex) return Promise.resolve(partIndex);
     return Promise.all([fetchCatalogIndex(), fetchPartsIndex().catch(function () { return { p: {} }; })]).then(function (r) {
@@ -972,7 +1013,74 @@
     return res.slice(0, 40).map(function (r) { return r.e; });
   }
   function priceText(e) { return e.shape || e.alias ? "" : (e.price ? "US list $" + Number(e.price).toFixed(2) : "no list price: ask for a quote"); }
+  function renderAccessories() {
+    var q = partQuery.value.trim(), up = q.toUpperCase().replace(/\s+/g, "");
+    var where = partMode === "qb" ? "type it into Quick Build" : "put it on the open page as an image (not added to libraries)";
+    partRows = []; partOn = 0; partList.innerHTML = "";
+    if (!accIndex || !catalogIndexCache) {
+      document.getElementById("partNote").textContent = "Loading accessories…";
+      buildAccIndex().then(renderParts);
+      return;
+    }
+    var accMap = (catalogIndexCache && catalogIndexCache.acc) || {};
+    var compat = compatAccCache || { g: [], p: {} };
+    var compatList = up && compat.p && compat.p[up];
+    function makeAccRow(e, i) {
+      var row = document.createElement("div"); row.className = "pRow" + (i === 0 ? " on" : ""); row.setAttribute("data-i", i);
+      var pic = document.createElement("div"); pic.className = "pPic";
+      if (e.pic) {
+        var img = document.createElement("img");
+        img.src = "https://media.ifm.com/dam/" + e.pic + "/original,f_png,w_120,h_120/" + e.pn + ".png";
+        img.alt = ""; img.loading = "lazy";
+        pic.appendChild(img);
+      }
+      var mid = document.createElement("div");
+      var pn = document.createElement("div"); pn.className = "pPn"; pn.textContent = e.pn;
+      var ds = document.createElement("div"); ds.className = "pDesc"; ds.textContent = e.desc || "ifm accessory (image fetched from ifm.com)";
+      var pr = document.createElement("div"); pr.className = "pPrice"; pr.textContent = e.price ? "US list $" + Number(e.price).toFixed(2) : "price not listed in catalog";
+      mid.appendChild(pn); mid.appendChild(ds); mid.appendChild(pr);
+      var add = document.createElement("button"); add.type = "button"; add.className = "pAdd"; add.textContent = partMode === "qb" ? "Add to " + qbTarget(e).name : "Add";
+      row.appendChild(pic); row.appendChild(mid); row.appendChild(add);
+      row.addEventListener("click", function () { pickPart(e); });
+      return row;
+    }
+    if (compatList && compatList.length) {
+      compatList.forEach(function (entry) {
+        var gName = compat.g[entry[0]] || "Accessories", skus = entry[1] || [];
+        var hdr = document.createElement("div"); hdr.className = "pGrp"; hdr.textContent = gName + " (" + skus.length + ")";
+        partList.appendChild(hdr);
+        skus.forEach(function (sku) {
+          var meta = accMap[sku];
+          var pm = !meta && partsCache && partsCache.p && partsCache.p[sku];
+          var e = { pn: sku, pic: meta ? (meta[0] || "") : "", desc: meta ? (meta[1] || "") : (pm ? pm[0] : ""), price: meta ? (meta[2] || 0) : (pm ? (pm[1] || 0) : 0), acc: true };
+          var idx = partRows.length;
+          partRows.push(e);
+          partList.appendChild(makeAccRow(e, idx));
+        });
+      });
+      document.getElementById("partNote").textContent = partRows.length + " official ifm.com accessories for " + up + ". Click one to " + where + ".";
+      return;
+    }
+    if (!q) {
+      document.getElementById("partNote").textContent = "Type a device part (e.g. PN2094, SM6020, AL1422) for its official compatible accessories, or words (clamp, gasket, bracket). Images load from ifm.com.";
+      return;
+    }
+    var words = q.toLowerCase().split(/\s+/).filter(Boolean);
+    var res = [];
+    accIndex.forEach(function (e) {
+      if (e.pn === up) res.push({ e: e, sc: 1000 });
+      else if (e.pn.indexOf(up) === 0) res.push({ e: e, sc: 600 - e.pn.length });
+      else if (words.every(function (w) { return e.hay.indexOf(w) >= 0; })) res.push({ e: e, sc: 100 });
+    });
+    res.sort(function (a, b) { return b.sc - a.sc || (a.e.pn < b.e.pn ? -1 : 1); });
+    partRows = res.slice(0, 40).map(function (x) { return x.e; });
+    partRows.forEach(function (e, i) { partList.appendChild(makeAccRow(e, i)); });
+    document.getElementById("partNote").textContent = partRows.length
+      ? partRows.length + (partRows.length === 40 ? "+" : "") + " accessories found. Click one to " + where + "."
+      : "No accessories found. Try a device part number (like PN2094) or words like clamp, bracket, or gasket.";
+  }
   function renderParts() {
+    if (partTab === "acc") { renderAccessories(); return; }
     // from Quick Build only parts with a part number can be used (a library shape without one cannot be typed)
     partRows = searchParts(partQuery.value).filter(function (e) { return partMode !== "qb" || e.pn; });
     partOn = 0;
@@ -1040,6 +1148,7 @@
     partMode = mode;
     replaceCellId = (mode === "page" && repId) ? repId : null;
     replaceCellLabel = replaceCellId ? (repLabel || "") : "";
+    if (replaceCellId && partTab !== "parts") setPartTab("parts");
     partPanel.classList.toggle("pQb", mode === "qb");
     var r = btn.getBoundingClientRect();
     partPanel.style.left = Math.max(8, Math.min(window.innerWidth - 528, mode === "qb" ? r.right - 520 : r.left)) + "px";
@@ -1103,6 +1212,19 @@
 
   function addPart(e) {
     if (!ready) { toast("Editor still loading, try again in a moment.", "error"); return; }
+    // Accessories are NEVER kept in .xml shape libraries — fetch their image live from media.ifm.com
+    if (e.acc) {
+      var p = e.pic ? loadAccessoryPicture(e.pn, e.pic) : Promise.resolve(null);
+      p.catch(function () { return null; }).then(function (meta) {
+        if (!meta) {
+          meta = { style: "rounded=1;whiteSpace=wrap;html=1;fillColor=#FFE0B2;strokeColor=#F28C28;fontColor=#1A1A1A;", w: 80, h: 40, title: "", points: [] };
+        }
+        pendingAddPart = { e: e, meta: meta, label: e.pn, replaceId: null, replaceLabel: "" };
+        pendingExportMode = "addpart";
+        post({ action: "export", format: "xml" });
+      });
+      return;
+    }
     fetchCatalogIndex().then(function (idx) { return fetchLibraryItems(idx.libs[e.hit[0]]); }).then(function (items) {
       var it = items[e.hit[1]];
       if (!it) throw new Error("its picture is missing from the library");
