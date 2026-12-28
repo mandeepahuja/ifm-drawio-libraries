@@ -46,8 +46,15 @@
   // ports-table.json (per part, from the ifm.com datasheet): what the ports of masters, hubs, modules, switches and power supplies are.
   // Where it is loaded and agrees with the picture it decides; otherwise the rules below apply.
   var PT = {};
+  var CLASS_B = {};
   function setPortTable(t) { PT = t || {}; }
+  function setClassB(m) { CLASS_B = m || {}; }
   function tableFor(label) { return PT[String(label || "").toUpperCase().replace(/\s+/g, "")] || null; }
+  function needsClassB(label) {
+    var u = String(label || "").toUpperCase().replace(/\s+/g, "");
+    var t = PT[u];
+    return !!((t && t.need === "B") || CLASS_B[u]);
+  }
 
   // A port's pins carry signals: DI, DO, AI, AO, IOL (IO-Link C/Q) or TEMP (the datasheet, per pin). A device needs: IOL (an IO-Link device), IN (a
   // standard sensor: a DI, or an AI / TEMP on a module that has them), or DI / DO / AI / AO. Every signal needs a pin of its own.
@@ -417,17 +424,19 @@
 
     // 1. hubs consume one master IO-Link port each
     var orphanHubs = [];
-    // a master port is Class B where the datasheet says so (AL14xx X1 to X4); a hub that needs Class B (AL2303 and others) goes on one of those
+    // a master port is Class B where the datasheet says so (AL14xx X1 to X4); any hub or sensor that needs Class B (AL2303, MVQ301, ...) goes on one of those
     function bPorts(m) { var c = m.ports.table && m.ports.table.io && m.ports.table.io.cls; return c ? (c.match(/[BX]/g) || []).length : 0; }
+    function freeB(m) {
+      var c = m.ports.table && m.ports.table.io && m.ports.table.io.cls;
+      if (!c) return free(m);
+      return bPorts(m) - m.kids.filter(function (k) { return needsClassB(k.label); }).length;
+    }
     hubs.forEach(function (h) {
       if (h._fixed) return;
-      var best = null, th = tableFor(h.label), needB = !!(th && th.need === "B");
+      var best = null, needB = needsClassB(h.label);
       masters.forEach(function (m) {
         if (free(m) <= 0 || m.ports.fbio) return;
-        if (needB && m.ports.table && m.ports.table.io && m.ports.table.io.cls) {
-          var usedB = m.kids.filter(function (k) { var tk = tableFor(k.label); return tk && tk.need === "B"; }).length;
-          if (usedB >= bPorts(m)) return;
-        }
+        if (needB && m.ports.table && m.ports.table.io && m.ports.table.io.cls && freeB(m) <= 0) return;
         if (!best) { best = m; return; }
         if (sequential ? free(m) > free(best) : dist(h, m) < dist(h, best)) best = m;
       });
@@ -493,12 +502,29 @@
     var parents = masters.concat(opts.keep && !sequential ? placedHubs : []);
     if (parents.length) {
       if (sequential) {
-        var per = Math.ceil(freeSensors.length / masters.length), idx = 0;
-        masters.forEach(function (m) {
-          var take = Math.min(per, free(m), freeSensors.length - idx);
-          for (var t = 0; t < take; t++) { var s = freeSensors[idx++]; m.kids.push(s); s.parent = m; }
+        // Place Class B sensors first onto masters that actually have free Class B ports
+        var bFirst = freeSensors.filter(function (s) { return needsClassB(s.label); });
+        var restSensors = freeSensors.filter(function (s) { return !needsClassB(s.label); });
+        bFirst.forEach(function (s) {
+          var target = null;
+          masters.forEach(function (m) {
+            if (free(m) <= 0 || m.ports.fbio) return;
+            var hasCls = m.ports.table && m.ports.table.io && m.ports.table.io.cls;
+            if (hasCls && freeB(m) <= 0) return;
+            if (!target || freeB(m) > freeB(target)) target = m;
+          });
+          if (!target) {
+            masters.forEach(function (m) { if (!target && free(m) > 0 && !m.ports.fbio) target = m; });
+            if (target) warnings.push(s.label + " needs a Class B master port (it takes actuator/auxiliary supply from the port). " + target.label + " has no Class B port left. Use a master with Class B ports (AL14xx X1 to X4, AL15xx, AL16xx).");
+          }
+          if (target) { target.kids.push(s); s.parent = target; } else unplaced.push(s);
         });
-        var leftovers = freeSensors.slice(idx);
+        var per = Math.ceil(restSensors.length / masters.length), idx = 0;
+        masters.forEach(function (m) {
+          var take = Math.min(per, free(m), restSensors.length - idx);
+          for (var t = 0; t < take; t++) { var s = restSensors[idx++]; m.kids.push(s); s.parent = m; }
+        });
+        var leftovers = restSensors.slice(idx);
         leftovers.forEach(function (s) {
           var target = null;
           masters.forEach(function (p) { if (!target && free(p) > 0) target = p; });
@@ -510,19 +536,28 @@
         if (opts.keep) {
           var nearest = function (s) { var d = Infinity; parents.forEach(function (p) { d = Math.min(d, dist(s, p)); }); return d; };
           order.forEach(function (s) { s._near = nearest(s); });
-          order.sort(function (a, b) { return a._near - b._near; });
+          order.sort(function (a, b) {
+            var ba = needsClassB(a.label) ? 0 : 1, bb = needsClassB(b.label) ? 0 : 1;
+            return (ba - bb) || (a._near - b._near);
+          });
         }
         order.forEach(function (s) {
-          var best = null;
+          var best = null, needB = needsClassB(s.label);
           // sensors go to a master by proximity; a hub only gets sensors the user explicitly assigned to it (wire in place: also the standard sensors and plain
           // DI / DO drawn next to it, nearer to it than to any master; an IO-Link device stays on a master, where it keeps its IO-Link)
           var nearM = Infinity;
           masters.forEach(function (p) { nearM = Math.min(nearM, dist(s, p)); });
           parents.forEach(function (p) {
             if (p.role === "hub" && (!isStandardSensor(s.label) || dist(s, p) >= nearM)) return;
+            if (needB && p.role === "hub") return;
+            if (needB && p.role === "master" && p.ports.table && p.ports.table.io && p.ports.table.io.cls && freeB(p) <= 0) return;
             if (free(p) <= 0) return;
             if (!best || dist(s, p) < dist(s, best)) best = p;
           });
+          if (!best && needB) {
+            masters.forEach(function (p) { if (!best && free(p) > 0 && !p.ports.fbio) best = p; });
+            if (best) warnings.push(s.label + " needs a Class B master port (it takes actuator/auxiliary supply from the port). " + best.label + " has no Class B port left. Use a master with Class B ports (AL14xx X1 to X4, AL15xx, AL16xx).");
+          }
           if (best) { best.kids.push(s); s.parent = best; } else unplaced.push(s);
         });
       }
@@ -653,9 +688,15 @@
       (m._resv || []).forEach(function (q) { taken[q] = true; });
       function nextPort(ok) { for (var i = 1; i <= n; i++) if (!taken[i] && ok(i)) { taken[i] = true; return i; } return 0; }
       m.kids.forEach(function (k) {
-        if (k.portNo || k.role !== "hub") return;
-        var tk = tableFor(k.label);
-        if (tk && tk.need === "B" && T.io.cls) { var pb = nextPort(function (i) { return /[BX]/.test(T.io.cls[i - 1] || ""); }); if (pb) k.portNo = pb; }
+        if (!needsClassB(k.label) || !T.io.cls) return;
+        if (k.portNo) {
+          if (!/[BX]/.test(T.io.cls[k.portNo - 1] || "")) {
+            warnings.push(k.label + " needs a Class B master port, but X" + k.portNo + " on " + m.label + " is Class A. Use a Class B port (AL14xx X1 to X4, AL15xx, AL16xx).");
+          }
+          return;
+        }
+        var pb = nextPort(function (i) { return /[BX]/.test(T.io.cls[i - 1] || ""); });
+        if (pb) k.portNo = pb;
       });
       // a device that needs more than one pin, or that needs a particular kind of pin, goes to a port whose pins fit (a Class B port has an output on
       // pin 2, a Class A port an input; an AL4202 has output ports and input ports)
@@ -1299,7 +1340,7 @@
       var open = [];
       for (var i = 0; i < n; i++) if (!taken[i]) open.push(i);
       function suits(k, i) {
-        if (k.role === "hub") { var tk = tableFor(k.label); if (tk && tk.need === "B" && cls && !/[BX]/.test(cls[i] || "")) return false; }
+        if (needsClassB(k.label) && cls && !/[BX]/.test(cls[i] || "")) return false;
         if (hasPins) { var pins = groupPins(T, i); return !pins || fitSignals(occSignals(k, kindFor(k, dio)), pins); }
         var sg = sigOf(k);
         return !(splitAB && sg && sg.filter(function (x) { return x === "DO"; }).length > 1 && i >= 4);
@@ -2552,5 +2593,5 @@
     return best;
   }
 
-  return { planAutoFlip: planAutoFlip, planWithFlips: planWithFlips, setTune: setTune, setPortTable: setPortTable, tableFor: tableFor, setNonIoLink: setNonIoLink, isNonIoLink: isNonIoLink, isStandardSensor: isStandardSensor, splitterInfo: splitterInfo, isYCable: isYCable, signalsPerPort: signalsPerPort, plan: plan, planOnce: planOnce, gridRoute: gridRoute, score: score, routes: routes, variantsFor: variantsFor, labelHits: labelHits, routeSegs: routeSegs, labelBox: labelBox, isIoLinkDevice: isIoLinkDevice, classifyLabel: classifyLabel, portsFor: portsFor, ioCapacity: ioCapacity, COLORS: COLORS };
+  return { planAutoFlip: planAutoFlip, planWithFlips: planWithFlips, setTune: setTune, setPortTable: setPortTable, setClassB: setClassB, needsClassB: needsClassB, tableFor: tableFor, setNonIoLink: setNonIoLink, isNonIoLink: isNonIoLink, isStandardSensor: isStandardSensor, splitterInfo: splitterInfo, isYCable: isYCable, signalsPerPort: signalsPerPort, plan: plan, planOnce: planOnce, gridRoute: gridRoute, score: score, routes: routes, variantsFor: variantsFor, labelHits: labelHits, routeSegs: routeSegs, labelBox: labelBox, isIoLinkDevice: isIoLinkDevice, classifyLabel: classifyLabel, portsFor: portsFor, ioCapacity: ioCapacity, COLORS: COLORS };
 });

@@ -5,7 +5,7 @@
 <title>ifm Architecture &amp; Quote Generator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
-<script src="diagram-engine.js?v=79"></script>
+<script src="diagram-engine.js?v=80"></script>
 <style>
   :root {
     --ifm-orange: #F28C28;
@@ -1416,12 +1416,14 @@
     // IO-Link / sensor link
     if (m && hub) {
       var hC = (hub.T && hub.T.inp && hub.T.inp.c) || "A";
+      var hNeedB = needsClassB(hub.l);
       var mTerm = !!(m.T && m.T.terminals);
-      return { kind: mTerm ? "c" : "p", coding: hC, rj45: false, washdown: wd, title: "IO-Link hub cable (" + hC + "-coded " + (mTerm ? "cordset)" : "patchcord)") + wdTag };
+      return { kind: mTerm ? "c" : "p", coding: hC, pins: hNeedB ? 5 : 0, rj45: false, washdown: wd, title: "IO-Link hub cable (" + hC + "-coded" + (hNeedB ? ", 5-pin Class B" : "") + (mTerm ? " cordset)" : " patchcord)") + wdTag };
     }
     if (m) {
+      var dev = other(m), dNeedB = dev && needsClassB(dev.l);
       var isTerm = !!(m.T && m.T.terminals);
-      return { kind: isTerm ? "c" : "p", coding: "A", rj45: false, washdown: wd, title: (isTerm ? "Sensor cordset (A-coded, terminals)" : "IO-Link / sensor patchcord (A-coded)") + wdTag };
+      return { kind: isTerm ? "c" : "p", coding: "A", pins: dNeedB ? 5 : 0, rj45: false, washdown: wd, title: (isTerm ? "Sensor cordset (A-coded, terminals)" : "IO-Link / sensor patchcord (A-coded" + (dNeedB ? ", 5-pin Class B" : "") + ")") + wdTag };
     }
     if (hub) return { kind: "p", coding: "A", rj45: false, washdown: wd, title: "Sensor patchcord (A-coded)" + wdTag };
     return { kind: "p", coding: "A", rj45: false, washdown: wd, title: "M12 patchcord (A-coded)" + wdTag };
@@ -1449,6 +1451,7 @@
       else if (spec.coding) {
         var cs = cableCodings({ d: desc });
         if (!cs.length || cs.indexOf(spec.coding) < 0) continue;
+        if (spec.pins === 5 && !is5PinCable(desc)) continue;
       }
       if (flt && !matchesCableFilters(r, flt)) continue;
       if (fallback.length < limit) fallback.push(r);
@@ -1774,6 +1777,7 @@
       inp._pcSpec = {
         kinds: row.spec.kind ? [row.spec.kind] : null,
         coding: row.spec.coding || null,
+        pins: row.spec.pins || 0,
         rj45: !!row.spec.rj45,
         washdown: flt.env === "auto" ? !!row.spec.washdown : (flt.env === "w"),
         filters: flt,
@@ -2065,7 +2069,7 @@
         });
         helperEdgeId = eid;
         helperInput.value = lbl || "";
-        helperInput._pcSpec = { kinds: spec.kind ? [spec.kind] : null, coding: spec.coding || null, rj45: !!spec.rj45, washdown: !!spec.washdown, label: spec.title };
+        helperInput._pcSpec = { kinds: spec.kind ? [spec.kind] : null, coding: spec.coding || null, pins: spec.pins || 0, rj45: !!spec.rj45, washdown: !!spec.washdown, label: spec.title };
         if (!helperInput._sugAttached) { attachSuggest(helperInput); helperInput._sugAttached = true; }
         helperCustom.classList.add("on");
         helperCard.style.display = "block";
@@ -3111,6 +3115,17 @@
         return;
       }
       if (!e.label && (e.kind === "eth" || e.kind === "pwr" || e.kind === "io" || e.kind === "sio")) unlabelled++;
+      // Check Class B devices wired with a 4-pin A-coded cable (missing pin 5 auxiliary supply)
+      if (e.label && cablesCache && cablesCache.map && e.kind === "io" && a && b) {
+        var bDev = needsClassB(a.label) ? a : (needsClassB(b.label) ? b : null);
+        if (bDev) {
+          cablesFromLabel(e.label, cablesCache).forEach(function (cp) {
+            if (cp.rec && is4PinCable(cp.rec.d)) {
+              add(bDev.label + " requires a Class B (5-pin) port, but " + cp.pn + " is a 4-pin cable (missing pin 5 auxiliary supply). Use a 5-pin A-coded cable (e.g. EVF061/EVF062 washdown or 5-pin EVC*).", bDev.b);
+            }
+          });
+        }
+      }
       // Check labelled cable coding directly against source/target output sockets (catches e.g. A-coded E70450 plugged into L-coded DN4237 even when the other end like CR1204 has no port table)
       if (e.label && cablesCache && cablesCache.map && (e.kind === "pwr" || (a && (a.role === "psu" || a.role === "pwrsplit")) || (b && (b.role === "psu" || b.role === "pwrsplit")))) {
         var cLinks = cablesFromLabel(e.label, cablesCache);
@@ -3683,12 +3698,25 @@
       var surl = (location.protocol === "http:" || location.protocol === "https:") ? "specs-index.json" : (BASE_URL + "specs-index.json");
       return fetch(surl).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; }).then(function (s) {
         specsCache = (s && s.p) || {};
+        if (typeof Engine !== "undefined" && Engine.setClassB) {
+          var cb = {};
+          Object.keys(specsCache).forEach(function (k) { if (specsCache[k] && specsCache[k].pc === "B") cb[k] = 1; });
+          Engine.setClassB(cb);
+        }
         return idx;
       });
     });
   }
 
   var cablesCache = null, partsCache = null, portTableCache = {}, specsCache = {};
+  function needsClassB(pn) {
+    var u = String(pn || "").toUpperCase().replace(/\s+/g, "");
+    if (typeof Engine !== "undefined" && Engine.needsClassB) return Engine.needsClassB(u);
+    var t = portTableCache[u], s = specsCache[u];
+    return !!((t && t.need === "B") || (s && s.pc === "B"));
+  }
+  function is5PinCable(desc) { return /\b5\s*p\s*A\b/i.test(String(desc || "")); }
+  function is4PinCable(desc) { return /\b4\s*p\s*A\b/i.test(String(desc || "")) && !is5PinCable(desc); }
   function specOf(pn) { return specsCache[String(pn || "").toUpperCase().replace(/\s+/g, "")] || null; }
   // Only treat a part as washdown when its datasheet says washdown/hygienic (env==="w") or it is non-industrial 316L+EPDM;
   // industrial pressure/flow sensors (e.g. PN2094, SM6020) have 316L process fittings without washdown housings.
@@ -4341,6 +4369,13 @@
     items.forEach(function (it) {
       if (it.pwrNote) out[it.pwrNote] = 1;
       if (!it.cables) return;
+      if (needsClassB(it.token) && it.cables[0] && it.cables[0].length) {
+        it.cables[0].forEach(function (p) {
+          if (p.rec && is4PinCable(p.rec.d)) {
+            out[it.token + " requires a Class B (5-pin) port, but " + p.pn + " is a 4-pin cable (no pin 5 auxiliary supply). Use a 5-pin A-coded cable (e.g. EVF061/EVF062 washdown or 5-pin EVC*)."] = 1;
+          }
+        });
+      }
       if (it.cables.length > linkNames(it.role).length) out["Only " + linkNames(it.role).length + " cable link(s) can be set for " + it.token + "; the extra ones are ignored."] = 1;
       it.cables.forEach(function (link) {
         var kinds = link.map(function (p) { return p.rec && p.rec.kind; });
@@ -4989,7 +5024,7 @@
         part = rr && rr.part || "";
         var Trm = card && portTableCache[String(card.token || "").toUpperCase().trim()];
         if (Trm && Trm.terminals) return { kinds: ["c"], coding: "A", rj45: false, label: "A-coded cordset (push-in terminals)" };
-        return { kinds: ["p"], coding: "A", rj45: false, label: "A-coded patchcord" };
+        return { kinds: ["p"], coding: "A", pins: needsClassB(part) ? 5 : 0, rj45: false, label: needsClassB(part) ? "A-coded 5-pin patchcord (Class B)" : "A-coded patchcord" };
       } else if (headM) {
         var hc = portCards[parseInt(headM[1], 10)];
         part = hc && hc.token || "";
@@ -5046,7 +5081,8 @@
       return idx === 0 ? { kinds: ["p"], coding: "D", rj45: false, label: "Ethernet (D-coded)" } : { kinds: ["p", "c"], coding: null, rj45: false, label: "24 V power cable" };
     }
     if (el.id === "qbSensors" || el.id === "qbOthers" || /^qbp\d+_\d+p$/.test(el.id || "")) {
-      return { kinds: ["p"], coding: "A", rj45: false, label: "A-coded patchcord" };
+      var nb = needsClassB(pn);
+      return { kinds: ["p"], coding: "A", pins: nb ? 5 : 0, rj45: false, label: nb ? "A-coded 5-pin patchcord (Class B)" : "A-coded patchcord" };
     }
     return null;
   }
@@ -5066,6 +5102,7 @@
       else if (ctx.coding) {
         var cs = cableCodings({ d: desc });
         if (!cs.length || cs.indexOf(ctx.coding) < 0) return false;
+        if (ctx.pins === 5 && !is5PinCable(desc)) return false;
       }
       if (ctx.filters && !matchesCableFilters(r, ctx.filters)) return false;
       return true;
