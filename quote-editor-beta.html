@@ -6,7 +6,7 @@
 <title>BETA - ifm Architecture &amp; Quote Generator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
-<script src="diagram-engine-v2.js?v=90"></script>
+<script src="diagram-engine-v2.js?v=91"></script>
 <style>
   :root {
     --ifm-orange: #F28C28;
@@ -824,7 +824,7 @@
     <div id="bomModal">
       <div class="bomHead">
         <h3>Paste BOM / Parts List</h3>
-        <span class="bomSub">Paste from Excel, SAP, or an email — mounts &amp; cables pair automatically</span>
+        <span class="bomSub">Paste an entire customer email, Excel / SAP rows, or drop an .xlsx / .csv — mounts &amp; cables pair automatically</span>
         <button type="button" class="bomTool" id="bomSampleBtn" title="Load a sample mixed BOM (sensors, mounts, cables in random order)">Try sample</button>
         <button type="button" class="bomTool" id="bomUploadBtn" title="Open an .xlsx quote/BOM or .csv file">&#128194; Upload .xlsx / .csv</button>
         <input type="file" id="bomFileInput" accept=".xlsx,.xls,.csv,.tsv,.txt" style="display:none" />
@@ -6184,17 +6184,29 @@
       if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]) handleBomFile(e.dataTransfer.files[0]);
     });
 
-    function matchKnownSku(rawTok, idx, partsMap, cidx) {
-      var u = String(rawTok || "").trim().toUpperCase().replace(/^[#*\u2022\-]+|[.,;:!?)]+$/g, "");
+    function matchKnownSku(rawTok, idx, partsMap, cidx, isProse) {
+      var orig = String(rawTok || "").trim().replace(/^[#*\u2022\-(\[]+|[.,;:!?)\]]+$/g, "");
+      var u = orig.toUpperCase();
       if (!u || NON_PART_TOKENS_RE.test(u)) return null;
       if (/^(CONTROLLOGIX|S7-1500|S7-1200|LOGO!|M580|EDGE PC|RTU-GW|MODBUS-GW)$/.test(u)) return { sku: u, known: true };
-      if (/^(DI|DO|AI|AO)(\+(DI|DO|AI|AO))*$/.test(u)) return { sku: u, known: true };
+      if (/^(DI|DO|AI|AO)(\+(DI|DO|AI|AO))+$/.test(u)) return { sku: u, known: true };
+      if (/^(DI|DO|AI|AO)$/.test(u)) {
+        // Never mistake lowercase English words ("do", "in", "ai") in an email for plain I/O signals
+        if (isProse && orig !== u) return null;
+        return { sku: u, known: true };
+      }
+      var GENERIC_PLC_WORD = /^(?:IFM_LOGO|LOGO|PLC|SIEMENS|ROCKWELL|SCHNEIDER|MODICON)$/;
+      if (u === "IFM_LOGO" || (isProse && GENERIC_PLC_WORD.test(u))) return null;
       if ((cidx && cidx.map[u]) || (idx.acc && idx.acc[u]) || partsMap[u] || idx.skus[u] || (idx.aliases && idx.aliases[u]) || u === "818405" || u === "818182") {
         return { sku: u, known: true };
       }
       if (/^[A-Z]{1,4}\d[A-Z0-9]{1,4}$/.test(u) && u.length === 6 && !/^(USD\d+|EUR\d+|\d+BAR|\d+PSI|\d+VDC|\d+VAC)$/.test(u)) {
         var rt = resolveToken(idx, u);
         if (rt.status === "exact" || rt.status === "family") return { sku: u, known: true };
+        // In conversational email prose, ignore PO numbers / zip codes / room codes unless they start with an ifm family prefix
+        if (isProse && !/^(AL|PN|PQ|PI|PM|PA|PT|PU|PE|PL|SM|SA|SB|SD|SF|SI|SU|SV|SL|TW|TN|TA|TV|TM|TD|TT|TP|TR|LR|LM|LD|LK|LT|VV|VS|O[1-8GJK]|R[12]|IF|IG|II|IM|IN|KI|KG|KX|MK|MV|MN|DN|DF|DV|DP|DT|DX|EC|EV|EB|EI|CR|AC|AE|QH|Z[BCJZ]|E[1-8])\w/.test(u)) {
+          return null;
+        }
         return { sku: u, known: false };
       }
       return null;
@@ -6364,45 +6376,163 @@
           pushItem(found.sku, qty || 1, rowTag, found.known);
         });
       } else {
-        // Freeform email / comma / newline list
+        // Freeform email / conversational paragraphs / bullet or comma lists
+        var WORD_NUMS = { one: 1, two: 2, couple: 2, pair: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, twelve: 12, sixteen: 16, twenty: 20 };
+        var UNIT_WORD_RE = /^(?:port|ports|pin|pins|pole|poles|wire|wires|way|ch|channel|channels|v|vdc|vac|kv|a|amp|amps|ma|w|kw|bar|mbar|psi|mpa|kpa|m|mm|cm|ft|in|hz|khz|mhz|c|f|ohm|bit)s?$/i;
+        var STOP_BEFORE_IO_RE = /^(?:to|not|we|you|i|they|can|could|please|will|would|should|lets|let's)$/i;
+
+        function isQuickAcc(sku) {
+          if (cidx && cidx.map[sku]) return false;
+          if (Engine.classifyLabel(sku) || /^(DI|DO|AI|AO)/.test(sku)) return false;
+          if (/^(DP\d|TP\d|TR\d|E30391|E30430|E30443|E30444|E43406|E43410|EIO104)$/i.test(sku)) return false;
+          if (idx.acc && idx.acc[sku] && !idx.skus[sku]) return true;
+          var h = idx.skus[sku];
+          var ttl = (h ? titleOfHit(idx, h) : "") + " " + ((partsMap[sku] && partsMap[sku][0]) || "");
+          return /\b(magnetic mount|mounting (adapter|bracket|clamp|plate|set)|protective cap|gasket|o-ring|welding adapter|thermowell|grounding clamp|reflector|clamp adapter)\b/i.test(ttl);
+        }
+
+        function parseNumTok(w) {
+          if (!w) return 0;
+          var clean = w.replace(/^[(\[]+|[)\],.;:]+$/g, "").toLowerCase();
+          if (WORD_NUMS[clean]) return WORD_NUMS[clean];
+          var m = clean.match(/^(?:qty\.?:?)?(\d{1,3})[x\u00d7]?$/);
+          if (m) { var n = parseInt(m[1], 10); return (n >= 1 && n <= 500) ? n : 0; }
+          return 0;
+        }
+
+        function isUnitToken(w) {
+          var clean = String(w || "").replace(/^[(\[]+|[)\],.;:]+$/g, "");
+          if (UNIT_WORD_RE.test(clean)) return true;
+          return /^\d+(?:\.\d+)?(?:bar|psi|v|vdc|vac|a|ma|m|mm|ft|in|hz|pin|pins|port|ports|p)$/i.test(clean);
+        }
+
+        var prosePlc = "";
+        var fullBody = lines.filter(function (ln) { return !/^\s*(?:from|sent|to|cc|bcc|date)\s*:/i.test(ln); }).join("\n");
+        if (/\b(?:controllogix|compactlogix|allen[\s\-]+bradley|rockwell)\b/i.test(fullBody)) prosePlc = "CONTROLLOGIX";
+        else if (/\b(?:s7[\s\-]*1500|tia\s+portal)\b/i.test(fullBody)) prosePlc = "S7-1500";
+        else if (/\bs7[\s\-]*1200\b/i.test(fullBody)) prosePlc = "S7-1200";
+        else if (/\blogo!\b/i.test(fullBody)) prosePlc = "LOGO!";
+        else if (/\b(?:modicon\s*m580|\bm580\b|bmep58\w+)\b/i.test(fullBody)) prosePlc = "M580";
+
         var chunks = [];
         lines.forEach(function (ln) {
           var t = ln.trim();
-          if (!t) return;
+          if (!t || /^\s*(?:from|sent|to|cc|bcc|date)\s*:/i.test(t)) return;
           var mc = t.match(CUSTOMER_RE);
           if (mc) { if (!customer) customer = mc[1].trim(); return; }
           var md = t.match(DISCOUNT_RE);
           if (md) { if (!discount) discount = md[1].trim(); return; }
           splitTop(t, false).forEach(function (p) { chunks.push(p); });
         });
+
         chunks.forEach(function (ch) {
-          var tag = "";
-          var qm = ch.match(/"([^"]+)"/);
-          if (qm) { tag = qm[1].trim(); ch = ch.replace(/"[^"]*"/, " ").trim(); }
           ch = ch.replace(/^[*\-\u2022]+\s*/, "").trim();
           if (!ch) return;
-          var qty = 1, found = null;
-          var mLead = ch.match(/^(?:qty\.?\s*[:#-]?\s*)?(\d+)\s*(?:[xX\u00D7]|pcs?\.?|ea\.?)?\s+(.+)$/i) || ch.match(/^(\d+)[xX\u00D7]([A-Za-z].+)$/);
-          var mTrail = !mLead && ch.match(/^(.+?)\s*(?:[xX\u00D7]\s*(\d+)|\(\s*(\d+)\s*(?:pcs?\.?|ea\.?)?\s*\)|[-:]\s*(\d+)\s*(?:pcs?\.?|ea\.?)|qty\.?\s*[:#-]?\s*(\d+))$/i);
-          if (mLead) {
-            var cand1 = mLead[2].trim().split(/[\s()]+/)[0];
-            var f1 = matchKnownSku(cand1, idx, partsMap, cidx) || matchKnownSku(mLead[2].trim(), idx, partsMap, cidx);
-            if (f1) { qty = parseInt(mLead[1], 10); found = f1; }
-          } else if (mTrail) {
-            var qv = parseInt(mTrail[2] || mTrail[3] || mTrail[4] || mTrail[5], 10);
-            var cand2 = mTrail[1].trim().split(/[\s()]+/)[0];
-            var f2 = matchKnownSku(cand2, idx, partsMap, cidx) || matchKnownSku(mTrail[1].trim(), idx, partsMap, cidx);
-            if (f2) { qty = qv; found = f2; }
-          }
-          if (!found) {
-            var toks = ch.split(/[\s|()]+/).filter(Boolean);
-            for (var i = 0; i < toks.length; i++) {
-              var fi = matchKnownSku(toks[i], idx, partsMap, cidx);
-              if (fi && (fi.known || !found)) { found = fi; if (fi.known) break; }
+          // Preserve quoted tags as single placeholders so multi-SKU sentences keep tags next to their SKU
+          var savedTags = [];
+          var masked = ch.replace(/"([^"]+)"/g, function (_, g1) {
+            savedTags.push(g1.trim());
+            return " __QTAG" + (savedTags.length - 1) + "__ ";
+          });
+          // Normalize hyphenated units ("8-port", "5-pin", "24-volt") so the number is clearly tied to its unit
+          masked = masked.replace(/\b(\d+)\s*-\s*(port|ports|pin|pins|pole|poles|wire|wires|volt|v|vdc|vac|amp|amps|a|m|mm|ft)\b/gi, "$1$2");
+
+          var rawToks = masked.split(/\s+/).filter(Boolean);
+          var isProse = rawToks.length >= 4;
+          var lastHostQty = 1, hadMatchInClause = false;
+
+          for (var i = 0; i < rawToks.length; i++) {
+            var tok = rawToks[i];
+            if (/^__QTAG\d+__$/.test(tok)) continue;
+
+            var inlineQ = 0, found = null;
+            var cleanedTok = tok.replace(/^[(\[]+|[)\],.;:!?]+$/g, "");
+            var lm = cleanedTok.match(/^(\d{1,3})[xX\u00D7]([A-Za-z0-9+-]{2,})$/);
+            var tm = !lm && cleanedTok.match(/^([A-Za-z0-9+-]{2,})[xX\u00D7](\d{1,3})$/);
+            if (lm) {
+              var fl = matchKnownSku(lm[2], idx, partsMap, cidx, isProse);
+              if (fl) { found = fl; inlineQ = parseInt(lm[1], 10); }
+            } else if (tm) {
+              var ft = matchKnownSku(tm[1], idx, partsMap, cidx, isProse);
+              if (ft) { found = ft; inlineQ = parseInt(tm[2], 10); }
+            } else {
+              found = matchKnownSku(cleanedTok, idx, partsMap, cidx, isProse);
             }
+            if (!found) continue;
+
+            // Extra guard against ALL-CAPS prose like "PLEASE DO NOT..."
+            if (/^(DI|DO|AI|AO)$/.test(found.sku) && i > 0) {
+              var prevWord = rawToks[i - 1].replace(/[^A-Za-z']/g, "");
+              if (STOP_BEFORE_IO_RE.test(prevWord)) continue;
+            }
+            // Skip duplicate CONTROLLOGIX token inside "Allen-Bradley ControlLogix" if already handled
+            var qty = inlineQ, explicitQty = inlineQ > 0;
+
+            // Look 1..3 tokens BEFORE the SKU for quantity (e.g. "4 PN2094", "4 x PN2094", "four (4) PN2094", "4 pcs of PN2094")
+            if (!qty) {
+              for (var b = i - 1; b >= Math.max(0, i - 3); b--) {
+                var bw = rawToks[b];
+                var bClean = bw.replace(/^[(\[]+|[)\],.;:]+$/g, "").toLowerCase();
+                if (b === i - 1 && /^(?:x|\u00d7|of|the|pcs?\.?|ea\.?)$/.test(bClean)) continue;
+                if (b < i - 1 && /^(?:of|the|pcs?\.?|ea\.?|x|\u00d7)$/.test(bClean)) continue;
+                // Stop if we hit a previous SKU or a unit ("24V", "10 bar", "8port")
+                if (isUnitToken(bw)) break;
+                if (matchKnownSku(bw, idx, partsMap, cidx, isProse)) break;
+                var qPrev = parseNumTok(bw);
+                if (qPrev > 0) {
+                  // Make sure the token right after bw isn't a unit (e.g. "10 bar PN2094")
+                  if (b + 1 < i && isUnitToken(rawToks[b + 1])) break;
+                  qty = qPrev;
+                  explicitQty = true;
+                  break;
+                }
+                if (!/^(?:qty\.?:?|quantity:?)$/i.test(bClean)) break;
+              }
+            }
+
+            // Look 1..3 tokens AFTER the SKU for trailing quantity (e.g. "PN2094 x 4", "PN2094 (4 pcs)", "E10017 clamps (4)")
+            var tag = "";
+            for (var f = i + 1; f <= Math.min(rawToks.length - 1, i + 3); f++) {
+              var fw = rawToks[f];
+              var qtm = fw.match(/^__QTAG(\d+)__[.,;:!?]*$/);
+              if (qtm && !tag) { tag = savedTags[parseInt(qtm[1], 10)] || ""; continue; }
+              var fClean = fw.replace(/^[(\[]+|[)\],.;:]+$/g, "").toLowerCase();
+              if (/^(?:and|or|plus|with|on|for|to)$/.test(fClean)) break;
+              if (matchKnownSku(fw, idx, partsMap, cidx, isProse)) break;
+              if (!qty) {
+                if (/^(?:x|\u00d7|qty\.?:?|-)$/.test(fClean) && f + 1 < rawToks.length) {
+                  var qNext = parseNumTok(rawToks[f + 1]);
+                  if (qNext > 0 && !(f + 2 < rawToks.length && isUnitToken(rawToks[f + 2]))) { qty = qNext; explicitQty = true; break; }
+                }
+                var inParen = /^\(.*\)$/.test(fw.replace(/[.,;:!?]+$/, ""));
+                var qHere = parseNumTok(fw);
+                if (qHere > 0 && (inParen || (f + 1 < rawToks.length && /^(?:pcs?\.?|ea\.?)\)?$/i.test(rawToks[f + 1].replace(/[.,;:!?]+$/, ""))))) {
+                  qty = qHere; explicitQty = true; break;
+                }
+              }
+            }
+
+            // Natural prose inheritance: "4 PN2094 sensors with E10017 clamps" -> E10017 inherits 4!
+            if (!explicitQty && hadMatchInClause && lastHostQty > 1 && isQuickAcc(found.sku)) {
+              var windowBack = rawToks.slice(Math.max(0, i - 4), i).join(" ").toLowerCase();
+              var windowFwd = rawToks.slice(i + 1, Math.min(rawToks.length, i + 3)).join(" ").toLowerCase();
+              if (/\b(with|plus|and)\b/.test(windowBack) && (/\b(clamps|brackets|adapters|mounts|gaskets|plates|sets|rings)\b/.test(windowFwd) || /\bwith\b/.test(windowBack))) {
+                qty = lastHostQty;
+              }
+            }
+
+            if (!qty) qty = 1;
+            if (!isQuickAcc(found.sku) && !(cidx && cidx.map[found.sku])) {
+              lastHostQty = qty;
+              hadMatchInClause = true;
+            }
+            pushItem(found.sku, qty, tag, found.known);
           }
-          if (found) pushItem(found.sku, qty, tag, found.known);
         });
+
+        if (prosePlc && !items.some(function (it) { var r = Engine.classifyLabel(it.sku); return r === "plc" || r === "cr"; })) {
+          items.unshift({ sku: prosePlc, qty: 1, tag: "" });
+        }
       }
       return { items: items, unmatched: unmatched, customer: customer, discount: discount };
     }
@@ -6840,6 +6970,7 @@
     }
 
     bomInput.addEventListener("input", function () {
+      bomIoTags = {};
       clearTimeout(bomTimer);
       bomTimer = setTimeout(refreshBomPreview, 120);
     });

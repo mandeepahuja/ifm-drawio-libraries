@@ -165,6 +165,40 @@ with sync_playwright() as pw:
         check("'Edit in Quick Build' populates Quick Build fields and opens modal",
               pg.is_visible("#qbBackdrop") and "PT-201 Inlet" in pg.input_value("#qbSensors") and pg.input_value("#qbCustomer") == "Apex Beverage")
 
+    # 6. Entire raw conversational Outlook email (From/Sent/Subject, "do" verb, multi-SKU sentence, spelled-out counts, units 24V/8-port/5-pin/2m, PO# & zip in signature)
+    pg.click("#qbClose")
+    pg.click("#btnPasteBom")
+    raw_email = """From: Mark Reynolds <m.reynolds@horizondairy.com>
+Sent: Monday, December 28, 2026 1:55 PM
+To: Mandeep Ahuja <mandeep.ahuja@ifm.com>
+Subject: Quote & architecture for Pasteurizer Skid #2 (PO7421)
+
+Hi Mandeep,
+
+Hope you had a great weekend! Can you do a quick architecture drawing and quote for our Pasteurizer Skid #2?
+Our controls team uses a Siemens S7-1500 PLC and wants everything IP69K washdown.
+
+We need two SMF320 mag flow meters with E40472 welding adapters and E40234 grounding clamps, 4 PN2094 pressure sensors with E10017 clamps, one LDL200 conductivity sensor with an E33221 clamp adapter, and 1 MVQ301 "XV-201 Divert" valve sensor with E12569 mounting plate.
+Please include a 24V DN4237 power supply, 8-port AL1403 master, 1 EVF552 ethernet cable, 1 EVF631 power cable, 1 5-pin EVF062 cable, and 7x EVF043 2m sensor cables.
+
+Thanks!
+Mark Reynolds | Horizon Dairy
+1400 Industrial Pkwy, Suite B200, Exton PA19341 | Cell: 610-555-0199"""
+    pg.fill("#bomInput", raw_email)
+    pg.wait_for_timeout(900)
+    pe = pg.text_content("#bomPreview") or ""
+    check("Whole raw email: extracts S7-1500, 1x DN4237 (not 24x), 1x AL1403 (not 8x), and ignores 'do' verb & PO7421/PA19341",
+          "S7-1500" in pe and "DN4237" in pe and "24x DN4237" not in pe
+          and "AL1403 @ EVF552 | EVF631" in pe and "8x AL1403" not in pe
+          and "unrecognized" not in pe.lower() and "\nDO" not in pe,
+          pe)
+    check("Whole raw email: pairs 2x SMF320(E40472, E40234), 4x PN2094(E10017), LDL200(E33221), and MVQ301(E12569) @ EVF062",
+          '2x SMF320(E40472, E40234) @ EVF043' in pe
+          and '4x PN2094(E10017) @ EVF043' in pe
+          and 'LDL200(E33221) @ EVF043' in pe
+          and 'MVQ301 "XV-201 Divert"(E12569) @ EVF062' in pe,
+          pe)
+
     br.close()
 
 print(f"\n{bad} problems")
