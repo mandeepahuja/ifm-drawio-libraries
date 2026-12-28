@@ -6,7 +6,7 @@
 <title>BETA - ifm Architecture &amp; Quote Generator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
-<script src="diagram-engine-v2.js?v=89"></script>
+<script src="diagram-engine-v2.js?v=90"></script>
 <style>
   :root {
     --ifm-orange: #F28C28;
@@ -177,6 +177,45 @@
   #helperToggle.off { opacity: 0.55; }
   #btnPickCables { color: #FFD7A8; }
   #btnAutoPickCables { color: #93C5FD; }
+  #btnPasteBom { color: #86EFAC; }
+  /* Paste BOM modal */
+  #bomBackdrop { position: fixed; inset: 0; background: rgba(12,16,24,0.68); display: none; align-items: center; justify-content: center; z-index: 115; }
+  #bomModal {
+    background: #1F2633; color: #F1F5F9; border: 1px solid #384357; border-top: 4px solid var(--ifm-orange);
+    border-radius: 8px; width: min(980px, calc(100vw - 32px)); max-height: min(740px, calc(100vh - 40px));
+    display: flex; flex-direction: column; box-shadow: 0 12px 36px rgba(0,0,0,.45); font-size: 13px; overflow: hidden;
+  }
+  #bomModal .bomHead { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 11px 14px; border-bottom: 1px solid #323B4D; }
+  #bomModal .bomHead h3 { margin: 0; font-size: 15px; color: #fff; }
+  #bomModal .bomHead .bomSub { color: #94A3B8; font-size: 12px; margin-right: auto; }
+  #bomModal .bomHead button.bomTool { background: #2A313D; color: #fff; border: 1px solid #3C4454; border-radius: 5px; padding: 5px 10px; font-size: 12px; font-weight: 600; cursor: pointer; }
+  #bomModal .bomHead button.bomTool:hover { border-color: var(--ifm-orange); }
+  #bomModal .bomBody { display: grid; grid-template-columns: 1fr 1.15fr; gap: 12px; padding: 12px 14px; flex: 1; min-height: 0; overflow: hidden; }
+  #bomModal .bomCol { display: flex; flex-direction: column; min-height: 0; gap: 8px; }
+  #bomInput { flex: 1; min-height: 220px; resize: none; background: #141A22; color: #fff; border: 1px solid #3C4454; border-radius: 6px; padding: 9px 10px; font: 12.5px/1.45 Consolas, "Courier New", monospace; }
+  #bomInput:focus { outline: 2px solid var(--ifm-orange); border-color: transparent; }
+  #bomInput.drag { border-color: var(--ifm-orange); background: #1B2432; }
+  #bomPreview { flex: 1; overflow: auto; background: #141A22; border: 1px solid #323B4D; border-radius: 6px; padding: 10px 12px; font-size: 12.5px; }
+  #bomPreview .bChips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 9px; }
+  #bomPreview .bChip { padding: 2px 8px; border-radius: 11px; font-size: 11.5px; font-weight: 600; background: #263040; color: #CBD5E1; }
+  #bomPreview .bChip.ok { background: rgba(46,158,91,.2); color: #86EFAC; border: 1px solid rgba(46,158,91,.45); }
+  #bomPreview .bChip.info { background: rgba(59,130,246,.18); color: #93C5FD; border: 1px solid rgba(59,130,246,.4); }
+  #bomPreview .bChip.warn { background: rgba(232,163,23,.18); color: #FDE68A; border: 1px solid rgba(232,163,23,.45); }
+  #bomPreview .bSec { margin-top: 8px; }
+  #bomPreview .bSec b { display: block; color: #FFD7A8; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; margin-bottom: 4px; }
+  #bomPreview .bLine { padding: 4px 0; border-bottom: 1px solid #222B38; color: #E2E8F0; display: flex; justify-content: space-between; gap: 8px; }
+  #bomPreview .bLine:last-child { border-bottom: 0; }
+  #bomPreview .bMeta { color: #94A3B8; font-size: 11.5px; text-align: right; }
+  #bomModal .bomOpts { display: flex; flex-wrap: wrap; gap: 12px; font-size: 12px; color: #CBD5E1; align-items: center; }
+  #bomModal .bomOpts label { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
+  #bomModal .bomOpts input[type="checkbox"] { margin: 0; width: auto; }
+  #bomModal .bomFoot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; padding: 10px 14px; border-top: 1px solid #323B4D; background: #18202C; }
+  #bomModal .bomFoot span { flex: 1; color: #94A3B8; font-size: 12px; }
+  #bomModal .bomFoot button { background: #2A313D; color: #fff; border: 1px solid #3C4454; border-radius: 5px; padding: 7px 12px; font-weight: 600; cursor: pointer; }
+  #bomModal .bomFoot button:hover { border-color: var(--ifm-orange); }
+  #bomModal .bomFoot button.primary { background: var(--ifm-orange); border-color: var(--ifm-orange); }
+  #bomModal .bomFoot button:disabled { opacity: 0.45; cursor: not-allowed; }
+  @media (max-width: 780px) { #bomModal .bomBody { grid-template-columns: 1fr; overflow: auto; } }
   /* Pick Cables modal */
   #pcBackdrop { position: fixed; inset: 0; background: rgba(12,16,24,0.65); display: none; align-items: center; justify-content: center; z-index: 110; }
   #pcModal {
@@ -510,6 +549,7 @@
               </div>
             </div>
           </details>
+          <button type="button" id="qbPasteBtn" title="Paste an Excel, SAP or email parts list (or drop an .xlsx/.csv file) — auto-pairs mounts &amp; cables">Paste BOM</button>
           <button type="button" id="qbSearchBtn" title="Find a part by part number or a few words and type it into the box it belongs in">Search Parts</button>
           <button type="button" id="qbHelpBtn" title="The one rule, the symbols and what each part is">Syntax help</button>
         </div>
@@ -732,6 +772,7 @@
     </div>
   </div>
   <div id="bottomTools">
+    <button type="button" id="btnPasteBom" title="Paste an Excel, SAP or email parts list (or upload .xlsx/.csv) to auto-pair mounts &amp; cables and build a wired diagram">Paste BOM</button>
     <button type="button" id="btnAutoPickCables" title="Automatically pick matching ifm cables for every unlabelled or hinted cable on the open page (never overwrites valid part numbers)">Auto Pick Cables</button>
     <button type="button" id="btnPickCables" title="Label unlabelled or hinted cables on the open page with matching ifm cables">Pick Cables</button>
     <button type="button" id="helperToggle" title="Turn live drawing suggestions on or off">Live tips: On</button>
@@ -777,6 +818,36 @@
       </div>
       <div id="pcList"></div>
       <div class="pcFoot"><span id="pcNote"></span><button type="button" id="pcCancel">Cancel</button><button type="button" id="pcApply" class="primary">Apply selected</button></div>
+    </div>
+  </div>
+  <div id="bomBackdrop" role="dialog" aria-label="Paste BOM or Parts List">
+    <div id="bomModal">
+      <div class="bomHead">
+        <h3>Paste BOM / Parts List</h3>
+        <span class="bomSub">Paste from Excel, SAP, or an email — mounts &amp; cables pair automatically</span>
+        <button type="button" class="bomTool" id="bomSampleBtn" title="Load a sample mixed BOM (sensors, mounts, cables in random order)">Try sample</button>
+        <button type="button" class="bomTool" id="bomUploadBtn" title="Open an .xlsx quote/BOM or .csv file">&#128194; Upload .xlsx / .csv</button>
+        <input type="file" id="bomFileInput" accept=".xlsx,.xls,.csv,.tsv,.txt" style="display:none" />
+        <button type="button" class="tX" id="bomClose" aria-label="Close" style="background:transparent;border:0;color:#94A3B8;font-size:20px;cursor:pointer;">&times;</button>
+      </div>
+      <div class="bomBody">
+        <div class="bomCol">
+          <textarea id="bomInput" placeholder="Paste rows from Excel, SAP, or an email (or drop an .xlsx / .csv file here)…&#10;&#10;Examples that work:&#10;  1   AL1423&#10;  1   DN4237&#10;  2   SMF320&#10;  2   E40472&#10;  1   MVQ301 &quot;XV-101&quot;&#10;  1   EVF062&#10;  2   EVF043"></textarea>
+          <div class="bomOpts">
+            <label title="When a pasted list only has sensors, add a matching IO-Link master, 24 V supply and PLC automatically"><input type="checkbox" id="bomAutoInfra" checked /> Auto-add master / 24 V supply if missing</label>
+            <label title="Keep the current diagram and add this BOM next to it as a new skid / zone"><input type="checkbox" id="bomAppend" /> Append as new zone</label>
+          </div>
+        </div>
+        <div class="bomCol">
+          <div id="bomPreview"><div style="color:#94A3B8;padding:20px 6px;text-align:center;">Paste a list on the left (or drop an <b>.xlsx</b> / <b>.csv</b> file) to see every part, accessory, and cable paired automatically.</div></div>
+        </div>
+      </div>
+      <div class="bomFoot">
+        <span id="bomStatus"></span>
+        <button type="button" id="bomCancel">Cancel</button>
+        <button type="button" id="bomToQb" disabled title="Fill Quick Build with the paired layout so you can review or edit before building">Edit in Quick Build</button>
+        <button type="button" id="bomBuild" class="primary" disabled>Build Wired Diagram</button>
+      </div>
     </div>
   </div>
 
@@ -2048,7 +2119,7 @@
   function runHelper(xml) {
     if (!helperOn) return;
     // don't pop up over Quick Build or Search Parts
-    if (document.getElementById("qbBackdrop").style.display === "flex" || partPanel.style.display === "flex") return;
+    if (document.getElementById("qbBackdrop").style.display === "flex" || document.getElementById("bomBackdrop").style.display === "flex" || partPanel.style.display === "flex") return;
     Promise.all([fetchCatalogIndex().catch(function () { return null; }), fetchCablesIndex().catch(function () { return null; })]).then(function (rs) {
       var cidx = rs[1];
       if (!helperOn || !cidx) return;
@@ -4021,20 +4092,20 @@
   }
 
   // "E18343 + E11686 12 m | EVC810" -> links (separated by |), each a list of parts (joined by +);
-  // a bulk cable may carry a length in metres
+  // a bulk cable may carry a length in metres. An empty or "-" slot before | ("@ | EVCA42") leaves link 0 empty and sets link 1 (24 V).
   function parseCableSpec(str) {
-    var links = [];
-    String(str || "").split("|").forEach(function (lk) {
+    var rawLinks = String(str || "").split("|");
+    var links = rawLinks.map(function (lk) {
       var parts = [];
       lk.split("+").forEach(function (p) {
         p = p.trim().toUpperCase();
-        if (!p) return;
+        if (!p || p === "-") return;
         var m = p.match(/^([A-Z0-9-]{3,12})(?:\s+(\d+(?:\.\d+)?)\s*M)?$/);
         parts.push(m ? { pn: m[1], meters: m[2] ? parseFloat(m[2]) : 0 } : { pn: p, meters: 0 });
       });
-      if (parts.length) links.push(parts);
+      return parts;
     });
-    return links.length ? links : null;
+    return links.some(function (l) { return l.length > 0; }) ? links : null;
   }
 
   // opts.ports: this list is the port list of a master, so the position of each entry is its port number (X1, X2 ...);
@@ -4079,8 +4150,8 @@
       // "IF6123+IF6123 @ EVC682": a Y cable, drawn as two cables from the port: its second leg is labelled (leg B) so the quote counts the part once.
       var pairCables = null, cpn = pair && cables && cables[0] && cables[0][0] ? cables[0][0].pn : null;
       if (cpn && Engine.splitterInfo(cpn) && Engine.splitterInfo(cpn).kind === "s") {
-        var sideKids = [tok].concat(pair).map(function (x) { return { token: x.toUpperCase(), qty: 1, kids: null, cables: null, pair: null, port: null }; });
-        entries.push({ token: cpn, qty: qty, kids: sideKids, cables: cables.length > 1 ? [cables[1]] : null, pair: null, port: opts.ports ? pos : null });
+        var sideKids = [tok].concat(pair).map(function (x) { return { token: x.toUpperCase(), tag: "", qty: 1, kids: null, cables: null, pair: null, pairCables: null, port: null }; });
+        entries.push({ token: cpn, tag: tag, qty: qty, kids: sideKids, cables: cables.length > 1 ? [cables[1]] : null, pair: null, pairCables: null, port: opts.ports ? pos : null });
         if (opts.ports) pos += qty;
         return;
       }
@@ -5154,10 +5225,10 @@
     id: ((document.getElementById("appVersion") || {}).textContent || "").trim() || "v0",
     anchor: "btnQuickBuild",
     html: "<b>What's new (" + (((document.getElementById("appVersion") || {}).textContent || "").trim() || "latest") + "):</b> " +
-      "<b>Always-visible Search bar</b> in the top bar (press <code>/</code> anytime); " +
-      "<b>16:9 PowerPoint slide auto-fit</b> on load plus exact 16:9 Quick Build &amp; Auto-Wire pages; " +
-      "<b>P&amp;ID / signal labels</b> + Excel <b>IO List</b> tab; " +
-      "and <b>automatic Class B &amp; 5-pin checks</b>."
+      "<b>Paste BOM / Upload .xlsx</b> (paste any Excel, SAP or email list — mounts &amp; cables pair onto the right sensors &amp; sockets automatically); " +
+      "<b>Always-visible Search bar</b>; " +
+      "<b>16:9 PowerPoint slide auto-fit</b>; " +
+      "and <b>P&amp;ID labels + Excel IO List</b>."
   };
   (function () {
     var tip = document.getElementById("qbTip"), btn = document.getElementById(WHATS_NEW.anchor || "btnQuickBuild"), seen = "";
@@ -5590,11 +5661,14 @@
   // ---------------------------------------------------------------------
   function isMasterTok(t) { return Engine.classifyLabel(String(t || "").toUpperCase()) === "master"; }
   function serCables(links) {
-    return (links || []).map(function (lk) { return lk.map(function (p) { return p.pn + (p.meters ? " " + fmtNum(p.meters) + " m" : ""); }).join(" + "); }).join(" | ");
+    return (links || []).map(function (lk, i) {
+      var s = lk.map(function (p) { return p.pn + (p.meters ? " " + fmtNum(p.meters) + " m" : ""); }).join(" + ");
+      return (!s && i === 0 && links.length > 1) ? "-" : s;
+    }).join(" | ");
   }
-  // an entry as text: quantity, part (+ second sensor of the port), brackets with what hangs on it, then its cable
+  // an entry as text: quantity, part (+ second sensor of the port), optional P&ID tag, brackets with what hangs on it, then its cable
   function serEntry(e, withCables, masterField) {
-    var t = (e.qty > 1 ? e.qty + "x " : "") + e.token + (e.pair && e.pair.length ? "+" + e.pair.join("+") : "");
+    var t = (e.qty > 1 ? e.qty + "x " : "") + e.token + (e.pair && e.pair.length ? "+" + e.pair.join("+") : "") + (e.tag ? ' "' + e.tag.replace(/"/g, "") + '"' : "");
     if (e.kids) t += "(" + serEntries(e.kids, { ports: masterField || isMasterTok(e.token) }) + ")";
     if (withCables !== false && e.cables && e.cables.length) t += " @ " + serCables(e.cables);
     return t;
@@ -5983,6 +6057,823 @@
       window.prompt("Copy this shareable Quick Build URL:", shareUrl);
     }
   });
+
+  // ---------------------------------------------------------------------
+  // Paste BOM / Upload .xlsx or .csv -> Auto-pair mounts & cables -> Wired diagram
+  // ---------------------------------------------------------------------
+  (function initPasteBom() {
+    var bomBackdrop = document.getElementById("bomBackdrop");
+    var bomInput = document.getElementById("bomInput");
+    var bomPreview = document.getElementById("bomPreview");
+    var bomStatus = document.getElementById("bomStatus");
+    var bomToQb = document.getElementById("bomToQb");
+    var bomBuild = document.getElementById("bomBuild");
+    var bomAutoInfra = document.getElementById("bomAutoInfra");
+    var bomAppend = document.getElementById("bomAppend");
+    var bomFileInput = document.getElementById("bomFileInput");
+    var lastPaired = null, bomIoTags = {}, bomTimer = null;
+
+    function loadAllBomCatalogs() {
+      return Promise.all([
+        fetchCatalogIndex(),
+        fetchPartsIndex().catch(function () { return { p: {} }; }),
+        fetchCablesIndex().catch(function () { return { list: [], map: {} }; }),
+        fetchCompatAccessories().catch(function () { return { g: [], p: {} }; })
+      ]);
+    }
+
+    function openPasteBom() {
+      hideSuggest();
+      bomBackdrop.style.display = "flex";
+      bomInput.focus();
+      loadAllBomCatalogs().then(refreshBomPreview);
+    }
+    function closePasteBom() { bomBackdrop.style.display = "none"; }
+
+    document.getElementById("btnPasteBom").addEventListener("click", openPasteBom);
+    document.getElementById("qbPasteBtn").addEventListener("click", openPasteBom);
+    document.getElementById("bomClose").addEventListener("click", closePasteBom);
+    document.getElementById("bomCancel").addEventListener("click", closePasteBom);
+
+    document.getElementById("bomSampleBtn").addEventListener("click", function () {
+      bomIoTags = {};
+      bomInput.value =
+        "Customer: Horizon Dairy\nDiscount: 15%\n" +
+        "Qty\tPart Number\tNotes / P&ID Tag\n" +
+        "1\tDN4237\tField 24V Supply\n" +
+        "1\tAL1423\tCIP Washdown Master\n" +
+        "2\tSMF320\t\"FT-102 Supply / Return Flow\"\n" +
+        "2\tE40472\tWelding adapter\n" +
+        "2\tE40234\tGrounding clamp\n" +
+        "1\tMVQ301\t\"XV-101 Divert Valve\"\n" +
+        "1\tE12569\tValve mounting plate\n" +
+        "1\tLDL200\t\"CT-104 Concentration\"\n" +
+        "1\tE33221\tTri-Clamp adapter\n" +
+        "1\tPI1704\t\"PT-106 Supply Pressure\"\n" +
+        "1\tE30131\tProcess adapter\n" +
+        "1\tE30124\tSealing gasket\n" +
+        "1\tTA2115\t\"TT-107 Supply Temp\"\n" +
+        "1\tE30107\tTemp adapter\n" +
+        "1\tE30145\tTemp gasket\n" +
+        "1\tEVF552\tEthernet cable\n" +
+        "1\tEVF631\t24V L-coded cable\n" +
+        "1\tEVF062\t5-pin Class B cable\n" +
+        "4\tEVF043\t2m washdown sensor cable\n" +
+        "1\tEVF044\t5m washdown sensor cable";
+      refreshBomPreview();
+    });
+
+    function handleBomFile(file) {
+      if (!file) return;
+      bomIoTags = {};
+      var ext = (file.name.split(".").pop() || "").toLowerCase();
+      if ((ext === "xlsx" || ext === "xls") && typeof XLSX !== "undefined") {
+        var fr = new FileReader();
+        fr.onload = function (ev) {
+          try {
+            var wb = XLSX.read(new Uint8Array(ev.target.result), { type: "array" });
+            var qName = wb.SheetNames.indexOf("Quote") >= 0 ? "Quote" : wb.SheetNames[0];
+            var ws = wb.Sheets[qName];
+            var rows = XLSX.utils.sheet_to_json(ws, { header: 1, raw: false, defval: "" });
+            // If an IO List sheet also exists (e.g. from our exported Quote .xlsx), recover P&ID tags & plain DI/DO/AI/AO signals!
+            var extraLines = [];
+            if (wb.SheetNames.indexOf("IO List") >= 0) {
+              var ioRows = XLSX.utils.sheet_to_json(wb.Sheets["IO List"], { header: 1, raw: false, defval: "" });
+              ioRows.slice(1).forEach(function (r) {
+                var p = String(r[4] || "").trim().toUpperCase(), tg = String(r[5] || "").trim();
+                if (!p) return;
+                if (/^(DI|DO|AI|AO)(\+(DI|DO|AI|AO))*$/.test(p)) {
+                  extraLines.push("1\t" + p + (tg ? '\t"' + tg.replace(/"/g, "") + '"' : ""));
+                } else if (tg) {
+                  (bomIoTags[p] = bomIoTags[p] || []).push(tg);
+                }
+              });
+            }
+            var tsv = rows.filter(function (r) { return r.some(function (c) { return String(c || "").trim(); }); })
+              .map(function (r) { return r.map(function (c) { return String(c || "").replace(/[\r\n\t]+/g, " ").trim(); }).join("\t"); });
+            bomInput.value = tsv.concat(extraLines).join("\n");
+            refreshBomPreview();
+            toast("Loaded " + file.name + ".", "success", 3000);
+          } catch (err) {
+            toast("Could not read spreadsheet: " + (err && err.message || err), "error", 5000);
+          }
+        };
+        fr.readAsArrayBuffer(file);
+      } else {
+        var tr = new FileReader();
+        tr.onload = function (ev) {
+          bomInput.value = String(ev.target.result || "");
+          refreshBomPreview();
+        };
+        tr.readAsText(file);
+      }
+    }
+
+    document.getElementById("bomUploadBtn").addEventListener("click", function () {
+      bomFileInput.value = "";
+      bomFileInput.click();
+    });
+    bomFileInput.addEventListener("change", function (e) {
+      if (e.target.files && e.target.files[0]) handleBomFile(e.target.files[0]);
+    });
+    bomInput.addEventListener("dragover", function (e) { e.preventDefault(); bomInput.classList.add("drag"); });
+    bomInput.addEventListener("dragleave", function () { bomInput.classList.remove("drag"); });
+    bomInput.addEventListener("drop", function (e) {
+      e.preventDefault();
+      bomInput.classList.remove("drag");
+      if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]) handleBomFile(e.dataTransfer.files[0]);
+    });
+
+    function matchKnownSku(rawTok, idx, partsMap, cidx) {
+      var u = String(rawTok || "").trim().toUpperCase().replace(/^[#*\u2022\-]+|[.,;:!?)]+$/g, "");
+      if (!u || NON_PART_TOKENS_RE.test(u)) return null;
+      if (/^(CONTROLLOGIX|S7-1500|S7-1200|LOGO!|M580|EDGE PC|RTU-GW|MODBUS-GW)$/.test(u)) return { sku: u, known: true };
+      if (/^(DI|DO|AI|AO)(\+(DI|DO|AI|AO))*$/.test(u)) return { sku: u, known: true };
+      if ((cidx && cidx.map[u]) || (idx.acc && idx.acc[u]) || partsMap[u] || idx.skus[u] || (idx.aliases && idx.aliases[u]) || u === "818405" || u === "818182") {
+        return { sku: u, known: true };
+      }
+      if (/^[A-Z]{1,4}\d[A-Z0-9]{1,4}$/.test(u) && u.length === 6 && !/^(USD\d+|EUR\d+|\d+BAR|\d+PSI|\d+VDC|\d+VAC)$/.test(u)) {
+        var rt = resolveToken(idx, u);
+        if (rt.status === "exact" || rt.status === "family") return { sku: u, known: true };
+        return { sku: u, known: false };
+      }
+      return null;
+    }
+
+    function parseCsvCells(line) {
+      var out = [], cur = "", inQ = false;
+      for (var i = 0; i < line.length; i++) {
+        var ch = line[i];
+        if (ch === '"') inQ = !inQ;
+        else if (ch === "," && !inQ) { out.push(cur.trim()); cur = ""; }
+        else cur += ch;
+      }
+      out.push(cur.trim());
+      return out;
+    }
+
+    function parseRawBom(rawText, idx, partsMap, cidx, ioTags) {
+      var customer = "", discount = "";
+      var lines = String(rawText || "").replace(/\r/g, "").split("\n");
+      var tagPool = {};
+      Object.keys(ioTags || {}).forEach(function (k) { tagPool[k] = ioTags[k].slice(); });
+
+      var hasTabs = lines.some(function (l) { return l.indexOf("\t") >= 0; });
+      var looksCsvTable = !hasTabs && lines.filter(Boolean).length >= 2 && lines.some(function (l) {
+        return /\b(part\s*(?:no|number|#)?|material|sku|qty|quantity|list\s*price|description)\b/i.test(l) && l.split(",").length >= 3;
+      });
+
+      var items = [], unmatched = [];
+      function pushItem(sku, qty, tag, known) {
+        qty = Math.max(1, Math.min(200, Math.round(qty || 1)));
+        if (!known) { unmatched.push({ sku: sku, qty: qty }); return; }
+        if (!tag && tagPool[sku] && tagPool[sku].length) {
+          for (var ti = 0; ti < qty; ti++) {
+            var tg = tagPool[sku].shift() || "";
+            items.push({ sku: sku, qty: 1, tag: tg });
+          }
+          return;
+        }
+        if (tag) {
+          items.push({ sku: sku, qty: qty, tag: tag });
+          return;
+        }
+        var ex = items.filter(function (x) { return x.sku === sku && !x.tag; })[0];
+        if (ex) ex.qty += qty;
+        else items.push({ sku: sku, qty: qty, tag: "" });
+      }
+
+      if (hasTabs || looksCsvTable) {
+        var grid = lines.map(function (l) { return hasTabs ? l.split("\t").map(function (c) { return c.trim(); }) : parseCsvCells(l); })
+          .filter(function (r) { return r.some(Boolean); });
+        var skuCol = -1, qtyCol = -1, tagCol = -1, tagColStrict = false, headerRow = -1;
+        grid.slice(0, 6).forEach(function (r, ri) {
+          var joined = r.join(" ");
+          var mc = joined.match(/customer(?:\s*name)?\s*[:#-]?\s*(.+)/i);
+          if (mc && !/part|qty|description/i.test(joined) && r.length >= 2) {
+            var cv = (r[2] || r[1] || "").trim();
+            if (cv && !/^\(add a /i.test(cv) && !customer) customer = cv;
+          }
+          if (headerRow >= 0) return;
+          var sc = -1, qc = -1, tc = -1, tStrict = false;
+          r.forEach(function (cell, ci) {
+            var cl = cell.toLowerCase();
+            if (sc < 0 && /^(part(\s*(no|num|number|#))?|material|sku|article|order\s*no)$/i.test(cl)) sc = ci;
+            if (qc < 0 && /^(qty\.?|quantity|order\s*qty|menge|pcs|ea|count)$/i.test(cl)) qc = ci;
+            if (tc < 0 && /^(tag(\s*\/\s*label)?|label|p&id(\s*tag)?|signal\s*name)$/i.test(cl)) { tc = ci; tStrict = true; }
+            else if (tc < 0 && /^(comment|notes?(?:\s*\/\s*p&id\s*tag)?)$/i.test(cl)) { tc = ci; tStrict = false; }
+          });
+          if (sc >= 0 || qc >= 0) { headerRow = ri; skuCol = sc; qtyCol = qc; tagCol = tc; tagColStrict = tStrict; }
+        });
+
+        // Detect if column 0 is sequential line numbers (1,2,3... or 10,20,30...) so it is never mistaken for Qty!
+        var c0Nums = [];
+        grid.forEach(function (r, ri) {
+          if (ri <= headerRow || r.length < 2) return;
+          if (/^\d{1,3}$/.test(r[0]) && !matchKnownSku(r[0], idx, partsMap, cidx)) {
+            var hasLaterSku = r.slice(1).some(function (c) { var m = matchKnownSku(c.split(/\s+/)[0], idx, partsMap, cidx); return m && m.known; });
+            if (hasLaterSku) c0Nums.push(parseInt(r[0], 10));
+          }
+        });
+        var col0IsLineNo = c0Nums.length >= 2 && c0Nums.every(function (v, i) {
+          return i === 0 || v === c0Nums[i - 1] + 1 || (c0Nums[0] === 10 && v === c0Nums[i - 1] + 10);
+        });
+
+        grid.forEach(function (r, ri) {
+          if (ri === headerRow) return;
+          var joined = r.join(" ");
+          if (/^\s*(total|subtotal|grand\s*total)\b/i.test(r[0] || "") || /^\s*(total|subtotal)\b/i.test(r[1] || "")) return;
+          var mc = joined.match(/^\s*customer(?:\s*name)?\s*[:#-]?\s*(.+)$/i);
+          if (mc && !customer && !/^\(add a /i.test(mc[1])) { customer = mc[1].trim(); return; }
+          var md = joined.match(/^\s*(?:discount|disc\.?)\s*[:#-]?\s*(\d+(?:\.\d+)?)\s*%?\s*$/i);
+          if (md && !discount) { discount = md[1]; return; }
+
+          var found = null, foundCol = -1, inlineQty = 0, rowTag = "";
+          var checkCell = function (cell, ci) {
+            if (!cell || /^https?:\/\//i.test(cell)) return null;
+            var qm = cell.match(/"([^"]+)"/);
+            if (qm && !rowTag) rowTag = qm[1].trim();
+            var cleaned = cell.replace(/"[^"]*"/g, " ").trim();
+            var lm = cleaned.match(/^(\d+)\s*[xX\u00D7]\s*([A-Za-z0-9+-]+)$/);
+            if (lm) { var m1 = matchKnownSku(lm[2], idx, partsMap, cidx); if (m1) { inlineQty = parseInt(lm[1], 10); return m1; } }
+            var tm = cleaned.match(/^([A-Za-z0-9+-]+)\s*[xX\u00D7]\s*(\d+)$/);
+            if (tm) { var m2 = matchKnownSku(tm[1], idx, partsMap, cidx); if (m2) { inlineQty = parseInt(tm[2], 10); return m2; } }
+            var m0 = matchKnownSku(cleaned, idx, partsMap, cidx);
+            if (m0) return m0;
+            // Also handle "PN2094 - Electronic pressure sensor" in a single cell
+            var firstTok = cleaned.split(/[\s,;()]+/)[0];
+            var mf = matchKnownSku(firstTok, idx, partsMap, cidx);
+            return (mf && mf.known) ? mf : null;
+          };
+
+          if (skuCol >= 0 && r[skuCol]) {
+            found = checkCell(r[skuCol], skuCol);
+            if (found) foundCol = skuCol;
+          }
+          if (!found) {
+            for (var ci = 0; ci < r.length; ci++) {
+              var m = checkCell(r[ci], ci);
+              if (m && (m.known || !found)) { found = m; foundCol = ci; if (m.known) break; }
+            }
+          }
+          if (!found) return;
+
+          // Extract discount % if present on Quote sheet row (e.g. "15.0%")
+          if (!discount) {
+            r.forEach(function (cell) {
+              var dm = cell.match(/^(\d+(?:\.\d+)?)\s*%$/);
+              if (dm && parseFloat(dm[1]) > 0 && parseFloat(dm[1]) < 100) discount = String(parseFloat(dm[1]));
+            });
+          }
+
+          var qty = inlineQty || 0;
+          if (!qty && qtyCol >= 0 && r[qtyCol] != null) {
+            var qn = parseFloat(String(r[qtyCol]).replace(/,/g, ""));
+            if (qn > 0 && qn <= 500) qty = Math.round(qn);
+          }
+          if (!qty) {
+            var afterInts = [], beforeInts = [];
+            r.forEach(function (cell, ci) {
+              if (ci === foundCol || !cell || /[$%]|https?:/i.test(cell)) return;
+              var nm = cell.match(/^(\d+)(?:\.0+)?\s*(?:pcs?|ea|st|x)?$/i);
+              if (!nm) return;
+              var v = parseInt(nm[1], 10);
+              if (v < 1 || v > 500) return;
+              if (ci === 0 && col0IsLineNo) return;
+              if (ci > foundCol) afterInts.push(v);
+              else beforeInts.push(v);
+            });
+            qty = afterInts.length ? afterInts[0] : (beforeInts.length ? beforeInts[0] : 1);
+          }
+          if (!rowTag) {
+            var qAny = joined.match(/"([^"]+)"/);
+            if (qAny) rowTag = qAny[1].trim();
+          }
+          if (!rowTag && tagCol >= 0 && r[tagCol]) {
+            var rawCol = r[tagCol].trim();
+            var qm2 = rawCol.match(/"([^"]+)"/);
+            if (qm2) {
+              rowTag = qm2[1].trim();
+            } else if (tagColStrict || /^[A-Z]{1,4}-\d{2,5}\b/.test(rawCol)) {
+              var rawTg = rawCol.replace(/^"|"$/g, "").trim();
+              if (rawTg && rawTg.length <= 42 && !/electronic|inductive|magnetic-inductive|connection cable|adapter|gasket|clamp/i.test(rawTg)) {
+                rowTag = rawTg;
+              }
+            }
+          }
+          pushItem(found.sku, qty || 1, rowTag, found.known);
+        });
+      } else {
+        // Freeform email / comma / newline list
+        var chunks = [];
+        lines.forEach(function (ln) {
+          var t = ln.trim();
+          if (!t) return;
+          var mc = t.match(CUSTOMER_RE);
+          if (mc) { if (!customer) customer = mc[1].trim(); return; }
+          var md = t.match(DISCOUNT_RE);
+          if (md) { if (!discount) discount = md[1].trim(); return; }
+          splitTop(t, false).forEach(function (p) { chunks.push(p); });
+        });
+        chunks.forEach(function (ch) {
+          var tag = "";
+          var qm = ch.match(/"([^"]+)"/);
+          if (qm) { tag = qm[1].trim(); ch = ch.replace(/"[^"]*"/, " ").trim(); }
+          ch = ch.replace(/^[*\-\u2022]+\s*/, "").trim();
+          if (!ch) return;
+          var qty = 1, found = null;
+          var mLead = ch.match(/^(?:qty\.?\s*[:#-]?\s*)?(\d+)\s*(?:[xX\u00D7]|pcs?\.?|ea\.?)?\s+(.+)$/i) || ch.match(/^(\d+)[xX\u00D7]([A-Za-z].+)$/);
+          var mTrail = !mLead && ch.match(/^(.+?)\s*(?:[xX\u00D7]\s*(\d+)|\(\s*(\d+)\s*(?:pcs?\.?|ea\.?)?\s*\)|[-:]\s*(\d+)\s*(?:pcs?\.?|ea\.?)|qty\.?\s*[:#-]?\s*(\d+))$/i);
+          if (mLead) {
+            var cand1 = mLead[2].trim().split(/[\s()]+/)[0];
+            var f1 = matchKnownSku(cand1, idx, partsMap, cidx) || matchKnownSku(mLead[2].trim(), idx, partsMap, cidx);
+            if (f1) { qty = parseInt(mLead[1], 10); found = f1; }
+          } else if (mTrail) {
+            var qv = parseInt(mTrail[2] || mTrail[3] || mTrail[4] || mTrail[5], 10);
+            var cand2 = mTrail[1].trim().split(/[\s()]+/)[0];
+            var f2 = matchKnownSku(cand2, idx, partsMap, cidx) || matchKnownSku(mTrail[1].trim(), idx, partsMap, cidx);
+            if (f2) { qty = qv; found = f2; }
+          }
+          if (!found) {
+            var toks = ch.split(/[\s|()]+/).filter(Boolean);
+            for (var i = 0; i < toks.length; i++) {
+              var fi = matchKnownSku(toks[i], idx, partsMap, cidx);
+              if (fi && (fi.known || !found)) { found = fi; if (fi.known) break; }
+            }
+          }
+          if (found) pushItem(found.sku, qty, tag, found.known);
+        });
+      }
+      return { items: items, unmatched: unmatched, customer: customer, discount: discount };
+    }
+
+    function pairBomToSpec(parsed, autoInfra, idx, partsMap, cidx, compat) {
+      var plcs = [], psus = [], pwrsplits = [], masters = [], hubs = [], rtugws = [], sensors = [], accList = [], cablePool = [], splitPool = [], wirables = [], bulks = [];
+      var compatGroups = (compat && compat.g) || [], compatMap = (compat && compat.p) || {};
+
+      function isPassiveAccessory(sku) {
+        if (cidx && cidx.map[sku]) return false;
+        var role = Engine.classifyLabel(sku);
+        if (role) return false;
+        if (/^(DI|DO|AI|AO)(\+(DI|DO|AI|AO))*$/.test(sku)) return false;
+        if (/^(DP\d|TP\d|TR\d|E30391|E30430|E30443|E30444|E43406|E43410|EIO104)$/i.test(sku)) return false;
+        if (idx.acc && idx.acc[sku] && !idx.skus[sku]) return true;
+        var hit = idx.skus[sku];
+        var title = (hit ? titleOfHit(idx, hit) : "") + " " + ((partsMap[sku] && partsMap[sku][0]) || "");
+        return /\b(magnetic mount|mounting (adapter|bracket|clamp|plate|set)|protective cap|gasket|o-ring|welding adapter|thermowell|grounding clamp|reflector|clamp adapter)\b/i.test(title);
+      }
+      function isCapSku(sku) {
+        var desc = ((idx.acc && idx.acc[sku] && idx.acc[sku][1]) || "") + " " + ((partsMap[sku] && partsMap[sku][0]) || "");
+        return /\bprotective cap\b/i.test(desc);
+      }
+      function compatSetFor(devPn) {
+        var set = {};
+        (compatMap[devPn] || []).forEach(function (en) {
+          if (isCertGroup(compatGroups[en[0]] || "")) return;
+          (en[1] || []).forEach(function (s) { set[s] = 1; });
+        });
+        return set;
+      }
+
+      parsed.items.forEach(function (it) {
+        var sku = it.sku, q = it.qty;
+        var spInfo = Engine.splitterInfo(sku);
+        if (spInfo && spInfo.kind === "p") {
+          for (var p0 = 0; p0 < q; p0++) pwrsplits.push({ pn: sku, tag: it.tag || "", pwrCable: "" });
+          return;
+        }
+        if ((spInfo && spInfo.kind === "s") || Engine.isYCable(sku)) {
+          for (var s0 = 0; s0 < q; s0++) splitPool.push({ pn: sku, isY: Engine.isYCable(sku) });
+          return;
+        }
+        if (cidx && cidx.map[sku]) {
+          var rec = cidx.map[sku];
+          if (rec.kind === "w") { for (var w0 = 0; w0 < q; w0++) wirables.push({ pn: sku, rec: rec }); return; }
+          if (rec.kind === "b") { for (var b0 = 0; b0 < q; b0++) bulks.push({ pn: sku, rec: rec }); return; }
+          for (var c0 = 0; c0 < q; c0++) {
+            cablePool.push({
+              pn: sku, rec: rec, codings: cableCodings(rec), rj45: /rj45/i.test(rec.d),
+              is5p: is5PinCable(rec.d), is4p: is4PinCable(rec.d), is8p: /\b8\s*p\s*A\b/i.test(rec.d),
+              wd: !!(specOf(sku) && specOf(sku).env === "w")
+            });
+          }
+          return;
+        }
+        var role = Engine.classifyLabel(sku);
+        if (role === "plc" || role === "cr" || role === "switch" || role === "gateway") {
+          for (var k1 = 0; k1 < q; k1++) plcs.push({ pn: sku, role: role, tag: k1 === 0 ? it.tag : "", ethCable: "", pwrCable: "" });
+          return;
+        }
+        if (role === "psu") {
+          for (var k2 = 0; k2 < q; k2++) psus.push({ pn: sku, tag: k2 === 0 ? it.tag : "" });
+          return;
+        }
+        if (role === "master") {
+          for (var k3 = 0; k3 < q; k3++) masters.push({ pn: sku, tag: k3 === 0 ? it.tag : "", ethCable: "", pwrCable: "" });
+          return;
+        }
+        if (role === "hub") {
+          for (var k4 = 0; k4 < q; k4++) hubs.push({ pn: sku, tag: k4 === 0 ? it.tag : "", ioCable: "", pwrCable: "", kids: [] });
+          return;
+        }
+        if (role === "rtugw") {
+          for (var k5 = 0; k5 < q; k5++) rtugws.push({ pn: sku, tag: k5 === 0 ? it.tag : "", kids: [] });
+          return;
+        }
+        if (isPassiveAccessory(sku)) {
+          accList.push({ pn: sku, qty: q });
+          return;
+        }
+        for (var k6 = 0; k6 < q; k6++) {
+          sensors.push({ pn: sku, tag: (q === 1 || !it.tag) ? it.tag : it.tag, accs: [], ioCable: "", kids: [] });
+        }
+      });
+
+      // 1. Nest RTD probes (TSM*, TS*, TM*, TT*) behind TP3237/TR2439 (1 each) or AL2384 hubs (4 each)
+      var isRtd = function (pn) { return /^T(SM|S\d|M\d|T\d)\w+$/i.test(pn); };
+      var rtds = sensors.filter(function (s) { return isRtd(s.pn); });
+      if (rtds.length) {
+        var tpUnits = sensors.filter(function (s) { return /^(TP|TR)\d{4}$/i.test(s.pn); });
+        tpUnits.forEach(function (tp) {
+          if (rtds.length && tp.kids.length < 1) {
+            var p = rtds.shift();
+            sensors.splice(sensors.indexOf(p), 1);
+            tp.kids.push(p);
+          }
+        });
+        hubs.filter(function (h) { return /^AL2384$/i.test(h.pn); }).forEach(function (h) {
+          while (rtds.length && h.kids.length < 4) {
+            var p = rtds.shift();
+            sensors.splice(sensors.indexOf(p), 1);
+            h.kids.push(p);
+          }
+        });
+      }
+
+      // 2. Nest standard (non-IO-Link) sensors into IO-Link hubs up to hub capacity
+      hubs.forEach(function (h) {
+        if (/^AL2384$/i.test(h.pn)) return;
+        var cap = (portTableCache[h.pn] && portTableCache[h.pn].io && portTableCache[h.pn].io.n) || 8;
+        for (var i = 0; i < sensors.length && h.kids.length < cap; ) {
+          var spn = sensors[i].pn;
+          if (Engine.isStandardSensor(spn) || !Engine.isIoLinkDevice(spn)) {
+            h.kids.push(sensors.splice(i, 1)[0]);
+          } else {
+            i++;
+          }
+        }
+      });
+
+      // 3. Auto-add missing master / 24 V supply / PLC when enabled
+      var autoAdded = [];
+      var topPortCount = hubs.length + sensors.length - Math.min(splitPool.length, Math.floor(sensors.filter(function (s) { return Engine.isStandardSensor(s.pn); }).length / 2));
+      var bCount = hubs.concat(sensors).filter(function (d) { return needsClassB(d.pn); }).length;
+      if (autoInfra && (topPortCount > 0 || masters.length > 0)) {
+        var allDevs = masters.concat(hubs).concat(sensors);
+        var wdVotes = allDevs.filter(function (d) { return isWashdownDev(d.pn) || /^(SMF|LDL[12]|PI1|PI2|PM1|TA2|LMT1)/.test(d.pn); }).length;
+        var useWd = allDevs.length > 0 && wdVotes >= Math.ceil(allDevs.length / 2);
+        if (!masters.length && topPortCount > 0) {
+          var mPn = useWd ? "AL1423" : "AL1422";
+          var mNeed = Math.max(1, Math.ceil(Math.max(topPortCount / 8, bCount / 4)));
+          for (var mi = 0; mi < mNeed; mi++) masters.push({ pn: mPn, tag: "", ethCable: "", pwrCable: "" });
+          autoAdded.push((mNeed > 1 ? mNeed + "x " : "") + mPn);
+        }
+        if (!psus.length && !pwrsplits.length && masters.length > 0) {
+          var mPinL = masters.some(function (m) { var Tm = portTableCache[m.pn]; return Tm && Tm.pin && Tm.pin.c === "L"; });
+          var psuPn = (useWd && mPinL) ? "DN4237" : "DN4012";
+          psus.push({ pn: psuPn, tag: "" });
+          autoAdded.push(psuPn);
+        }
+        if (!plcs.length && masters.length > 0) {
+          var mTitle = (portTableCache[masters[0].pn] && portTableCache[masters[0].pn].title) || "";
+          var hasIotOnly = masters.every(function (m) { var Tm = portTableCache[m.pn]; return Tm && Tm.eth && Tm.eth.fb === 0; });
+          var hasPb = masters.every(function (m) { var Tm = portTableCache[m.pn]; return Tm && Tm.pb; });
+          if (!hasIotOnly && !hasPb) {
+            var plcPn = /profinet/i.test(mTitle) ? "S7-1500" : "CONTROLLOGIX";
+            plcs.push({ pn: plcPn, role: "plc", tag: "", ethCable: "", pwrCable: "" });
+            autoAdded.push(plcPn);
+          }
+        }
+      }
+
+      // 4. Pair passive accessories onto compatible sensors / inline adapters (specificity first, round-robin)
+      var allSensorInsts = sensors.slice();
+      sensors.forEach(function (s) { allSensorInsts = allSensorInsts.concat(s.kids); });
+      hubs.forEach(function (h) { allSensorInsts = allSensorInsts.concat(h.kids); });
+      var instCompat = allSensorInsts.map(function (inst) { return { inst: inst, set: compatSetFor(inst.pn) }; });
+      var masterHubSet = {};
+      masters.concat(hubs).concat(plcs).forEach(function (m) {
+        Object.keys(compatSetFor(m.pn)).forEach(function (k) { masterHubSet[k] = 1; });
+      });
+
+      var looseAccs = [], pairedAccCount = 0;
+      var enrichedAccs = accList.map(function (a) {
+        var cands = instCompat.filter(function (ic) { return !!ic.set[a.pn]; }).map(function (ic) { return ic.inst; });
+        return { pn: a.pn, qty: a.qty, cands: cands, capOnMaster: isCapSku(a.pn) && !!masterHubSet[a.pn] && !cands.length };
+      });
+      enrichedAccs.sort(function (a, b) { return a.cands.length - b.cands.length; });
+      enrichedAccs.forEach(function (a) {
+        if (a.capOnMaster || !a.cands.length) {
+          looseAccs.push({ pn: a.pn, qty: a.qty });
+          return;
+        }
+        for (var q = 0; q < a.qty; q++) {
+          // Prefer candidate that does not have this exact accessory SKU yet, then fewest accessories overall
+          a.cands.sort(function (x, y) {
+            var hx = x.accs.indexOf(a.pn) >= 0 ? 1 : 0, hy = y.accs.indexOf(a.pn) >= 0 ? 1 : 0;
+            return (hx - hy) || (x.accs.length - y.accs.length);
+          });
+          a.cands[0].accs.push(a.pn);
+          pairedAccCount++;
+        }
+      });
+
+      // 5. Pair cables onto matching sockets
+      var pairedCableCount = 0;
+      function takeCable(fn) {
+        for (var i = 0; i < cablePool.length; i++) {
+          if (fn(cablePool[i])) { pairedCableCount++; return cablePool.splice(i, 1)[0].pn; }
+        }
+        return "";
+      }
+
+      // 5a. Display AMP power cables (E70450 / E70451 / EC0705 / EC0706)
+      plcs.filter(function (p) { return p.role === "cr"; }).forEach(function (cr) {
+        var c = takeCable(function (x) { return AMP_WIRABLE.indexOf(x.pn) >= 0; });
+        if (c) cr.pwrCable = c;
+      });
+
+      // 5b. Ethernet cables (D-coded or RJ45) -> switches, displays, gateways, masters
+      var hasSwitch = plcs.some(function (p) { return p.role === "switch"; });
+      plcs.filter(function (p) { return p.role === "switch" || p.role === "cr" || p.role === "gateway"; }).forEach(function (p) {
+        p.ethCable = takeCable(function (x) { return x.rj45; }) || takeCable(function (x) { return x.codings.indexOf("D") >= 0; });
+      });
+      masters.forEach(function (m, mi) {
+        var Tm = portTableCache[m.pn] || {};
+        var mRj = !!(Tm.eth && Tm.eth.c === "RJ45");
+        if (mRj) {
+          m.ethCable = takeCable(function (x) { return x.rj45; });
+        } else if (!hasSwitch && mi === 0) {
+          m.ethCable = takeCable(function (x) { return x.rj45; }) || takeCable(function (x) { return x.codings.indexOf("D") >= 0; });
+        } else {
+          m.ethCable = takeCable(function (x) { return x.codings.indexOf("D") >= 0 && !x.rj45; }) || takeCable(function (x) { return x.codings.indexOf("D") >= 0 || x.rj45; });
+        }
+      });
+
+      // 5c. 24 V Power cables -> power splitters, masters, AUX hubs
+      var psuM12 = psus.some(function (p) { var Tp = portTableCache[p.pn]; return Tp && Tp.outs && Tp.outs.c && Tp.outs.c !== "terminal"; });
+      var mAllTerm = masters.length > 0 && masters.every(function (m) { var Tm = portTableCache[m.pn]; return Tm && Tm.terminals; });
+      pwrsplits.forEach(function (ps) {
+        var Ts = portTableCache[ps.pn];
+        var wantC = (Ts && Ts.pin && Ts.pin.c) || "L";
+        ps.pwrCable = takeCable(function (x) { return x.codings.indexOf(wantC) >= 0; });
+      });
+      masters.forEach(function (m) {
+        var Tm = portTableCache[m.pn] || {};
+        var pinC = (Tm.pin && Tm.pin.c && Tm.pin.c !== "?" && Tm.pin.c !== "terminal") ? Tm.pin.c : "";
+        if (pinC === "L" || pinC === "T") {
+          var wantKind = (psuM12 || pwrsplits.length) ? "p" : "c";
+          m.pwrCable = takeCable(function (x) { return x.codings.indexOf(pinC) >= 0 && x.rec.kind === wantKind; }) ||
+                       takeCable(function (x) { return x.codings.indexOf(pinC) >= 0; });
+        } else if (pinC === "A" && !mAllTerm) {
+          var wantKindA = (psuM12 || pwrsplits.length) ? "p" : "c";
+          if (wantKindA === "c") {
+            m.pwrCable = takeCable(function (x) { return x.codings.indexOf("A") >= 0 && x.rec.kind === "c"; });
+          }
+        }
+      });
+      hubs.forEach(function (h) {
+        var Th = portTableCache[h.pn] || {};
+        if (Th.aux && Th.aux.c) {
+          h.pwrCable = takeCable(function (x) { return x.codings.indexOf(Th.aux.c) >= 0; });
+        }
+      });
+
+      // 5d. Class B 5-pin A-coded cables -> Class B hubs and sensors first
+      var wantCordsetOnPort = mAllTerm;
+      hubs.concat(sensors).filter(function (d) { return needsClassB(d.pn); }).forEach(function (d) {
+        var dWd = isWashdownDev(d.pn);
+        d.ioCable = takeCable(function (x) { return x.is5p && x.codings.indexOf("A") >= 0 && dWd === x.wd; }) ||
+                    takeCable(function (x) { return x.is5p && x.codings.indexOf("A") >= 0; });
+      });
+
+      // 5e. Build wirable + bulk combos if present
+      var comboPool = [];
+      while (bulks.length && wirables.length >= 2) {
+        var w1 = wirables.shift().pn, bk = bulks.shift().pn, w2 = wirables.shift().pn;
+        comboPool.push(w1 + " + " + bk + " 10 m + " + w2);
+        pairedCableCount += 3;
+      }
+
+      // 5f. Signal splitters & Y-cables -> pair two standard sensors onto 1 port
+      var pairedSplits = [];
+      while (splitPool.length) {
+        var sp = splitPool.shift();
+        var stdList = hubs.length && hubs[0].kids.length >= 2 ? hubs[0].kids : sensors;
+        var sIdx1 = -1, sIdx2 = -1;
+        for (var i1 = 0; i1 < stdList.length; i1++) {
+          if (stdList[i1].ioCable || !Engine.isStandardSensor(stdList[i1].pn)) continue;
+          for (var i2 = i1 + 1; i2 < stdList.length; i2++) {
+            if (stdList[i2].ioCable || !Engine.isStandardSensor(stdList[i2].pn)) continue;
+            if (stdList[i1].pn === stdList[i2].pn || sIdx1 < 0) { sIdx1 = i1; sIdx2 = i2; if (stdList[i1].pn === stdList[i2].pn) break; }
+          }
+          if (sIdx1 >= 0 && stdList[sIdx1].pn === stdList[sIdx2].pn) break;
+        }
+        if (sIdx1 >= 0 && sIdx2 > sIdx1) {
+          var b2 = stdList.splice(sIdx2, 1)[0], b1 = stdList.splice(sIdx1, 1)[0];
+          pairedSplits.push({ target: stdList, s1: b1, s2: b2, via: sp.pn });
+          pairedCableCount++;
+        }
+      }
+
+      // 5g. Remaining A-coded cables -> hubs, master sensors, then hub/adapter children
+      var pickPortCable = function (devPn) {
+        if (comboPool.length) return comboPool.shift();
+        if (/^DV15\d\d$/i.test(devPn)) {
+          var c8 = takeCable(function (x) { return x.is8p; });
+          if (c8) return c8;
+        }
+        var dWd = isWashdownDev(devPn) || /^(SMF|LDL[12]|PI1|PI2|PM1|TA2|LMT1)/.test(devPn);
+        var wantK = wantCordsetOnPort ? "c" : "p";
+        return takeCable(function (x) { return x.codings.indexOf("A") >= 0 && !x.is8p && x.rec.kind === wantK && x.wd === dWd; }) ||
+               takeCable(function (x) { return x.codings.indexOf("A") >= 0 && !x.is8p && x.rec.kind === wantK; }) ||
+               takeCable(function (x) { return x.codings.indexOf("A") >= 0 && !x.is8p; });
+      };
+      hubs.forEach(function (h) { if (!h.ioCable) h.ioCable = pickPortCable(h.pn); });
+      sensors.forEach(function (s) { if (!s.ioCable) s.ioCable = pickPortCable(s.pn); });
+      sensors.forEach(function (s) { s.kids.forEach(function (k) { if (!k.ioCable) k.ioCable = pickPortCable(k.pn); }); });
+      hubs.forEach(function (h) { h.kids.forEach(function (k) { if (!k.ioCable) k.ioCable = pickPortCable(k.pn); }); });
+
+      // 6. Format into clean Quick Build strings (collapsing identical untagged instances into Nx ...)
+      function fmtInst(d, extraKids) {
+        var s = d.pn;
+        if (d.tag) s += ' "' + d.tag.replace(/"/g, "") + '"';
+        var inside = (extraKids || []).concat(d.accs || []);
+        if (inside.length) s += "(" + inside.join(", ") + ")";
+        var c0 = d.ethCable || d.ioCable || "";
+        if (c0 && d.pwrCable) s += " @ " + c0 + " | " + d.pwrCable;
+        else if (c0) s += " @ " + c0;
+        else if (d.pwrCable) s += " @ - | " + d.pwrCable;
+        return s;
+      }
+      function collapseStrings(arr, allowCollapse) {
+        var out = [], counts = {}, order = [];
+        arr.forEach(function (item) {
+          var str = typeof item === "string" ? item : item.str;
+          var canC = typeof item === "string" ? allowCollapse : item.canCollapse;
+          if (!canC) { out.push({ str: str, n: 1 }); return; }
+          if (counts[str]) { counts[str].n++; }
+          else { var o = { str: str, n: 1 }; counts[str] = o; out.push(o); }
+        });
+        return out.map(function (o) { return (o.n > 1 ? o.n + "x " : "") + o.str; });
+      }
+
+      var plcStrs = collapseStrings(plcs.map(function (p) {
+        var s = p.pn + (p.tag ? ' "' + p.tag.replace(/"/g, "") + '"' : "");
+        if (p.ethCable && p.pwrCable) s += " @ " + p.ethCable + " | " + p.pwrCable;
+        else if (p.ethCable) s += " @ " + p.ethCable;
+        return { str: s, canCollapse: !p.tag };
+      }), true);
+
+      var psuStrs = collapseStrings(psus.map(function (p) { return { str: p.pn, canCollapse: true }; })
+        .concat(pwrsplits.map(function (ps) { return { str: ps.pn + (ps.pwrCable ? " @ " + ps.pwrCable : ""), canCollapse: true }; })), true);
+
+      var masterStrs = collapseStrings(masters.map(function (m) {
+        var s = m.pn + (m.tag ? ' "' + m.tag.replace(/"/g, "") + '"' : "");
+        if (m.ethCable && m.pwrCable) s += " @ " + m.ethCable + " | " + m.pwrCable;
+        else if (m.ethCable) s += " @ " + m.ethCable;
+        else if (m.pwrCable) s += " @ - | " + m.pwrCable;
+        return { str: s, canCollapse: !m.tag };
+      }), true);
+
+      var senEntries = [];
+      hubs.forEach(function (h) {
+        var hKids = collapseStrings(h.kids.map(function (k) { return { str: fmtInst(k), canCollapse: !k.tag }; }), true);
+        pairedSplits.filter(function (ps) { return ps.target === h.kids; }).forEach(function (ps) {
+          hKids.push(ps.s1.pn + "+" + ps.s2.pn + " @ " + ps.via);
+        });
+        senEntries.push({ str: fmtInst(h, hKids), canCollapse: !h.tag && !hKids.length });
+      });
+      pairedSplits.filter(function (ps) { return ps.target === sensors; }).forEach(function (ps) {
+        senEntries.push({ str: ps.s1.pn + "+" + ps.s2.pn + " @ " + ps.via, canCollapse: true });
+      });
+      sensors.forEach(function (s) {
+        var kStrs = collapseStrings(s.kids.map(function (k) { return { str: fmtInst(k), canCollapse: !k.tag }; }), true);
+        senEntries.push({ str: fmtInst(s, kStrs), canCollapse: !s.tag && !kStrs.length });
+      });
+      rtugws.forEach(function (g) {
+        senEntries.push({ str: g.pn + (g.tag ? ' "' + g.tag.replace(/"/g, "") + '"' : ""), canCollapse: false });
+      });
+      looseAccs.forEach(function (la) {
+        senEntries.push({ str: (la.qty > 1 ? la.qty + "x " : "") + la.pn, canCollapse: false });
+      });
+
+      var sensorStrs = collapseStrings(senEntries, true);
+      var spareCables = {};
+      cablePool.forEach(function (c) { spareCables[c.pn] = (spareCables[c.pn] || 0) + 1; });
+
+      return {
+        plc: plcStrs.join(", "),
+        psu: psuStrs.join(", "),
+        master: masterStrs.join(", "),
+        sensors: sensorStrs.join(", "),
+        customer: parsed.customer || "",
+        discount: parsed.discount || "",
+        unmatched: parsed.unmatched,
+        autoAdded: autoAdded,
+        pairedAccCount: pairedAccCount,
+        pairedCableCount: pairedCableCount,
+        spareCables: Object.keys(spareCables).map(function (k) { return (spareCables[k] > 1 ? spareCables[k] + "x " : "") + k; }),
+        totalDevices: plcs.length + psus.length + pwrsplits.length + masters.length + hubs.length + allSensorInsts.length
+      };
+    }
+
+    function refreshBomPreview() {
+      var raw = bomInput.value.trim();
+      if (!raw) {
+        lastPaired = null;
+        bomToQb.disabled = true;
+        bomBuild.disabled = true;
+        bomStatus.textContent = "";
+        bomPreview.innerHTML = '<div style="color:#94A3B8;padding:20px 6px;text-align:center;">Paste a list on the left (or drop an <b>.xlsx</b> / <b>.csv</b> file) to see every part, accessory, and cable paired automatically.</div>';
+        return;
+      }
+      loadAllBomCatalogs().then(function (rs) {
+        var idx = rs[0], partsMap = (rs[1] && rs[1].p) || {}, cidx = rs[2], compat = rs[3];
+        var parsed = parseRawBom(raw, idx, partsMap, cidx, bomIoTags);
+        var res = pairBomToSpec(parsed, bomAutoInfra.checked, idx, partsMap, cidx, compat);
+        lastPaired = res;
+        var hasWork = !!(res.master || res.sensors || res.plc || res.psu);
+        bomToQb.disabled = !hasWork;
+        bomBuild.disabled = !hasWork;
+        bomStatus.textContent = hasWork ? "Ready — mounts & cables paired automatically." : "No recognized parts found yet.";
+
+        var chips = [];
+        if (res.totalDevices) chips.push('<span class="bChip ok">' + res.totalDevices + " device" + (res.totalDevices === 1 ? "" : "s") + "</span>");
+        if (res.pairedAccCount) chips.push('<span class="bChip ok">' + res.pairedAccCount + " mount" + (res.pairedAccCount === 1 ? "" : "s") + "/acc paired</span>");
+        if (res.pairedCableCount) chips.push('<span class="bChip ok">' + res.pairedCableCount + " cable" + (res.pairedCableCount === 1 ? "" : "s") + " paired</span>");
+        if (res.autoAdded.length) chips.push('<span class="bChip info">Auto-added: ' + htmlEsc(res.autoAdded.join(", ")) + "</span>");
+        if (res.spareCables.length) chips.push('<span class="bChip warn">Extra cables not on a port: ' + htmlEsc(res.spareCables.join(", ")) + "</span>");
+        if (res.unmatched.length) chips.push('<span class="bChip warn">' + res.unmatched.length + " unrecognized: " + htmlEsc(res.unmatched.map(function (u) { return u.sku; }).join(", ")) + "</span>");
+
+        var html = '<div class="bChips">' + chips.join("") + "</div>";
+        if (res.customer || res.discount) {
+          html += '<div class="bSec"><b>Quote Metadata</b><div class="bLine"><span>' + htmlEsc(res.customer || "—") + '</span><span class="bMeta">' + (res.discount ? htmlEsc(res.discount) + "% discount" : "") + "</span></div></div>";
+        }
+        if (res.plc || res.psu) {
+          html += '<div class="bSec"><b>Network &amp; 24 V Power</b>' +
+            (res.plc ? '<div class="bLine"><span>PLC / Switch</span><span class="bMeta">' + htmlEsc(res.plc) + "</span></div>" : "") +
+            (res.psu ? '<div class="bLine"><span>24 V Supply</span><span class="bMeta">' + htmlEsc(res.psu) + "</span></div>" : "") +
+            "</div>";
+        }
+        if (res.master) {
+          html += '<div class="bSec"><b>IO-Link Master(s)</b><div class="bLine"><span>' + htmlEsc(res.master) + '</span><span class="bMeta">Ethernet &amp; 24 V</span></div></div>';
+        }
+        if (res.sensors) {
+          var sLines = splitTop(res.sensors, false).map(function (ln) {
+            return '<div class="bLine"><span>' + htmlEsc(ln) + "</span></div>";
+          }).join("");
+          html += '<div class="bSec"><b>Paired Devices, Accessories &amp; Cables</b>' + sLines + "</div>";
+        }
+        bomPreview.innerHTML = html;
+      });
+    }
+
+    bomInput.addEventListener("input", function () {
+      clearTimeout(bomTimer);
+      bomTimer = setTimeout(refreshBomPreview, 120);
+    });
+    bomAutoInfra.addEventListener("change", refreshBomPreview);
+
+    function applyPairedToQuickBuild(res) {
+      fillExample({
+        qbPlc: res.plc,
+        qbPsu: res.psu,
+        qbMaster: res.master,
+        qbSensors: res.sensors,
+        qbCustomer: res.customer || document.getElementById("qbCustomer").value,
+        qbDiscount: res.discount || document.getElementById("qbDiscount").value
+      });
+      document.getElementById("qbAppend").checked = !!bomAppend.checked;
+      if (typeof syncPorts === "function" && portsMode) syncPorts();
+      syncDetails();
+    }
+
+    bomToQb.addEventListener("click", function () {
+      if (!lastPaired) return;
+      applyPairedToQuickBuild(lastPaired);
+      closePasteBom();
+      qbBackdrop.style.display = "flex";
+      renderPreview();
+    });
+
+    bomBuild.addEventListener("click", function () {
+      if (!lastPaired) return;
+      applyPairedToQuickBuild(lastPaired);
+      closePasteBom();
+      document.getElementById("qbBuild").click();
+    });
+  })();
 
   // URL auto-builder: ?plc=&psu=&master=&sensors=&title=&customer=&discount=&psuiol=1
   (function checkUrlQuickBuild() {
