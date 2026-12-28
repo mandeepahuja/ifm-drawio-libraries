@@ -5,7 +5,7 @@
 <title>ifm Architecture &amp; Quote Generator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
-<script src="diagram-engine.js?v=81"></script>
+<script src="diagram-engine.js?v=82"></script>
 <style>
   :root {
     --ifm-orange: #F28C28;
@@ -4972,12 +4972,16 @@
   // ---------------------------------------------------------------------
   // Quick Build modal wiring
   // ---------------------------------------------------------------------
-  // "What is new" pointer. Change WHATS_NEW.id and text for each release that deserves attention: everyone sees it once more.
-  // Open the page with ?tour=1 to see it again.
+  // "What is new" pointer: id automatically tracks #appVersion (e.g. "v82") so every version update shows it once per user.
+  // Update WHATS_NEW.html for each major release. Open the page with ?tour=1 to see it again.
   var WHATS_NEW = {
-    id: "2026-12-wireinplace-qbsearch-filetools",
-    anchor: "btnWireInPlace",
-    html: "<b>Wire in Place</b> draws every cable on the page and leaves each device exactly where you put it: each device goes on the master or hub it is drawn beside, on the side it sits on. <b>Auto-Wire</b> still arranges the whole page. <b>Search Parts</b> is now also inside <b>Quick Build</b> (top right): click a part and its part number is typed into the right box. <b>Open .drawio</b>, <b>Export</b> and <b>Bring Cables to Front</b> moved next to the editor's <b>Save</b> button."
+    id: ((document.getElementById("appVersion") || {}).textContent || "").trim() || "v0",
+    anchor: "btnQuickBuild",
+    html: "<b>What's new (" + (((document.getElementById("appVersion") || {}).textContent || "").trim() || "latest") + "):</b> " +
+      "<b>P&amp;ID / signal labels</b> (e.g. <code>SMF320 &quot;FT-102&quot;</code>, <code>DO &quot;Pump On&quot;</code>) plus a starter <b>IO List</b> tab in Excel; " +
+      "<b>automatic Class B &amp; 5-pin checks</b> (e.g. <code>MVQ301</code>); " +
+      "compatible <b>Accessories</b> (incl. IO-Link mounting/adapters); " +
+      "<b>Pick Cables</b> per-row lengths &amp; <b>Combo</b> builder, <b>Auto Pick Cables</b>, and <b>Live tips</b>."
   };
   (function () {
     var tip = document.getElementById("qbTip"), btn = document.getElementById(WHATS_NEW.anchor || "btnQuickBuild"), seen = "";
