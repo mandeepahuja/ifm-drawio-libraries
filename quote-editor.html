@@ -5,7 +5,7 @@
 <title>ifm Architecture &amp; Quote Generator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
-<script src="diagram-engine.js?v=83"></script>
+<script src="diagram-engine.js?v=84"></script>
 <style>
   :root {
     --ifm-orange: #F28C28;
@@ -2491,7 +2491,7 @@
   var PART_LEADING_QTY_RE = /^(?:(\d+)\s*[x\u00d7]|(?:qty\.?|quantity)\s*[:#-]?\s*(\d+))\s+(.+?)\s*$/i;
   var CUSTOMER_RE = /^\s*customer(?:\s*name)?\s*[:#-]\s*(.+)$/i;
   var DISCOUNT_RE = /^\s*(?:discount|disc\.?)\s*[:#-]?\s*(\d+(?:\.\d+)?)\s*%?\s*$/i;
-  var NON_PART_TOKENS_RE = /^(?:IP6[56789]K?|IP20|RJ45|RS232|RS485|RS422|CAT5E?|CAT6A?|J1939|24VDC|12VDC|120VAC|240VAC)$/i;
+  var NON_PART_TOKENS_RE = /^(?:IP6[56789]K?|IP20|RJ45|RS232|RS485|RS422|RTUGW|MODBUS|CAT5E?|CAT6A?|J1939|24VDC|12VDC|120VAC|240VAC)$/i;
   var FAMILY_WILDCARD_RE = /^[A-Za-z]{2,4}[A-Za-z0-9]*(?:xx|xxx|xxxx)$/i;
   var MAX_BIND_DIST = 160; // px, canvas units
 
@@ -2838,6 +2838,37 @@
         var cab = edgeRawLabel(c).replace(/<br\s*\/?>/gi, " + ").replace(/<[^>]+>/g, "").trim();
         pageOut.push([pageName, up.pn, pNo ? "X" + pNo : "", cls, dn.pn, dn.tag || "", cab]);
       });
+      // Also walk RS-485 (daisy-chained) and RS-232 (point-to-point) serial devices under any RTU-GW
+      var serAdj = {}, serEdges = [];
+      cells.forEach(function (c) {
+        if (c.getAttribute("edge") !== "1") return;
+        var st = c.getAttribute("style") || "";
+        var mCol = (st.match(/strokeColor=(#[0-9A-Fa-f]{6})/i) || [])[1] || "";
+        var upCol = mCol.toUpperCase();
+        var s = c.getAttribute("source"), t = c.getAttribute("target");
+        if (!s || !t || !devs[s] || !devs[t]) return;
+        if (upCol === "#7C3AED" || upCol === "#0D9488") {
+          var proto = upCol === "#0D9488" ? "RS-232" : "RS-485";
+          serEdges.push({ s: s, t: t, proto: proto, cab: edgeRawLabel(c) || proto });
+          (serAdj[s] = serAdj[s] || []).push({ to: t, proto: proto, cab: edgeRawLabel(c) || proto });
+          (serAdj[t] = serAdj[t] || []).push({ to: s, proto: proto, cab: edgeRawLabel(c) || proto });
+        }
+      });
+      var seenSer = {};
+      Object.keys(devs).forEach(function (gid) {
+        var gw = devs[gid];
+        if (gw.role !== "rtugw") return;
+        var queue = (serAdj[gid] || []).slice();
+        seenSer[gid] = true;
+        while (queue.length) {
+          var cur = queue.shift();
+          if (seenSer[cur.to]) continue;
+          seenSer[cur.to] = true;
+          var dv = devs[cur.to];
+          pageOut.push([pageName, gw.pn, cur.proto, cur.proto === "RS-232" ? "Serial" : "RTU", dv.pn, dv.tag || "", cur.cab]);
+          (serAdj[cur.to] || []).forEach(function (nx) { if (!seenSer[nx.to]) queue.push(nx); });
+        }
+      });
       pageOut.sort(function (a, b) {
         if (a[1] !== b[1]) return a[1] < b[1] ? -1 : 1;
         var pa = parseInt(String(a[2]).slice(1), 10) || 99, pb = parseInt(String(b[2]).slice(1), 10) || 99;
@@ -3159,7 +3190,14 @@
         var b = boxOf(c);
         if (!b) return;
         if (/^text;/.test(st)) { var tv = stripHtmlText(c.getAttribute("value") || ""); if (tv) texts.push({ v: tv, cx: b.x + b.w / 2, cy: b.y + b.h / 2 }); return; }
-        if (!/shape=image/i.test(st) || /m12plug=1|qbcabpic=/.test(st)) return;
+        if (!/shape=image/i.test(st) || /m12plug=1|qbcabpic=/.test(st)) {
+          var gsp = splitDevLabel(c.getAttribute("value") || "");
+          if (/fillColor=/.test(st) && Engine.classifyLabel(gsp.pn) === "rtugw") {
+            var gd = { id: c.getAttribute("id"), label: gsp.pn, tag: gsp.tag, pts: [], b: b, edges: [], role: "rtugw" };
+            devs.push(gd); devById[gd.id] = gd;
+          }
+          return;
+        }
         var sp = splitDevLabel(c.getAttribute("value") || "");
         var d = { id: c.getAttribute("id"), label: sp.pn, tag: sp.tag, pts: parseStylePoints(st), b: b, edges: [] };
         d.role = Engine.classifyLabel(d.label.toUpperCase());
@@ -3315,6 +3353,19 @@
       add(w, at);
     });
     var nDev = devs.filter(function (d) { return d.pts.length; }).length, nCab = edges.length;
+    // RS-232 is point-to-point: warn if more than 1 device hangs off a single RTU-GW's RS-232 links
+    var rs232Count = {};
+    edges.forEach(function (e) {
+      if (!/#0D9488/i.test(e.st)) return;
+      if (e.s) rs232Count[e.s] = (rs232Count[e.s] || 0) + 1;
+      if (e.t) rs232Count[e.t] = (rs232Count[e.t] || 0) + 1;
+    });
+    Object.keys(rs232Count).forEach(function (id) {
+      var d = devById[id];
+      if (d && rs232Count[id] > 1 && d.role === "rtugw") {
+        add(d.label + " has " + rs232Count[id] + " devices on RS-232. RS-232 is point-to-point (1 device per port) — use RS-485 for multi-drop.", d.b);
+      }
+    });
     var note = unlabelled ? "Note: " + unlabelled + (unlabelled === 1 ? " cable has" : " cables have") + " no part number, so " + (unlabelled === 1 ? "it is" : "they are") + " not in the quote. Type the part number on the cable (e.g. EVC013)." : "";
     if (!found.length) { toast("Check Drawing: no problems found on this page.\n" + nDev + " devices and " + nCab + " cables checked." + (note ? "\n" + note : ""), "success", 6000); return; }
     toast("Check Drawing: " + found.length + (found.length === 1 ? " thing" : " things") + " to look at on this page. Click one to see it on the drawing.\n" +
@@ -4068,6 +4119,13 @@
           if (e.pair) e.pair.forEach(function (tk) { add(tk, fieldRole, hubId, e.pairCables || e.cables, viaId, masterId, null).pairOf = it.id; });
           if (!e.kids) continue;
           if (it.role === "master") { if (i === 0) addEntries(e.kids, "sensor", null, null, it.id); }
+          else if (it.role === "rtugw") {
+            if (i === 0) {
+              var sProto = (e.cables && e.cables[0] && e.cables[0][0] && /^RS-?232$/i.test(e.cables[0][0].pn)) ? "RS232" : "RS485";
+              addEntries(e.kids, "serial", null, it.id, null);
+              items.forEach(function (x) { if (x.viaId === it.id) { x.serial = true; x.serialProto = sProto; } });
+            }
+          }
           else if (it.role === "hub") { if (i === 0) addEntries(e.kids, "sensor", it.id, null, null); }
           else if (it.role === "pwrsplit") { if (i === 0) addEntries(e.kids, "sensor", null, null, null, it.id); }
           else addEntries(e.kids, "sensor", null, it.id, null);
@@ -4095,6 +4153,17 @@
     items.forEach(function (it) {
       // DI / DO / AI / AO: a plain digital or analog input or output on a port; no part number, so it is drawn as a grey box.
       // "DI+DO" is two signals on the same port (a port has two signal pins; an analog input is on pin 2)
+      if (it.role === "rtugw") {
+        it.status = "exact"; it.via = ""; it.hit = null; it.guessHit = null; it.generic = true;
+        it.matched = "Modbus RTU to TCP gateway (3rd party, Ethernet / 24 V -> RS-485 or RS-232)";
+        return;
+      }
+      if (it.serial) {
+        var rSer = resolveToken(idx, it.token);
+        it.status = "exact"; it.via = ""; it.hit = rSer.status === "exact" ? rSer.hit : null; it.guessHit = null; it.generic = !it.hit;
+        it.matched = (rSer.status === "exact" && rSer.matched ? rSer.matched + " — " : "") + (it.serialProto === "RS232" ? "RS-232 serial device" : "Modbus RTU (RS-485) device");
+        return;
+      }
       if (/^(DI|DO|AI|AO)(\+(DI|DO|AI|AO))*$/.test(it.token)) {
         var sigs = it.token.split("+"), names = { DI: "digital input", DO: "digital output", AI: "analog input", AO: "analog output" };
         it.status = "exact"; it.via = ""; it.hit = null; it.guessHit = null; it.generic = true;
@@ -4570,8 +4639,8 @@
       });
       html += "</table>";
 
-      // capacity check: dummy shapes with the real number of snap points
-      var nodes = items.map(function (it) {
+      // capacity check: dummy shapes with the real number of snap points (RTU gateways / serial devices sit on their own serial bus)
+      var nodes = items.filter(function (it) { return it.role !== "rtugw" && !it.serial; }).map(function (it) {
         var np = 0, t = it.hit && idx.t[it.hit[0] + "," + it.hit[1]];
         if (t) np = t[1];
         var pts = []; for (var i = 0; i < np; i++) pts.push([i % 2 ? 0.75 : 0.25, 0.1 + i * 0.05]);
@@ -4708,7 +4777,7 @@
   // Shared by the build and by the draft diagram, so both lay out the same way.
   function quickNodes(items, byLib) {
     var eligible = {}, orient = {};
-    var nodes = items.map(function (it) {
+    var nodes = items.filter(function (it) { return it.role !== "rtugw" && !it.serial; }).map(function (it) {
       var meta = it.hit && byLib[it.hit[0]] && byLib[it.hit[0]][it.hit[1]] ? extractShapeMeta(byLib[it.hit[0]][it.hit[1]]) : (it.accMeta || null);
       it.meta = meta;
       var isPh = !meta;
@@ -4932,7 +5001,21 @@
           cells.push('<mxCell id="' + idPrefix + id + '" value="' + escapeXmlAttr(val) + '" style="' + escapeXmlAttr(style) + '" vertex="1" parent="1"><mxGeometry x="' + Math.round(x + offsetX) + '" y="' + Math.round(y) + '" width="' + Math.round(w) + '" height="' + Math.round(h) + '" as="geometry"/></mxCell>');
         }
 
-        var slide = fitPage(plan.bounds.w, plan.bounds.h);
+        var rtus = items.filter(function (it) { return it.role === "rtugw"; });
+        var hasRs485 = false, hasRs232 = false, serialWarns = [];
+        rtus.forEach(function (gw) {
+          var kids = items.filter(function (it) { return it.serial && it.viaId === gw.id; });
+          if (kids.some(function (k) { return k.serialProto === "RS232"; })) hasRs232 = true;
+          else hasRs485 = true;
+        });
+        // Reserve room for any Modbus RTU gateway + serial devices to the right of the IO-Link plan
+        var serialExtraW = 0, serialExtraH = 0;
+        if (rtus.length) {
+          serialExtraW = 240;
+          var maxKids = Math.max.apply(null, rtus.map(function (gw) { return items.filter(function (it) { return it.serial && it.viaId === gw.id; }).length; }));
+          serialExtraH = Math.max(0, maxKids * 110 + 180);
+        }
+        var slide = fitPage(plan.bounds.w + serialExtraW, Math.max(plan.bounds.h, serialExtraH));
         var pageW = slide.w, pageH = slide.h;
         var hid = 0;
         function hdr(val, style, x, y, w, h) { vtx("h" + (hid++), val, style, x, y, w, h); }
@@ -4948,10 +5031,14 @@
           if (discountNum !== null && discountNum > 0) hdr("Discount: " + discountNum + "%", "text;html=1;align=left;verticalAlign=middle;fontSize=12;fontStyle=1;fontColor=#475569;", metaX, 64, 140, 22);
           if (logoHit && byLib[logoHit[0]] && byLib[logoHit[0]][logoHit[1]]) hdr("", extractShapeMeta(byLib[logoHit[0]][logoHit[1]]).style, pageW - 96, 14, 68, 68);
           var legX = pageW - 320;
-          hdr("", "rounded=1;whiteSpace=wrap;html=1;fillColor=#F8FAFC;strokeColor=#CBD5E1;strokeWidth=1;", legX, 14, 210, 92);
-          [{ y: 28, col: "#5FB98E", txt: "Ethernet (M12)" }, { y: 46, col: "#FF0000", txt: "24V DC Power" }, { y: 64, col: "#2E2E2E", txt: "IO-Link (M12)" }, { y: 82, col: "#1F6FD1", txt: "Standard sensor (M12)" }].forEach(function (lr, i) {
-            cells.push('<mxCell id="lg' + i + '" value="" style="endArrow=none;startArrow=none;html=1;strokeColor=' + lr.col + ';strokeWidth=4;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="' + (legX + 12) + '" y="' + lr.y + '" as="sourcePoint"/><mxPoint x="' + (legX + 74) + '" y="' + lr.y + '" as="targetPoint"/></mxGeometry></mxCell>');
-            hdr(lr.txt, "text;html=1;align=left;verticalAlign=middle;fontSize=11;fontStyle=0;fontColor=#334155;", legX + 82, lr.y - 10, 120, 20);
+          var legRows = [{ y: 28, col: "#5FB98E", txt: "Ethernet (M12)", dash: false }, { y: 46, col: "#FF0000", txt: "24V DC Power", dash: false }, { y: 64, col: "#2E2E2E", txt: "IO-Link (M12)", dash: false }, { y: 82, col: "#1F6FD1", txt: "Standard sensor (M12)", dash: false }];
+          if (hasRs485) legRows.push({ y: 28 + legRows.length * 18, col: "#7C3AED", txt: "RS-485 (Modbus RTU)", dash: true });
+          if (hasRs232) legRows.push({ y: 28 + legRows.length * 18, col: "#0D9488", txt: "RS-232 (serial)", dash: true });
+          var legH = 20 + legRows.length * 18;
+          hdr("", "rounded=1;whiteSpace=wrap;html=1;fillColor=#F8FAFC;strokeColor=#CBD5E1;strokeWidth=1;", legX, 14, 218, legH);
+          legRows.forEach(function (lr, i) {
+            cells.push('<mxCell id="lg' + i + '" value="" style="endArrow=none;startArrow=none;html=1;' + (lr.dash ? 'dashed=1;dashPattern=6 4;' : '') + 'strokeColor=' + lr.col + ';strokeWidth=4;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="' + (legX + 12) + '" y="' + lr.y + '" as="sourcePoint"/><mxPoint x="' + (legX + 74) + '" y="' + lr.y + '" as="targetPoint"/></mxGeometry></mxCell>');
+            hdr(lr.txt, "text;html=1;align=left;verticalAlign=middle;fontSize=11;fontStyle=0;fontColor=#334155;", legX + 82, lr.y - 10, 130, 20);
           });
         }
 
@@ -4987,6 +5074,42 @@
           if (pc) cells.push(cabPicXml(pc, idPrefix + "cp" + i, offsetX));
         });
 
+        // Draw Modbus RTU -> TCP gateway(s) and their RS-485 daisy-chain / RS-232 point-to-point devices
+        if (rtus.length) {
+          var netSrc = plan.nodes.filter(function (n) { return n.role === "switch" || n.role === "plc"; })[0] || null;
+          var pwrSrc = plan.nodes.filter(function (n) { return n.role === "psu"; })[0] || null;
+          var serEdge = function (eid, sId, tId, col, dashed, lbl, ex, ey, enx, eny) {
+            var st = "edgeStyle=orthogonalEdgeStyle;rounded=1;arcSize=16;jettySize=10;jumpStyle=arc;jumpSize=9;html=1;endArrow=none;startArrow=none;strokeWidth=3.5;strokeColor=" + col + ";" +
+              (dashed ? "dashed=1;dashPattern=8 5;" : "") +
+              (ex != null ? "exitX=" + ex + ";exitY=" + ey + ";exitDx=0;exitDy=0;" : "") +
+              (enx != null ? "entryX=" + enx + ";entryY=" + eny + ";entryDx=0;entryDy=0;" : "");
+            cells.push('<mxCell id="' + idPrefix + eid + '" value="' + escapeXmlAttr(lbl || "") + '" style="' + st + '" edge="1" parent="1" source="' + idPrefix + sId + '" target="' + idPrefix + tId + '"><mxGeometry relative="1" as="geometry"/></mxCell>');
+          };
+          var gwBaseX = Math.max(pageW - 210, plan.bounds.w - 20);
+          rtus.forEach(function (gw, gi) {
+            var gx = gwBaseX - gi * 220, gy = 185, gwW = 152, gwH = 60;
+            var gwSt = "rounded=1;whiteSpace=wrap;html=1;fillColor=#F5F3FF;strokeColor=#7C3AED;strokeWidth=2.5;fontSize=12;fontStyle=1;fontColor=#1E1B4B;";
+            vtx(gw.id, formatDevLabel(gw.token, gw.tag || "Modbus RTU → TCP"), gwSt, gx, gy, gwW, gwH);
+            if (netSrc) serEdge("s_eth_" + gi, netSrc.id, gw.id, "#5FB98E", false, "Ethernet", 1, 0.5, 0, 0.28);
+            if (pwrSrc) serEdge("s_pwr_" + gi, pwrSrc.id, gw.id, "#FF0000", false, "24V", 1, 0.5, 0, 0.72);
+            var kids = items.filter(function (it) { return it.serial && it.viaId === gw.id; });
+            var is232 = kids.some(function (k) { return k.serialProto === "RS232"; });
+            if (is232 && kids.length > 1) serialWarns.push(gw.token + " has " + kids.length + " devices on RS-232. RS-232 is point-to-point (1 device per port) — use RS-485 for multi-drop.");
+            if (!is232 && kids.length > 0) serialWarns.push("RS-485 daisy chain on " + gw.token + ": terminate both ends (120 \u03A9) and set unique Modbus Slave IDs.");
+            var prevId = gw.id, col = is232 ? "#0D9488" : "#7C3AED";
+            kids.forEach(function (k, ki) {
+              var kw = Math.min(180, Math.max(126, (k.tag || "").length * 6.5 + 24)), kh = 54;
+              var kx = gx + Math.round((gwW - kw) / 2), ky = gy + gwH + 56 + ki * 96;
+              var kSt = k.meta ? makeDevStyle(k.meta.style, "bottom", "") : ("rounded=1;whiteSpace=wrap;html=1;fillColor=" + (is232 ? "#F0FDFA" : "#FAF5FF") + ";strokeColor=" + col + ";strokeWidth=2;fontSize=12;fontStyle=1;fontColor=#1A1A1A;");
+              vtx(k.id, formatDevLabel(k.token, k.tag), kSt, kx, ky, kw, kh);
+              var sLbl = is232 ? "RS-232" : (ki === 0 ? "RS-485 · Modbus RTU" : "RS-485");
+              if (is232) serEdge("s_ln_" + gi + "_" + ki, gw.id, k.id, col, true, sLbl, 0.5, 1, 0.5, 0);
+              else serEdge("s_ln_" + gi + "_" + ki, prevId, k.id, col, true, sLbl, 0.5, 1, 0.5, 0);
+              prevId = k.id;
+            });
+          });
+        }
+
         var xmlDoc;
         if (isAppend && existingDoc && existingRoot && existingModel) {
           var frag = new DOMParser().parseFromString("<wrap>" + cells.join("") + "</wrap>", "text/xml");
@@ -5009,7 +5132,7 @@
         loadDiagramIntoEditor(xmlDoc, isAppend || intoPage ? currentDocTitle : titleText.replace(/[^A-Za-z0-9_-]+/g, "-"));
         var notFound = items.filter(function (it) { return !it.hit && !it.generic && !it.meta && !it.acc; }).map(function (it) { return it.token; });
         var msg = (isAppend ? "Zone appended. " : "Diagram built. ") + planSummary(plan) + flipNote(plan, flipped);
-        var extra = plan.warnings.slice().concat(cableWarnings(items));
+        var extra = plan.warnings.slice().concat(cableWarnings(items)).concat(serialWarns || []);
         if (notFound.length) extra.push("Placeholder used for: " + Array.from(new Set(notFound)).join(", "));
         var accBad = Array.from(new Set(items.filter(function (it) { return it.accFailed; }).map(function (it) { return it.token; })));
         if (accBad.length) extra.push("Could not load the ifm.com picture for " + accBad.join(", ") + " (no internet connection?). An orange box is used instead.");

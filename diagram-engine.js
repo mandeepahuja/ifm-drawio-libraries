@@ -15,7 +15,7 @@
 })(typeof self !== "undefined" ? self : this, function () {
   "use strict";
 
-  var COLORS = { eth: "#5FB98E", pwr: "#FF0000", io: "#2E2E2E", sio: "#1F6FD1" };
+  var COLORS = { eth: "#5FB98E", pwr: "#FF0000", io: "#2E2E2E", sio: "#1F6FD1", rs485: "#7C3AED", rs232: "#0D9488" };
   var L = {
     leftX: 56, plcY: 120, switchY: 100, masterY: 290, topRowBottom: 255,
     rowGap: 56, kidGap: 44, sideClear: 60, sensorGap: 150, hubKidGap: 140, startNoSwitch: 110, minSlot: 76
@@ -129,7 +129,9 @@
   function isYCable(label) { return !!YCABLE[String(label || "").toUpperCase().replace(/\s+/g, "")]; }
 
   function classifyOne(s) {
-    if (SPLIT[s] && SPLIT[s][0] === "p") return "pwrsplit";    if (/\bMANAGED SWITCH\b|\bETHERNET SWITCH\b|^AL3[01]\w\w$/.test(s)) return "switch";
+    if (SPLIT[s] && SPLIT[s][0] === "p") return "pwrsplit";
+    if (/^(?:RTU-?GW|MODBUS-?GW|MODBUS\s*RTU|RS-?485-?GW|RS-?232-?GW)$/.test(s)) return "rtugw";
+    if (/\bMANAGED SWITCH\b|\bETHERNET SWITCH\b|^AL3[01]\w\w$/.test(s)) return "switch";
     // AL534x: IO-Link illuminated pushbutton modules, an IO-Link device on a master port (not an IO-Link hub like the rest of AL5xxx)
     if (/^AL534\d$/.test(s)) return null;
     if (/^CR1\d{3}$|^E2M\w{3}$/.test(s)) return "cr";
