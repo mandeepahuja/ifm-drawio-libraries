@@ -6,7 +6,7 @@
 <title>BETA - ifm Architecture &amp; Quote Generator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
-<script src="diagram-engine-v2.js?v=85"></script>
+<script src="diagram-engine-v2.js?v=86"></script>
 <style>
   :root {
     --ifm-orange: #F28C28;
@@ -1714,8 +1714,8 @@
     Array.from(root.querySelectorAll("mxCell")).forEach(function (c) {
       var id = c.getAttribute("id") || "", st = c.getAttribute("style") || "", g = c.querySelector("mxGeometry");
       if (c.getAttribute("vertex") === "1" && c.getAttribute("parent") === "1" && g && !/m12plug=1|qbcabpic=/i.test(st)) {
-        var val = stripHtmlText(c.getAttribute("value") || "");
-        if (!/^text;/.test(st) && val) devs[id] = { id: id, val: val };
+        var sp = splitDevLabel(c.getAttribute("value") || "");
+        if (!/^text;/.test(st) && sp.pn) devs[id] = { id: id, val: sp.pn, tag: sp.tag };
       }
     });
     Array.from(root.querySelectorAll("mxCell[edge='1']")).forEach(function (e) {
@@ -1726,7 +1726,8 @@
       if (known && !includeLabelled) return;
       var sc = ((e.getAttribute("style") || "").match(/strokeColor=(#[0-9A-Fa-f]{6})/i) || [])[1] || "";
       var spec = helperCableSpec(s.val, t.val, sc);
-      rows.push({ id: edgeIdOf(e), from: s.val, to: t.val, hint: known ? "" : lbl, orig: lbl, labelled: known, spec: spec });
+      var fmt = function (d) { return d.tag ? d.val + " (" + d.tag + ")" : d.val; };
+      rows.push({ id: edgeIdOf(e), from: fmt(s), to: fmt(t), hint: known ? "" : lbl, orig: lbl, labelled: known, spec: spec });
     });
     return rows;
   }
@@ -2010,9 +2011,9 @@
       Array.from(root.querySelectorAll("mxCell")).forEach(function (c) {
         var id = c.getAttribute("id") || "", st = c.getAttribute("style") || "", g = c.querySelector("mxGeometry");
         if (c.getAttribute("vertex") === "1" && c.getAttribute("parent") === "1" && g && !/m12plug=1|qbcabpic=/i.test(st)) {
-          var val = stripHtmlText(c.getAttribute("value") || "");
-          if (!/^text;/.test(st) && val) {
-            devs[id] = { id: id, val: val, x: parseFloat(g.getAttribute("x") || "0"), y: parseFloat(g.getAttribute("y") || "0"), w: parseFloat(g.getAttribute("width") || "0"), h: parseFloat(g.getAttribute("height") || "0") };
+          var sp = splitDevLabel(c.getAttribute("value") || "");
+          if (!/^text;/.test(st) && sp.pn) {
+            devs[id] = { id: id, val: sp.pn, tag: sp.tag, x: parseFloat(g.getAttribute("x") || "0"), y: parseFloat(g.getAttribute("y") || "0"), w: parseFloat(g.getAttribute("width") || "0"), h: parseFloat(g.getAttribute("height") || "0") };
           }
         } else if (c.getAttribute("edge") === "1" && c.getAttribute("source") && c.getAttribute("target")) {
           edges.push(c);
@@ -2746,6 +2747,56 @@
     };
   }
 
+  function buildIoListRows(xmlText) {
+    var doc = new DOMParser().parseFromString(xmlText, "text/xml");
+    var pages = doc.getElementsByTagName("diagram");
+    var scopes = pages.length ? Array.prototype.slice.call(pages) : [doc];
+    var out = [];
+    scopes.forEach(function (sc, pi) {
+      var pageName = (sc.getAttribute && sc.getAttribute("name")) || ("Page " + (pi + 1));
+      var devs = {}, cells = Array.from(sc.getElementsByTagName("mxCell"));
+      cells.forEach(function (c) {
+        var id = c.getAttribute("id") || "", st = c.getAttribute("style") || "";
+        if (c.getAttribute("vertex") !== "1" || /m12plug=1|qbcabpic=|^text;/i.test(st)) return;
+        var sp = splitDevLabel(c.getAttribute("value") || "");
+        if (!sp.pn) return;
+        var role = Engine.classifyLabel(sp.pn) || (/^(DI|DO|AI|AO)(\+(DI|DO|AI|AO))*$/i.test(sp.pn) ? "signal" : "device");
+        var pts = parseStylePoints(st);
+        devs[id] = { id: id, pn: sp.pn, tag: sp.tag, role: role, st: st, pts: pts };
+      });
+      var pageOut = [];
+      cells.forEach(function (c) {
+        if (c.getAttribute("edge") !== "1") return;
+        var src = devs[c.getAttribute("source")], tgt = devs[c.getAttribute("target")];
+        if (!src || !tgt) return;
+        var up = null, dn = null, upOnSrc = true;
+        if (src.role === "master" || src.role === "hub") { up = src; dn = tgt; upOnSrc = true; }
+        else if (tgt.role === "master" || tgt.role === "hub") { up = tgt; dn = src; upOnSrc = false; }
+        if (!up || dn.role === "plc" || dn.role === "switch" || dn.role === "psu" || dn.role === "cr" || dn.role === "gateway") return;
+        var st = c.getAttribute("style") || "";
+        var pNo = 0;
+        var ex = parseFloat((st.match(new RegExp((upOnSrc ? "exit" : "entry") + "X=([\\d.]+)")) || [])[1]);
+        var ey = parseFloat((st.match(new RegExp((upOnSrc ? "exit" : "entry") + "Y=([\\d.]+)")) || [])[1]);
+        if (!isNaN(ex) && !isNaN(ey) && Engine.portsFor) {
+          var io = Engine.portsFor({ label: up.pn, role: up.role, points: up.pts }).io || [];
+          var best = 0.09;
+          io.forEach(function (pt, idx) { var dd = Math.hypot(pt.x - ex, pt.y - ey); if (dd < best) { best = dd; pNo = idx + 1; } });
+        }
+        var T = Engine.tableFor ? Engine.tableFor(up.pn) : null;
+        var cls = (pNo && T && T.io && T.io.cls) ? (T.io.cls[pNo - 1] || "") : (needsClassB(dn.pn) ? "B" : "");
+        var cab = edgeRawLabel(c).replace(/<br\s*\/?>/gi, " + ").replace(/<[^>]+>/g, "").trim();
+        pageOut.push([pageName, up.pn, pNo ? "X" + pNo : "", cls, dn.pn, dn.tag || "", cab]);
+      });
+      pageOut.sort(function (a, b) {
+        if (a[1] !== b[1]) return a[1] < b[1] ? -1 : 1;
+        var pa = parseInt(String(a[2]).slice(1), 10) || 99, pb = parseInt(String(b[2]).slice(1), 10) || 99;
+        return pa - pb;
+      });
+      out = out.concat(pageOut);
+    });
+    return out;
+  }
+
   function handleExportedXml(xml) {
     var parsed;
     try {
@@ -2980,6 +3031,18 @@
 
     var wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, "Quote");
+    // Second worksheet: starter IO List built directly from the diagram's connected devices, ports, P&ID tags & cables
+    var ioRows = buildIoListRows(xml);
+    if (ioRows.length) {
+      var ioData = [["Page", "Upstream", "Port", "Class", "Part / Signal", "Tag / Label", "Cable"]].concat(ioRows);
+      var wsIo = XLSX.utils.aoa_to_sheet(ioData);
+      wsIo["!cols"] = [{ wch: 18 }, { wch: 14 }, { wch: 7 }, { wch: 7 }, { wch: 16 }, { wch: 30 }, { wch: 18 }];
+      for (var ic = 0; ic < 7; ic++) {
+        var hc = wsIo[XLSX.utils.encode_cell({ r: 0, c: ic })];
+        if (hc) hc.s = { font: fontHeader, fill: fillHeader, border: borderHeader, alignment: { horizontal: "center", vertical: "center" } };
+      }
+      XLSX.utils.book_append_sheet(wb, wsIo, "IO List");
+    }
 
     var stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
     var customerSlug = customerName ? "-" + customerName.replace(/[\\/:*?"<>|]+/g, "").trim().replace(/\s+/g, "-") : "";
@@ -3046,7 +3109,8 @@
         if (!b) return;
         if (/^text;/.test(st)) { var tv = stripHtmlText(c.getAttribute("value") || ""); if (tv) texts.push({ v: tv, cx: b.x + b.w / 2, cy: b.y + b.h / 2 }); return; }
         if (!/shape=image/i.test(st) || /m12plug=1|qbcabpic=/.test(st)) return;
-        var d = { id: c.getAttribute("id"), label: stripHtmlText(c.getAttribute("value") || ""), pts: parseStylePoints(st), b: b, edges: [] };
+        var sp = splitDevLabel(c.getAttribute("value") || "");
+        var d = { id: c.getAttribute("id"), label: sp.pn, tag: sp.tag, pts: parseStylePoints(st), b: b, edges: [] };
         d.role = Engine.classifyLabel(d.label.toUpperCase());
         devs.push(d); devById[d.id] = d;
       } else if (c.getAttribute("edge") === "1") {
@@ -3239,6 +3303,14 @@
   function stripHtmlText(raw) {
     if (!raw) return "";
     return raw.replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim();
+  }
+  function splitDevLabel(raw) {
+    if (typeof Engine !== "undefined" && Engine.splitDevLabel) return Engine.splitDevLabel(raw);
+    return { pn: stripHtmlText(raw), tag: "" };
+  }
+  function formatDevLabel(pn, tag) {
+    if (!tag) return pn;
+    return "<b>" + htmlEsc(pn) + '</b><br><span style="font-size:10px;color:#475569;font-weight:400;">' + htmlEsc(tag) + "</span>";
   }
 
   // One M12 cable (plus its two connector dots) as draw.io XML.
@@ -3452,22 +3524,23 @@
       var w = parseFloat(geo.getAttribute("width") || "0"), h = parseFloat(geo.getAttribute("height") || "0");
       if (w <= 0 || h <= 0) return;
       var x = parseFloat(geo.getAttribute("x") || "0"), y = parseFloat(geo.getAttribute("y") || "0");
-      var val = stripHtmlText(c.getAttribute("value") || "");
+      var sp = splitDevLabel(c.getAttribute("value") || "");
+      var val = sp.pn;
       if (!/shape=image/i.test(style)) {
         var r = Engine.classifyLabel(val);
         var isBlock = !/^text;/.test(style) && /fillColor=/.test(style);
-        // a grey box labelled DI, DO or DI+DO (two signals on one port) is a plain digital input / output device
+        // a grey box labelled DI, DO or DI+DO (with optional P&ID tag / signal label) is a plain digital input / output device
         var digLabel = val.replace(/\s+/g, "").toUpperCase();
         if (isBlock && /^(DI|DO|AI|AO)(\+(DI|DO|AI|AO))*$/.test(digLabel)) {
-          items.push({ cell: c, geo: geo, id: c.getAttribute("id"), val: digLabel, style: style, x: x, y: y, w: w, h: h, points: [[0.5, 0.0]], role: "sensor" });
+          items.push({ cell: c, geo: geo, id: c.getAttribute("id"), val: digLabel, tag: sp.tag, style: style, x: x, y: y, w: w, h: h, points: [[0.5, 0.0]], role: "sensor" });
         } else if (isBlock && (r === "switch" || r === "plc" || r === "gateway")) {
-          items.push({ cell: c, geo: geo, id: c.getAttribute("id"), val: val, style: style, x: x, y: y, w: w, h: h, points: [], role: r });
+          items.push({ cell: c, geo: geo, id: c.getAttribute("id"), val: val, tag: sp.tag, style: style, x: x, y: y, w: w, h: h, points: [], role: r });
         } else if (val) {
-          textLabels.push({ geo: geo, val: val, x: x, y: y, cx: x + w / 2, cy: y + h / 2, used: false });
+          textLabels.push({ geo: geo, val: stripHtmlText(c.getAttribute("value") || ""), x: x, y: y, cx: x + w / 2, cy: y + h / 2, used: false });
         }
         return;
       }
-      items.push({ cell: c, geo: geo, id: c.getAttribute("id"), val: val, style: style, x: x, y: y, w: w, h: h, points: parseStylePoints(style) });
+      items.push({ cell: c, geo: geo, id: c.getAttribute("id"), val: val, tag: sp.tag, style: style, x: x, y: y, w: w, h: h, points: parseStylePoints(style) });
     });
 
     // unlabeled devices pick up the nearest free text label (it then moves with the device)
@@ -3492,7 +3565,7 @@
       // a picture without snap points (an accessory such as a bracket) counts as a sensor when it is tagged or cabled by hand
       var role = it.role || Engine.classifyLabel(it.val) || (it.points.length >= 10 ? "master" : (it.points.length ? "sensor" : ((tag("via") || manualIds[it.id]) ? "sensor" : null)));
       if (!role) return;
-      nodes.push({ id: it.id, label: it.val, role: role, w: it.w, h: it.h, x: it.x, y: it.y, points: it.points, hubId: tag("hub"), viaId: tag("via"),
+      nodes.push({ id: it.id, label: it.val, tag: it.tag || "", role: role, w: it.w, h: it.h, x: it.x, y: it.y, points: it.points, hubId: tag("hub"), viaId: tag("via"),
         accCable: tag("acc") === "1", masterId: tag("master"), portNo: tag("port") ? parseInt(tag("port"), 10) : null, pairOf: tag("pair"), pwrVia: tag("pwr"),
         iol: !!tag("iol"), iolMaster: tag("iolm"), iolPort: tag("iolp") ? parseInt(tag("iolp"), 10) : null, _it: it,
         // a hub or master remembered from an earlier build: Wire in Place follows it only while the device still sits nearest to it
@@ -3813,13 +3886,16 @@
     return { status: "none" };
   }
 
-  // "AL2301(4x IF6123, IF6124), 2x O6D100" -> entries, with hub groups
+  // "AL2301(4x IF6123, IF6124), 2x O6D100" -> entries, with hub groups; respects "quoted P&ID tags"
   function splitTop(raw, keepEmpty) {
-    var out = [], depth = 0, cur = "";
+    var out = [], depth = 0, cur = "", inQ = false;
     String(raw || "").split("").forEach(function (ch) {
-      if (ch === "(") depth++;
-      if (ch === ")") depth = Math.max(0, depth - 1);
-      if ((ch === "," || ch === ";" || ch === "\n") && depth === 0) { out.push(cur); cur = ""; }
+      if (ch === '"') inQ = !inQ;
+      else if (!inQ) {
+        if (ch === "(") depth++;
+        if (ch === ")") depth = Math.max(0, depth - 1);
+      }
+      if (!inQ && (ch === "," || ch === ";" || ch === "\n") && depth === 0) { out.push(cur); cur = ""; }
       else cur += ch;
     });
     out.push(cur);
@@ -3827,13 +3903,16 @@
     return keepEmpty ? trimmed : trimmed.filter(Boolean);
   }
 
-  // index of `ch` outside any parentheses, or -1
+  // index of `ch` outside any parentheses or double quotes, or -1
   function topLevelIndex(s, ch) {
-    var depth = 0;
+    var depth = 0, inQ = false;
     for (var i = 0; i < s.length; i++) {
-      if (s[i] === "(") depth++;
-      else if (s[i] === ")") depth = Math.max(0, depth - 1);
-      else if (s[i] === ch && depth === 0) return i;
+      if (s[i] === '"') inQ = !inQ;
+      else if (!inQ) {
+        if (s[i] === "(") depth++;
+        else if (s[i] === ")") depth = Math.max(0, depth - 1);
+        else if (s[i] === ch && depth === 0) return i;
+      }
     }
     return -1;
   }
@@ -3874,8 +3953,10 @@
       var cables = null;
       var at = topLevelIndex(piece, "@");
       if (at >= 0) { cables = parseCableSpec(piece.slice(at + 1)); piece = piece.slice(0, at).trim(); }
-      var kids = null, head = piece, g = piece.match(/^(.*?)\((.*)\)\s*$/);
+      var kids = null, head = piece, g = piece.match(/^((?:[^"(]|"[^"]*")*)\((.*)\)\s*$/);
       if (g) head = g[1].trim();
+      var tag = "", tm = head.match(/\s+"([^"]*)"\s*$/);
+      if (tm) { tag = tm[1].trim(); head = head.slice(0, tm.index).trim(); }
       var qty = 1, tok = head;
       var lead = head.match(/^(\d+)\s*[xX\u00D7]\s+(.+)$/) || head.match(/^(\d+)\s*[xX\u00D7](?=[A-Za-z])(.+)$/);
       var trail = !lead && head.match(/^(.+?)\s+[xX\u00D7]\s*(\d+)$/);
@@ -3906,7 +3987,7 @@
       }
       if (tok) {
         // Quick Build part labels are always upper case ("ae2400" -> "AE2400", "ControlLogix" -> "CONTROLLOGIX")
-        entries.push({ token: tok.toUpperCase(), qty: qty, kids: kids, cables: cables, pair: pair, pairCables: pairCables, port: opts.ports ? pos : null });
+        entries.push({ token: tok.toUpperCase(), tag: tag, qty: qty, kids: kids, cables: cables, pair: pair, pairCables: pairCables, port: opts.ports ? pos : null });
         if (opts.ports) pos += qty;
       }
     });
@@ -3916,9 +3997,9 @@
   // flat list of devices from the form fields, with explicit hub groups
   function specToItems(spec) {
     var items = [], seq = 0;
-    function add(token, fieldRole, hubId, cables, viaId, masterId, portNo, pwrVia) {
+    function add(token, fieldRole, hubId, cables, viaId, masterId, portNo, pwrVia, tag) {
       var role = Engine.classifyLabel(token) || fieldRole;
-      var it = { id: "q" + (seq++), token: token, role: role, field: pwrVia ? "pwr" : fieldRole, hubId: hubId || null, viaId: viaId || null, masterId: masterId || null, portNo: portNo || null, cables: cables || null, pwrVia: pwrVia || null };
+      var it = { id: "q" + (seq++), token: token, tag: tag || "", role: role, field: pwrVia ? "pwr" : fieldRole, hubId: hubId || null, viaId: viaId || null, masterId: masterId || null, portNo: portNo || null, cables: cables || null, pwrVia: pwrVia || null };
       // Options: the IO-Link port of the supply goes to a master (the engine skips a supply that has none)
       if (role === "psu" && spec.psuIol) it.iol = true;
       items.push(it);
@@ -3931,7 +4012,7 @@
     function addEntries(entries, fieldRole, hubId, viaId, masterId, pwrVia) {
       entries.forEach(function (e) {
         for (var i = 0; i < e.qty; i++) {
-          var it = add(e.token, fieldRole, hubId, e.cables, viaId, masterId, masterId && e.port ? e.port + i : null, pwrVia);
+          var it = add(e.token, fieldRole, hubId, e.cables, viaId, masterId, masterId && e.port ? e.port + i : null, pwrVia, e.tag);
           // the sensors that share this port: same hub / master, but no port of their own
           if (e.pair) e.pair.forEach(function (tk) { add(tk, fieldRole, hubId, e.pairCables || e.cables, viaId, masterId, null).pairOf = it.id; });
           if (!e.kids) continue;
@@ -4584,8 +4665,9 @@
       if (meta && it.role === "sensor" && !it.acc && !it.libAcc && npts.length === 1 && npts[0][1] > 0.7) eligible[it.id] = true;
       if (meta && !it.acc && !it.libAcc && isOrientable(it.role, meta.w, meta.h, npts.length)) orient[it.id] = true;
       return {
-        id: it.id, label: it.token, role: it.role, loose: !!((it.acc || it.libAcc) && !it.viaId), hubId: it.hubId, viaId: it.viaId, accCable: !!(it.viaId && it.cables), masterId: it.masterId, portNo: it.portNo, pairOf: it.pairOf || null, pwrVia: it.pwrVia || null, iol: !!it.iol,
-        w: meta ? meta.w : 90, h: meta ? meta.h : 64,
+        id: it.id, label: it.token, tag: it.tag || "", role: it.role, loose: !!((it.acc || it.libAcc) && !it.viaId), hubId: it.hubId, viaId: it.viaId, accCable: !!(it.viaId && it.cables), masterId: it.masterId, portNo: it.portNo, pairOf: it.pairOf || null, pwrVia: it.pwrVia || null, iol: !!it.iol,
+        w: meta ? meta.w : (it.generic && it.tag ? Math.min(180, Math.max(90, it.tag.length * 6.8 + 20)) : 90),
+        h: meta ? meta.h : (it.generic && it.tag ? 52 : 64),
         points: npts,
         placeholder: isPh
       };
@@ -4837,7 +4919,7 @@
               ? "rounded=1;whiteSpace=wrap;html=1;fillColor=#EEF2F6;strokeColor=#64748B;strokeWidth=2;fontSize=14;fontStyle=1;fontColor=#1A1A1A;"
               : "rounded=1;whiteSpace=wrap;html=1;fillColor=#FFF3E0;strokeColor=#F28C28;strokeWidth=2;fontSize=14;fontStyle=1;fontColor=#1A1A1A;") + relTags(it, idPrefix);
           style += flipStyle(flipped[n.id]);
-          vtx(n.id, n.label, style, n.x, n.y, n.w, n.h);
+          vtx(n.id, formatDevLabel(n.label, it.tag), style, n.x, n.y, n.w, n.h);
         });
         var itemById = {};
         items.forEach(function (it) { itemById[it.id] = it; });
