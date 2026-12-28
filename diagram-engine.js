@@ -25,7 +25,7 @@
   // Classification from a part-number label
   // ------------------------------------------------------------------
   function classifyLabel(label) {
-    var s = String(label || "").toUpperCase().replace(/\s+/g, " ").trim();
+    var s = splitDevLabel(label).pn.toUpperCase().replace(/\s+/g, " ").trim();
     if (!s) return null;
     var whole = classifyOne(s);
     if (whole) return whole;
@@ -45,13 +45,33 @@
   // IO-Link (black) one. An IO-Link sensor may also go on a hub: the user chooses.
   // ports-table.json (per part, from the ifm.com datasheet): what the ports of masters, hubs, modules, switches and power supplies are.
   // Where it is loaded and agrees with the picture it decides; otherwise the rules below apply.
+  // Split a device cell label into { pn, tag } so P&ID tags / signal labels ("SMF320<br>FT-101 Supply Flow", "DO - Pump On",
+  // "AO: Control Valve A %") never break part classification, port lookup, Class B enforcement, or cable rules.
+  function splitDevLabel(raw) {
+    var s = String(raw || "")
+      .replace(/<br\s*\/?>/gi, "\n")
+      .replace(/<\/(?:div|p)>/gi, "\n")
+      .replace(/<[^>]+>/g, "")
+      .replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&nbsp;/g, " ")
+      .replace(/\r/g, "");
+    var lines = s.split("\n").map(function (x) { return x.replace(/\s+/g, " ").trim(); }).filter(Boolean);
+    if (!lines.length) return { pn: "", tag: "" };
+    var first = lines[0], rest = lines.slice(1).join(" Â· ");
+    var dm = first.match(/^([A-Za-z0-9!+\-]{2,20})\s+(?:[-â€“â€”:]\s+)(.+)$/);
+    if (dm && !/^(CONTROLLOGIX|ROCKWELL|SIEMENS|MODICON|SCHNEIDER|EDGE)/i.test(dm[1])) {
+      first = dm[1].trim();
+      rest = rest ? (dm[2].trim() + " Â· " + rest) : dm[2].trim();
+    }
+    return { pn: first, tag: rest };
+  }
+
   var PT = {};
   var CLASS_B = {};
   function setPortTable(t) { PT = t || {}; }
   function setClassB(m) { CLASS_B = m || {}; }
-  function tableFor(label) { return PT[String(label || "").toUpperCase().replace(/\s+/g, "")] || null; }
+  function tableFor(label) { return PT[splitDevLabel(label).pn.toUpperCase().replace(/\s+/g, "")] || null; }
   function needsClassB(label) {
-    var u = String(label || "").toUpperCase().replace(/\s+/g, "");
+    var u = splitDevLabel(label).pn.toUpperCase().replace(/\s+/g, "");
     var t = PT[u];
     return !!((t && t.need === "B") || CLASS_B[u]);
   }
@@ -78,15 +98,15 @@
   var NOIOL = {};
   function setNonIoLink(list) { NOIOL = {}; (list || []).forEach(function (p) { NOIOL[String(p).toUpperCase()] = 1; }); }
 
-  function isNonIoLink(label) { return !!NOIOL[String(label || "").toUpperCase().replace(/\s+/g, "")]; }
+  function isNonIoLink(label) { return !!NOIOL[splitDevLabel(label).pn.toUpperCase().replace(/\s+/g, "")]; }
   // a plain digital signal (DI, DO) or a sensor known to have no IO-Link: its cable is the standard sensor cable
   function isStandardSensor(label) {
-    var s = String(label || "").toUpperCase().replace(/\s+/g, "");
+    var s = splitDevLabel(label).pn.toUpperCase().replace(/\s+/g, "");
     return /^(DI|DO|AI|AO)(\+(DI|DO|AI|AO))*$/.test(s) || !!NOIOL[s];
   }
 
   function isIoLinkDevice(label) {
-    var s = String(label || "").toUpperCase().replace(/^\s+/, "");
+    var s = splitDevLabel(label).pn.toUpperCase().replace(/^\s+/, "");
     // plain digital inputs / outputs (DI, DO, DI+DO) are standard devices, not the DI5xxx IO-Link family
     if (/^(DI|DO|AI|AO)(\+(DI|DO|AI|AO))*$/.test(s.replace(/\s+/g, ""))) return false;
     if (NOIOL[s.replace(/\s+/g, "")]) return false;
@@ -598,7 +618,7 @@
       var lab = String(m.label).toUpperCase();
       var classA = /^AL1[13]\w\w$/.test(lab), splitAB = /^AL1[45]\w\w$/.test(lab) && m.ports.io.length === 8;
       var noDo = false, noFreeB = false, tooMany = [], doOnA = [], takenPort = {};
-      function isDig(k) { return /^(DI|DO|AI|AO)(\+(DI|DO|AI|AO))*$/.test(String(k.label).toUpperCase()); }
+      function isDig(k) { return /^(DI|DO|AI|AO)(\+(DI|DO|AI|AO))*$/.test(splitDevLabel(k.label).pn.toUpperCase()); }
       m.kids.forEach(function (k) { if (k.portNo) takenPort[k.portNo] = true; });
       (m._resv || []).forEach(function (q) { takenPort[q] = true; });
       m.kids.forEach(function (k) {
@@ -625,7 +645,7 @@
     });
 
     // what the ports of each module can do, from its datasheet: output-only and input-only ports, analog inputs and outputs, Ethernet modules
-    function sigOf(k) { var u = String(k.label).toUpperCase(); return /^(DI|DO|AI|AO)(\+(DI|DO|AI|AO))*$/.test(u) ? u.split("+") : null; }
+    function sigOf(k) { var u = splitDevLabel(k.label).pn.toUpperCase(); return /^(DI|DO|AI|AO)(\+(DI|DO|AI|AO))*$/.test(u) ? u.split("+") : null; }
     // the cable kind a device gets on a port (blue standard cable or black IO-Link) and the signals it needs from the port's pins
     function kindFor(k, dio) { return dio || k.splitInfo || (k.role === "sensor" && !(k.ports && k.ports.behind && k.ports.behind.length) && isStandardSensor(k.label)) ? "sio" : "io"; }
     function occSignals(k, kind) {
@@ -1966,9 +1986,11 @@
     return [d, d === "top" ? "bottom" : "top", "right", "left"];
   }
   function labelBox(n, side) {
-    var tw = String(n.label || "").length * 9.5 + 10, w = Math.max(n.w, tw), x = n.x + n.w / 2 - w / 2;
-    if (side === "top") return { x0: x, x1: x + w, y0: n.y - 26, y1: n.y - 2 };
-    if (side === "bottom") return { x0: x, x1: x + w, y0: n.y + n.h + 2, y1: n.y + n.h + 26 };
+    var tag = n.tag || splitDevLabel(n.label).tag || "";
+    var tw = Math.max(String(splitDevLabel(n.label).pn || "").length * 9.5, tag ? tag.length * 6.5 : 0) + 10;
+    var w = Math.max(n.w, tw), h = tag ? 38 : 24, x = n.x + n.w / 2 - w / 2;
+    if (side === "top") return { x0: x, x1: x + w, y0: n.y - h - 2, y1: n.y - 2 };
+    if (side === "bottom") return { x0: x, x1: x + w, y0: n.y + n.h + 2, y1: n.y + n.h + h + 2 };
     if (side === "right") return { x0: n.x + n.w + 2, x1: n.x + n.w + 6 + tw, y0: n.y + n.h / 2 - 12, y1: n.y + n.h / 2 + 12 };
     return { x0: n.x - 6 - tw, x1: n.x - 2, y0: n.y + n.h / 2 - 12, y1: n.y + n.h / 2 + 12 };
   }
@@ -2593,5 +2615,5 @@
     return best;
   }
 
-  return { planAutoFlip: planAutoFlip, planWithFlips: planWithFlips, setTune: setTune, setPortTable: setPortTable, setClassB: setClassB, needsClassB: needsClassB, tableFor: tableFor, setNonIoLink: setNonIoLink, isNonIoLink: isNonIoLink, isStandardSensor: isStandardSensor, splitterInfo: splitterInfo, isYCable: isYCable, signalsPerPort: signalsPerPort, plan: plan, planOnce: planOnce, gridRoute: gridRoute, score: score, routes: routes, variantsFor: variantsFor, labelHits: labelHits, routeSegs: routeSegs, labelBox: labelBox, isIoLinkDevice: isIoLinkDevice, classifyLabel: classifyLabel, portsFor: portsFor, ioCapacity: ioCapacity, COLORS: COLORS };
+  return { planAutoFlip: planAutoFlip, planWithFlips: planWithFlips, setTune: setTune, setPortTable: setPortTable, setClassB: setClassB, needsClassB: needsClassB, splitDevLabel: splitDevLabel, tableFor: tableFor, setNonIoLink: setNonIoLink, isNonIoLink: isNonIoLink, isStandardSensor: isStandardSensor, splitterInfo: splitterInfo, isYCable: isYCable, signalsPerPort: signalsPerPort, plan: plan, planOnce: planOnce, gridRoute: gridRoute, score: score, routes: routes, variantsFor: variantsFor, labelHits: labelHits, routeSegs: routeSegs, labelBox: labelBox, isIoLinkDevice: isIoLinkDevice, classifyLabel: classifyLabel, portsFor: portsFor, ioCapacity: ioCapacity, COLORS: COLORS };
 });

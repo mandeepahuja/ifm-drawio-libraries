@@ -24,11 +24,11 @@
     {
       "group": "Process",
       "name": "CIP skid: SMF flow, conductivity and washdown sensors",
-      "description": "Single-master food & beverage CIP skid on an IP69K washdown AL1423 master (Class B ports X01-X04, Class A X05-X08): MVQ301 valve positioner on a Class B port with 5-pin EVF062 cable, dual SMF320 mag-flow meters, LDL200/LDL100 conductivity sensors, flush pressure, temperature, and tank level, all with compatible welding/clamp/gasket/grounding/mounting accessories and EVF washdown cables.",
+      "description": "Single-master food & beverage CIP skid on an IP69K washdown AL1423 master (Class B ports X01-X04, Class A X05-X08) with P&ID tags for the IO List tab: MVQ301 valve positioner on Class B port X01 (5-pin EVF062), dual SMF320 mag-flow meters, LDL200/LDL100 conductivity sensors, flush pressure, temperature, and tank level, all with compatible accessories and EVF washdown cables.",
       "plc": "CONTROLLOGIX",
       "psu": "DN4237",
       "master": "AL1423 @ EVF552 | EVF631",
-      "sensors": "MVQ301(E12569) @ EVF062, 2x SMF320(E40472, E40234) @ EVF043, LDL200(E33221) @ EVF044, LDL100(E33401) @ EVF044, PI1704(E30131, E30124) @ EVF043, TA2115(E30107, E30145) @ EVF043, LMT100(E33401) @ EVF044",
+      "sensors": "MVQ301 \"XV-101 Divert Valve\" (E12569) @ EVF062, SMF320 \"FT-102 Supply Flow\" (E40472, E40234) @ EVF043, SMF320 \"FT-103 Return Flow\" (E40472, E40234) @ EVF043, LDL200 \"CT-104 Return Conc.\" (E33221) @ EVF044, LDL100 \"CT-105 Rinse Check\" (E33401) @ EVF044, PI1704 \"PT-106 Supply Press.\" (E30131, E30124) @ EVF043, TA2115 \"TT-107 Supply Temp\" (E30107, E30145) @ EVF043, LMT100 \"LT-108 Tank Level\" (E33401) @ EVF044",
       "title": "CIP Skid System"
     },
     {

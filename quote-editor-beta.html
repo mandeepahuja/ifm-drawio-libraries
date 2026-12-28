@@ -5758,7 +5758,8 @@
     });
   });
   document.getElementById("qbEx1").addEventListener("click", function () {
-    fillExample({ qbPlc: "CONTROLLOGIX", qbPsu: "DN4012", qbMaster: "AL1422", qbSensors: "PN2094, SM6020, O6D100, TW2000, 2x VVB306" });
+    fillExample({ qbPlc: "CONTROLLOGIX", qbPsu: "DN4012", qbMaster: "AL1422",
+      qbSensors: 'PN2094 "PT-101 Supply Press.", SM6020 "FT-102 Flow", O6D100 "LT-103 Distance", TW2000 "TT-104 Temp", VVB306 "VT-105 Pump Bearing", VVB306 "VT-106 Motor Bearing", DO "Pump On"' });
   });
   document.getElementById("qbEx2").addEventListener("click", function () {
     fillExample({ qbPlc: "CONTROLLOGIX", qbPsu: "DN4012", qbMaster: "AL1422 @ E12283 | EVCA21",
