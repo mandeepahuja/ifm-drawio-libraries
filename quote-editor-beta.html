@@ -6,7 +6,7 @@
 <title>BETA - ifm Architecture &amp; Quote Generator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
-<script src="diagram-engine-v2.js?v=87"></script>
+<script src="diagram-engine-v2.js?v=88"></script>
 <style>
   :root {
     --ifm-orange: #F28C28;
@@ -41,6 +41,17 @@
   #topbar button:hover { background: #343D4A; }
   #topbar button.primary { background: var(--ifm-orange); border-color: var(--ifm-orange); color: #fff; }
   #topbar button.primary:hover { background: #ff9c3f; }
+  /* Always-visible Google-style search bar in the top bar (shown on >= 1280 px; falls back to Search Parts button on narrower laptops) */
+  #topSearchWrap { display: none; align-items: center; flex: 1 1 150px; max-width: 280px; min-width: 140px; }
+  #topSearch { width: 100%; height: 32px; background: #10151D; color: #fff; border: 1px solid #4A5568; border-radius: 16px; padding: 0 12px 0 30px; font-size: 12.5px; outline: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%2394A3B8' stroke-width='2.2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E");
+    background-repeat: no-repeat; background-position: 10px center; }
+  #topSearch::placeholder { color: #94A3B8; }
+  #topSearch:focus { border-color: var(--ifm-orange); background-color: #141A22; }
+  @media (min-width: 1320px) {
+    #topSearchWrap { display: flex; }
+    #btnAddPart { display: none; }
+  }
   /* narrow windows (laptops at 1024 to 1280 px): tighter buttons and a shorter title, so the top bar never scrolls */
   @media (max-width: 1280px) {
     #topbar { gap: 6px; padding: 0 8px; }
@@ -229,7 +240,11 @@
   #notifPanel .nEmpty { padding: 18px 14px; color: #94A3B8; }
   #partPanel { position: fixed; top: 52px; left: 16px; width: 520px; max-width: calc(100vw - 32px); max-height: 75vh; display: none; flex-direction: column; z-index: 60;
     background: #202833; color: #fff; border-radius: 8px; box-shadow: 0 8px 28px rgba(0,0,0,.4); font-size: 13px; }
-  #partPanel .pTabs { display: flex; gap: 4px; padding: 7px 12px 0; border-bottom: 1px solid #323B4D; background: #18202C; }
+  #partPanel.pTop .pHead { display: none; }
+  #partPanel .pTabs { display: flex; gap: 4px; padding: 7px 12px 0; border-bottom: 1px solid #323B4D; background: #18202C; align-items: center; }
+  #partTopClose { display: none; margin-left: auto; background: none; border: 0; color: #94A3B8; font-size: 18px; line-height: 1; cursor: pointer; padding: 0 4px 4px; }
+  #partTopClose:hover { color: #fff; }
+  #partPanel.pTop #partTopClose { display: inline-block; }
   #partPanel .pTabs button { background: transparent; color: #94A3B8; border: 0; border-bottom: 2px solid transparent; padding: 5px 10px; font-size: 12.5px; font-weight: 600; cursor: pointer; }
   #partPanel .pTabs button:hover { color: #fff; }
   #partPanel .pTabs button.on { color: #fff; border-bottom-color: var(--ifm-orange); }
@@ -434,6 +449,7 @@
   <div id="topbar">
     <span class="title">ifm <span class="tMid">Architecture &amp; </span>Quote Generator <span style="background:#E8A317;color:#1A1A1A;border-radius:4px;padding:1px 7px;font-size:12px;margin-left:8px;" title="Beta: the layout test copy of the page">BETA</span><span id="appVersion" title="Version of this page. Quote it when you report a problem."></span></span>
     <button id="btnQuickBuild">Quick Build</button>
+    <div id="topSearchWrap"><input id="topSearch" type="search" placeholder="Search parts, cables, accessories…" aria-label="Search parts, cables and accessories" autocomplete="off" /></div>
     <button id="btnAddPart" title="Find a part by part number or description and put it on the open page, with its exact part number">Search Parts</button>
     <button id="btnAutoWire" title="Arrange the devices on the open page into a tidy layout and draw every cable">Auto-Wire</button>
     <button id="btnWireInPlace" title="Draw every cable on the open page and leave each device exactly where you put it">Wire in Place</button>
@@ -446,6 +462,7 @@
     <div class="pTabs" role="tablist" aria-label="Search category">
       <button type="button" id="partTabParts" class="on" role="tab">Parts</button>
       <button type="button" id="partTabAcc" role="tab" title="Find official compatible accessories for a part (e.g. PN2094) or search all accessories by word — loaded as images from ifm.com, not kept in libraries">Accessories</button>
+      <button type="button" id="partTopClose" title="Close" aria-label="Close">&times;</button>
     </div>
     <div class="pHead"><input type="text" id="partQuery" placeholder="Part number or words, e.g. PN2094, pressure 10 bar, IO-Link master EtherNet/IP" autocomplete="off" /><button type="button" class="tX" id="partClose" title="Close" aria-label="Close" style="background:transparent;border:0;color:#94A3B8;font-size:18px;cursor:pointer;">&times;</button></div>
     <div class="pNote" id="partNote">Type to search. Click a part (or press Enter for the first) to put it on the open page.</div>
@@ -1185,6 +1202,35 @@
     if (open) { partPanel.style.display = "none"; return; }
     openPartPanel("page", this);
   });
+  // Always-visible top-bar search input: type straight into it (or press "/" anywhere outside a field)
+  var topSearch = document.getElementById("topSearch");
+  if (topSearch) {
+    topSearch.addEventListener("focus", function () {
+      if (partPanel.style.display !== "flex" || partMode !== "page") {
+        openPartPanel("page", topSearch);
+        if (topSearch.value) { partQuery.value = topSearch.value; renderParts(); }
+      }
+    });
+    topSearch.addEventListener("input", function () {
+      if (partPanel.style.display !== "flex" || partMode !== "page") openPartPanel("page", topSearch);
+      partQuery.value = topSearch.value;
+      renderParts();
+    });
+    topSearch.addEventListener("keydown", function (ev) {
+      if (ev.key === "Escape") { partPanel.style.display = "none"; topSearch.blur(); }
+      else if (ev.key === "ArrowDown" || ev.key === "ArrowUp" || ev.key === "Enter") {
+        partQuery.dispatchEvent(new KeyboardEvent("keydown", { key: ev.key, bubbles: true, cancelable: true }));
+        if (ev.key === "Enter") ev.preventDefault();
+      }
+    });
+    document.addEventListener("keydown", function (ev) {
+      if (ev.key !== "/" || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+      var t = ev.target;
+      if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
+      if (topSearch.offsetParent !== null) { ev.preventDefault(); topSearch.focus(); }
+      else if (document.getElementById("btnAddPart")) { ev.preventDefault(); openPartPanel("page", document.getElementById("btnAddPart")); }
+    });
+  }
   // the same panel opened from Quick Build (above its window): a part is typed into the box it belongs in instead of being put on the page
   document.getElementById("qbSearchBtn").addEventListener("click", function () {
     var open = partPanel.style.display === "flex" && partMode === "qb";
@@ -1197,15 +1243,17 @@
     replaceCellLabel = replaceCellId ? (repLabel || "") : "";
     if (replaceCellId && partTab !== "parts") setPartTab("parts");
     partPanel.classList.toggle("pQb", mode === "qb");
+    partPanel.classList.toggle("pTop", !!(topSearch && btn === topSearch));
     var r = btn.getBoundingClientRect();
     partPanel.style.left = Math.max(8, Math.min(window.innerWidth - 528, mode === "qb" ? r.right - 520 : r.left)) + "px";
     partPanel.style.top = (mode === "qb" ? Math.round(r.bottom + 6) : 52) + "px";
     partPanel.style.display = "flex";
-    partQuery.focus(); partQuery.select();
+    if (!topSearch || btn !== topSearch) { partQuery.focus(); partQuery.select(); }
     renderParts();
     buildPartIndex().then(function () { if (partQuery.value.trim()) renderParts(); }).catch(function (e) { document.getElementById("partNote").textContent = "The part list could not be loaded: " + e.message; });
   }
   document.getElementById("partClose").addEventListener("click", function () { replaceCellId = null; replaceCellLabel = ""; partPanel.style.display = "none"; });
+  document.getElementById("partTopClose").addEventListener("click", function () { replaceCellId = null; replaceCellLabel = ""; partPanel.style.display = "none"; });
   // the panel opened from Quick Build goes when the Quick Build window closes (Close, Cancel, Build)
   new MutationObserver(function () {
     if (partMode === "qb" && document.getElementById("qbBackdrop").style.display === "none") partPanel.style.display = "none";
@@ -2122,12 +2170,9 @@
   // PowerPoint widescreen slide (13.33 x 7.5 in at 96 dpi): the page every new diagram starts on
   var SLIDE_W = 1280, SLIDE_H = 720;
   var BLANK_SLIDE = '<mxGraphModel dx="1100" dy="700" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="' + SLIDE_W + '" pageHeight="' + SLIDE_H + '" math="0" shadow="0"><root><mxCell id="0"/><mxCell id="1" parent="0"/></root></mxGraphModel>';
-  // page for a generated diagram: hugs the drawing (no big empty slide around it), kept between 3:2 and 21:10
+  // page for a generated or auto-wired diagram: exact 16:9 PowerPoint widescreen ratio, never smaller than one 1280x720 slide
   function fitPage(w, h) {
-    var pw = Math.max(1000, w), ph = Math.max(560, h);
-    if (pw / ph > 2.1) ph = pw / 2.1;
-    if (pw / ph < 1.5) pw = ph * 1.5;
-    return { w: Math.ceil(pw / 10) * 10, h: Math.ceil(ph / 10) * 10 };
+    return slideSize(w, h);
   }
   // smallest 16:9 page that holds w x h, never smaller than one slide
   function slideSize(w, h) {
@@ -2194,6 +2239,7 @@
     try { localStorage.removeItem(AUTOSAVE_KEY); } catch (e) { /* ignore */ }
   });
 
+  var fitInitialSlide = false;
   window.addEventListener("message", function (evt) {
     if (evt.origin !== editorOrigin) return;
     var msg;
@@ -2207,6 +2253,7 @@
         post(pendingLoad);
         pendingLoad = null;
       } else {
+        fitInitialSlide = true;
         post({ action: "load", xml: BLANK_SLIDE, autosave: 1 });
       }
     } else if (msg.event === "autosave") {
@@ -2216,6 +2263,11 @@
       // a part was added: show it
       if (pendingView) { post({ action: "viewbox", viewbox: pendingView }); pendingView = null; }
     } else if (msg.event === "load") {
+      // fit the initial 1280x720 PowerPoint slide cleanly in the viewport instead of 100% zoom running off-screen
+      if (fitInitialSlide) {
+        fitInitialSlide = false;
+        setTimeout(function () { post({ action: "viewbox", viewbox: { x: 0, y: 0, width: SLIDE_W, height: SLIDE_H, border: 24 } }); }, 150);
+      }
       // after Auto-Wire or an appended zone the file is loaded again and draw.io shows its first page: go back to the page the user was on
       var back = reopenPage; reopenPage = 0;
       for (var pg = 0; pg < back; pg++) post({ action: "invokeAction", actionName: "nextPage" });
@@ -4979,10 +5031,10 @@
     id: ((document.getElementById("appVersion") || {}).textContent || "").trim() || "v0",
     anchor: "btnQuickBuild",
     html: "<b>What's new (" + (((document.getElementById("appVersion") || {}).textContent || "").trim() || "latest") + "):</b> " +
-      "<b>P&amp;ID / signal labels</b> (e.g. <code>SMF320 &quot;FT-102&quot;</code>, <code>DO &quot;Pump On&quot;</code>) plus a starter <b>IO List</b> tab in Excel; " +
-      "<b>automatic Class B &amp; 5-pin checks</b> (e.g. <code>MVQ301</code>); " +
-      "compatible <b>Accessories</b> (incl. IO-Link mounting/adapters); " +
-      "<b>Pick Cables</b> per-row lengths &amp; <b>Combo</b> builder, <b>Auto Pick Cables</b>, and <b>Live tips</b>."
+      "<b>Always-visible Search bar</b> in the top bar (press <code>/</code> anytime); " +
+      "<b>16:9 PowerPoint slide auto-fit</b> on load plus exact 16:9 Quick Build &amp; Auto-Wire pages; " +
+      "<b>P&amp;ID / signal labels</b> + Excel <b>IO List</b> tab; " +
+      "and <b>automatic Class B &amp; 5-pin checks</b>."
   };
   (function () {
     var tip = document.getElementById("qbTip"), btn = document.getElementById(WHATS_NEW.anchor || "btnQuickBuild"), seen = "";
