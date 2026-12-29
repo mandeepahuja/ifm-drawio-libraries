@@ -5,7 +5,7 @@
 <title>ifm Architecture &amp; Quote Generator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
-<script src="diagram-engine.js?v=87"></script>
+<script src="diagram-engine.js?v=88"></script>
 <style>
   :root {
     --ifm-orange: #F28C28;
@@ -887,12 +887,18 @@
     "Icons.xml"
   ];
 
+  // PowerPoint widescreen slide (13.33 x 7.5 in at 96 dpi): the page every diagram and inserted page starts on
+  var SLIDE_W = 1280, SLIDE_H = 720;
+
   function buildEditorConfig() {
     var libs = LIBRARY_FILES.map(function (name) {
       return { title: { main: name.replace(/\.xml$/i, "") }, url: BASE_URL + encodeURIComponent(name) };
     });
     return {
       sidebarTitles: true,
+      // Every new or inserted page (+ tab / Page -> Insert Page) defaults to a 16:9 PowerPoint widescreen slide (1280 x 720)
+      pageFormat: { x: 0, y: 0, width: SLIDE_W, height: SLIDE_H },
+      defaultPageVisible: true,
       // device and part-number labels: 14 pt bold unless a shape sets its own size
       defaultVertexStyle: { fontSize: "14", fontStyle: "1" },
       defaultEdgeStyle: {
@@ -2604,8 +2610,6 @@
     return p.getElementsByTagName("mxGraphModel")[0] || null;
   }
 
-  // PowerPoint widescreen slide (13.33 x 7.5 in at 96 dpi): the page every new diagram starts on
-  var SLIDE_W = 1280, SLIDE_H = 720;
   var BLANK_SLIDE = '<mxGraphModel dx="1100" dy="700" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="' + SLIDE_W + '" pageHeight="' + SLIDE_H + '" math="0" shadow="0"><root><mxCell id="0"/><mxCell id="1" parent="0"/></root></mxGraphModel>';
   // page for a generated or auto-wired diagram: exact 16:9 PowerPoint widescreen ratio, never smaller than one 1280x720 slide
   function fitPage(w, h) {
@@ -2618,10 +2622,38 @@
     return { w: sw, h: Math.ceil(sw * 9 / 160) * 10 };
   }
 
+  var fitSlideBox = null, knownPageIds = {};
+  function recordKnownPages(xml) {
+    knownPageIds = {};
+    if (!xml) return;
+    try {
+      var doc = new DOMParser().parseFromString(xml, "text/xml");
+      Array.from(doc.getElementsByTagName("diagram")).forEach(function (d, idx) {
+        knownPageIds[d.getAttribute("id") || ("idx_" + idx)] = true;
+      });
+    } catch (e) {}
+  }
+  function slideBoxOfXml(xml, pageIdx) {
+    if (!xml) return { w: SLIDE_W, h: SLIDE_H };
+    try {
+      var doc = new DOMParser().parseFromString(xml, "text/xml");
+      var gm = pageModelOf(doc, pageIdx || 0);
+      if (gm) {
+        var pw = parseFloat(gm.getAttribute("pageWidth")) || SLIDE_W;
+        var ph = parseFloat(gm.getAttribute("pageHeight")) || SLIDE_H;
+        return { w: pw, h: ph };
+      }
+    } catch (e) {}
+    return { w: SLIDE_W, h: SLIDE_H };
+  }
+
   function loadDiagramIntoEditor(xml, title) {
     currentDocTitle = title || "";
-    hasCanvasContent = hasDiagramCells(xml);
-    var payload = { action: "load", xml: xml || BLANK_SLIDE, autosave: 1 };
+    var targetXml = xml || BLANK_SLIDE;
+    hasCanvasContent = hasDiagramCells(targetXml);
+    recordKnownPages(targetXml);
+    fitSlideBox = slideBoxOfXml(targetXml, reopenPage || 0);
+    var payload = { action: "load", xml: targetXml, autosave: 1 };
     if (currentDocTitle) payload.title = currentDocTitle;
     if (ready) {
       post(payload);
@@ -2676,7 +2708,43 @@
     try { localStorage.removeItem(AUTOSAVE_KEY); } catch (e) { /* ignore */ }
   });
 
-  var fitInitialSlide = false;
+  function handleNewlyInsertedPages(xml) {
+    if (!xml) return false;
+    var doc;
+    try { doc = new DOMParser().parseFromString(xml, "text/xml"); } catch (e) { return false; }
+    var pages = Array.from(doc.getElementsByTagName("diagram"));
+    if (!pages.length) return false;
+    // Seed page-1 ID on first autosave after BLANK_SLIDE init (which has no <diagram> wrapper until draw.io wraps it)
+    if (!Object.keys(knownPageIds).length && pages.length === 1) {
+      knownPageIds[pages[0].getAttribute("id") || "idx_0"] = true;
+      return false;
+    }
+    var added = null, addedIdx = -1;
+    pages.forEach(function (p, idx) {
+      var pid = p.getAttribute("id") || ("idx_" + idx);
+      if (!knownPageIds[pid]) { added = p; addedIdx = idx; }
+      knownPageIds[pid] = true;
+    });
+    if (!added) return false;
+    var gm = added.getElementsByTagName("mxGraphModel")[0];
+    if (!gm) return false;
+    var pw = parseFloat(gm.getAttribute("pageWidth")) || 0, ph = parseFloat(gm.getAttribute("pageHeight")) || 0;
+    var isBlank = !gm.querySelector("mxCell[vertex='1'], mxCell[edge='1']");
+    // If an imported .drawio caused draw.io to insert a blank non-16:9 page, upgrade that blank page to 1280x720 PowerPoint slide
+    if (isBlank && (gm.getAttribute("page") !== "1" || !pw || !ph || Math.abs(pw / ph - 16 / 9) > 0.02)) {
+      gm.setAttribute("page", "1");
+      gm.setAttribute("pageScale", "1");
+      gm.setAttribute("pageWidth", String(SLIDE_W));
+      gm.setAttribute("pageHeight", String(SLIDE_H));
+      reopenPage = addedIdx;
+      loadDiagramIntoEditor(new XMLSerializer().serializeToString(doc), currentDocTitle);
+      return true;
+    }
+    var vw = pw || SLIDE_W, vh = ph || SLIDE_H;
+    setTimeout(function () { post({ action: "viewbox", viewbox: { x: 0, y: 0, width: vw, height: vh, border: 24 } }); }, 100);
+    return false;
+  }
+
   window.addEventListener("message", function (evt) {
     if (evt.origin !== editorOrigin) return;
     var msg;
@@ -2690,24 +2758,26 @@
         post(pendingLoad);
         pendingLoad = null;
       } else {
-        fitInitialSlide = true;
+        knownPageIds = {};
+        fitSlideBox = { w: SLIDE_W, h: SLIDE_H };
         post({ action: "load", xml: BLANK_SLIDE, autosave: 1 });
       }
     } else if (msg.event === "autosave") {
+      if (handleNewlyInsertedPages(msg.xml)) return;
       stashAutosave(msg.xml);
       scheduleHelper(msg.xml);
     } else if (msg.event === "merge") {
       // a part was added: show it
       if (pendingView) { post({ action: "viewbox", viewbox: pendingView }); pendingView = null; }
     } else if (msg.event === "load") {
-      // fit the initial 1280x720 PowerPoint slide cleanly in the viewport instead of 100% zoom running off-screen
-      if (fitInitialSlide) {
-        fitInitialSlide = false;
-        setTimeout(function () { post({ action: "viewbox", viewbox: { x: 0, y: 0, width: SLIDE_W, height: SLIDE_H, border: 24 } }); }, 150);
-      }
       // after Auto-Wire or an appended zone the file is loaded again and draw.io shows its first page: go back to the page the user was on
       var back = reopenPage; reopenPage = 0;
       for (var pg = 0; pg < back; pg++) post({ action: "invokeAction", actionName: "nextPage" });
+      // fit the active 16:9 PowerPoint slide cleanly in the viewport instead of 100% zoom running off-screen
+      if (fitSlideBox) {
+        var fb = fitSlideBox; fitSlideBox = null;
+        setTimeout(function () { post({ action: "viewbox", viewbox: { x: 0, y: 0, width: fb.w, height: fb.h, border: 24 } }); }, back ? 220 : 150);
+      }
     } else if (msg.event === "export" && msg.format === "xml") {
       // the page that is open in the editor: Auto-Wire and an appended zone work on it, not on page 1
       lastExportPage = typeof msg.currentPage === "number" && msg.currentPage > 0 ? msg.currentPage : 0;
@@ -5623,9 +5693,9 @@
     id: ((document.getElementById("appVersion") || {}).textContent || "").trim() || "v0",
     anchor: "btnQuickBuild",
     html: "<b>What's new (" + (((document.getElementById("appVersion") || {}).textContent || "").trim() || "latest") + "):</b> " +
-      "<b>Endpoint-aware Pick Cables &amp; Combo</b> (mixed A/L/T power adapters, M12 vs M8 vs RJ45, male/female cordsets &amp; display AMP power); " +
-      "<b>Unified 1-click Quick Build Examples</b>; " +
-      "and <b>Paste BOM / Upload .xlsx</b>."
+      "<b>16:9 PowerPoint slide setup on every added page</b> (Page 1, Page 2, Page 3+ all open at 1280&times;720 fitted to screen); " +
+      "<b>OMH laser distance sensors (OMH550&ndash;OMH555)</b> added; " +
+      "and <b>Endpoint-aware Pick Cables &amp; Combo</b>."
   };
   (function () {
     var tip = document.getElementById("qbTip"), btn = document.getElementById(WHATS_NEW.anchor || "btnQuickBuild"), seen = "";

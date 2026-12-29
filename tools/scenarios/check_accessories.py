@@ -55,10 +55,25 @@ with sync_playwright() as pw:
     if pg.is_visible("#qbTipLater"):
         pg.click("#qbTipLater")
 
-    pg.click("#btnAddPart")
+    def fill_search(q):
+        if pg.is_visible("#topSearch") and (not pg.is_visible("#partPanel") or pg.evaluate("document.getElementById('partPanel').classList.contains('pTop')")):
+            pg.click("#topSearch")
+            pg.fill("#topSearch", q)
+        else:
+            if not pg.is_visible("#partPanel"):
+                pg.click("#btnAddPart")
+            pg.fill("#partQuery", q)
+
+    def close_search():
+        if pg.is_visible("#partTopClose"):
+            pg.click("#partTopClose")
+        elif pg.is_visible("#partClose"):
+            pg.click("#partClose")
+
+    fill_search("PN2094")
     pg.click("#partTabAcc")
     pg.wait_for_timeout(800)
-    pg.fill("#partQuery", "PN2094")
+    fill_search("PN2094")
     pg.wait_for_timeout(900)
     grps = pg.evaluate("Array.from(document.querySelectorAll('#partList .pGrp')).map(e => e.textContent)")
     pns = pg.evaluate("Array.from(document.querySelectorAll('#partList .pRow .pPn')).map(e => e.textContent)")
@@ -84,7 +99,7 @@ with sync_playwright() as pw:
     cap_desc = pg.evaluate("(() => { const r = Array.from(document.querySelectorAll('#partList .pRow')).find(e => e.querySelector('.pPn').textContent === 'E12598'); return r ? r.innerText : ''; })()")
     check("backfilled E12598 shows description and US list price", "Protective cap" in cap_desc and "$" in cap_desc, cap_desc)
 
-    pg.fill("#partQuery", "mounting clamp")
+    fill_search("mounting clamp")
     pg.wait_for_timeout(700)
     pns2 = pg.evaluate("Array.from(document.querySelectorAll('#partList .pRow .pPn')).map(e => e.textContent)")
     check("word search 'mounting clamp' finds E10014+", "E10014" in pns2 and len(pns2) >= 5, pns2[:6])
@@ -97,7 +112,7 @@ with sync_playwright() as pw:
     pg.evaluate("window.__probe = false")
     check("E10014 added to canvas as image or placeholder", 'value="E10014"' in xml, xml[:300])
 
-    pg.click("#partClose")
+    close_search()
     pg.click("#btnQuickBuild")
     pg.fill("#qbSensors", "PN2094()")
     pg.focus("#qbSensors")
@@ -161,6 +176,34 @@ with sync_playwright() as pw:
     msug_pns = pg.evaluate("Array.from(document.querySelectorAll('#qbSuggest div[data-i] .sp')).map(e => e.textContent)")
     check("Quick Build AL1422(|) auto-suggests E78002 and E12839",
           "E78002" in msug_pns and "E12839" in msug_pns, msug_pns)
+
+    # 7. OMH laser distance sensor category (200_010_020_010_270: OMH550-OMH555): Search Parts, Accessories, and IO-Link wiring
+    pg.fill("#qbMaster", "AL1422")
+    pg.fill("#qbSensors", "OMH551()")
+    pg.focus("#qbSensors")
+    pg.evaluate("var e = document.getElementById('qbSensors'); e.setSelectionRange(7, 7); e.dispatchEvent(new Event('input', { bubbles: true }));")
+    pg.wait_for_timeout(700)
+    omh_acc = pg.evaluate("Array.from(document.querySelectorAll('#qbSuggest div[data-i] .sp')).map(e => e.textContent)")
+    check("Quick Build OMH551(|) auto-suggests E21336 angle bracket and E2D119 mounting set",
+          "E21336" in omh_acc and "E2D119" in omh_acc, omh_acc)
+    pg.press("#qbSensors", "Escape")
+    pg.fill("#qbPsu", "DN4012")
+    pg.fill("#qbSensors", "OMH550, OMH551(E21336), OMH552, OMH553, OMH554, OMH555")
+    pg.wait_for_timeout(900)
+    prev_txt = pg.inner_text("#qbPreview")
+    check("All 6 OMH550-OMH555 SKUs recognized as IO-Link laser distance sensors in Quick Build",
+          all(k in prev_txt for k in ["OMH550", "OMH551", "OMH552", "OMH553", "OMH554", "OMH555"]) and "not recognized" not in prev_txt.lower(),
+          prev_txt[:400])
+    pg.click("#qbClose")
+    fill_search("OMH55")
+    pg.click("#partTabParts")
+    pg.wait_for_timeout(600)
+    omh_parts = pg.evaluate("Array.from(document.querySelectorAll('#partList .pRow')).map(r => [r.querySelector('.pPn').textContent, r.innerText])")
+    omh_found = [x[0] for x in omh_parts]
+    check("Search Parts finds all OMH550-OMH555 with US list prices ($643.20 / $666.60)",
+          all(k in omh_found for k in ["OMH550", "OMH551", "OMH552", "OMH553", "OMH554", "OMH555"])
+          and any("$666.60" in x[1] for x in omh_parts if x[0] == "OMH551"),
+          omh_parts)
     br.close()
 
 print(f"\n{bad} problems")
