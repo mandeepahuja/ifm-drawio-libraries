@@ -68,8 +68,26 @@ with sync_playwright() as pw:
     pg.wait_for_function("(window.__evs || []).indexOf('load') >= 0", timeout=90000)
     pg.evaluate("localStorage.setItem('ifm_whatsnew_seen', 'x')")
 
+    def active_search_sel():
+        if pg.is_visible("#topSearch") and (not pg.is_visible("#partPanel") or pg.evaluate("document.getElementById('partPanel').classList.contains('pTop')")):
+            return "#topSearch"
+        return "#partQuery"
+
+    def close_part_panel():
+        if pg.is_visible("#partTopClose"):
+            pg.click("#partTopClose")
+        elif pg.is_visible("#partClose"):
+            pg.click("#partClose")
+
     def search(q):
-        pg.fill("#partQuery", q)
+        sel = active_search_sel()
+        if sel == "#topSearch":
+            pg.click("#topSearch")
+            pg.fill("#topSearch", q)
+        else:
+            if not pg.is_visible("#partPanel"):
+                pg.click("#btnAddPart")
+            pg.fill("#partQuery", q)
         pg.wait_for_timeout(700)
         return pg.evaluate("Array.from(document.querySelectorAll('#partList .pRow .pPn')).map(e => e.innerText)")
 
@@ -80,7 +98,10 @@ with sync_playwright() as pw:
         pg.evaluate("window.__probe = false")
         return ex
 
-    pg.click("#btnAddPart")
+    if pg.is_visible("#topSearch"):
+        pg.click("#topSearch")
+    else:
+        pg.click("#btnAddPart")
     pg.wait_for_timeout(1500)
     r = search("PN2094")
     check("search: the exact part number comes first", r[:1] == ["PN2094"], r[:5])
@@ -105,14 +126,14 @@ with sync_playwright() as pw:
 
     # add on a fresh page
     search("PN2094")
-    pg.press("#partQuery", "Enter")
+    pg.press(active_search_sel(), "Enter")
     pg.wait_for_timeout(2500)
     ex = export()
     m = cell_with(ex["xml"], "PN2094")
     check("Enter adds PN2094 with its exact part number as label", bool(m), ex["xml"][:300])
     check("the added part has its library picture and connection points", bool(m) and "image=data:image" in attr(m, "style") and "points=[[" in attr(m, "style"))
     # Check Drawing through the real editor: the new part has no cable yet
-    pg.click("#partClose")
+    close_part_panel()
     pg.evaluate("document.getElementById('toast').style.display = 'none'")
     pg.click("#btnCheck")
     pg.wait_for_function("document.getElementById('toast').style.display === 'block' && /Check Drawing/.test(document.getElementById('toast').innerText)", timeout=30000)
@@ -123,10 +144,8 @@ with sync_playwright() as pw:
     pg.wait_for_timeout(2500)
     pg.evaluate("window.__post({ action: 'invokeAction', actionName: 'nextPage' })")
     pg.wait_for_timeout(1500)
-    if not pg.is_visible("#partPanel"):
-        pg.click("#btnAddPart")
     search("AL1422")
-    pg.press("#partQuery", "Enter")
+    pg.press(active_search_sel(), "Enter")
     pg.wait_for_timeout(2500)
     ex = export()
     pages = re.findall(r"<diagram\b[^>]*>(.*?)</diagram>", ex["xml"], re.S)
@@ -137,7 +156,7 @@ with sync_playwright() as pw:
     check("page 2: the part goes to the right of what is there", bool(g) and int(g.group(1)) >= 140 + 60, g.groups() if g else None)
 
     # the Quick Build draft shows the accessories' pictures (they come from ifm.com, as in the build), not placeholder boxes
-    pg.click("#partClose") if pg.is_visible("#partPanel") else None
+    close_part_panel()
     pg.click("#btnQuickBuild")
     pg.fill("#qbPlc", "CONTROLLOGIX"); pg.fill("#qbPsu", "DN4012"); pg.fill("#qbMaster", "AL1422")
     pg.fill("#qbSensors", "PN2094(E10014), O6D100(E10015), 2x PN2515(E20717)")

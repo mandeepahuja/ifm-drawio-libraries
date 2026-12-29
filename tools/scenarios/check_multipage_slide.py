@@ -95,7 +95,7 @@ with sync_playwright() as pw:
     check("Page 1 loads as 1280x720 (16:9 PowerPoint slide) with page view on", m1 == [(1280.0, 720.0, "1")], m1)
     check("Page 1 slide fits cleanly inside the editor viewport", fit1["ok"], fit1)
 
-    # 2. Click "+" (Insert page) -> Page 2
+    # 2. Click "+" (Insert page) -> Page 2, then search "omh551" and click Add ONCE (must add on 1st click with 0 weird zoom/jump!)
     fr.click('[title="Insert page"]')
     pg.wait_for_timeout(900)
     fit2 = slide_fits_viewport()
@@ -104,6 +104,25 @@ with sync_playwright() as pw:
     check("Inserted Page 2 is 1280x720 (16:9 PowerPoint slide) with page view on",
           e2.get("currentPage") == 1 and len(m2) == 2 and m2[1] == (1280.0, 720.0, "1"), (e2.get("currentPage"), m2))
     check("Inserted Page 2 auto-fits cleanly inside the editor viewport", fit2["ok"], fit2)
+    bg_before_add = fit2["br"]
+    pg.click("#topSearch")
+    pg.fill("#topSearch", "omh551")
+    pg.wait_for_selector("#partList .pRow .pAdd")
+    pg.click("#partList .pRow .pAdd >> nth=0")
+    pg.wait_for_timeout(1200)
+    fit2_after = slide_fits_viewport()
+    bg_after_add = fit2_after["br"]
+    vis2_after = fr.evaluate("Array.from(document.querySelectorAll('.geDiagramContainer foreignObject, .geDiagramContainer text')).map(e => e.textContent.trim()).filter(Boolean)")
+    e2_after = export_xml()
+    p2_diagrams = re.findall(r"<diagram[^>]*>.*?</diagram>", e2_after["xml"], re.S)
+    steady = all(abs(bg_after_add[k] - bg_before_add[k]) < 2.0 for k in ("x", "y", "width", "height"))
+    check("First Add of OMH551 on newly inserted Page 2 succeeds immediately (Page 1 untouched)",
+          "OMH551" in vis2_after and len(p2_diagrams) == 2 and "OMH551" in p2_diagrams[1] and "OMH551" not in p2_diagrams[0],
+          (vis2_after, [len(px) for px in p2_diagrams]))
+    check("Adding OMH551 on Page 2 keeps 16:9 slide completely steady (no zoom/pan jump)",
+          steady and fit2_after["ok"], (bg_before_add, bg_after_add))
+    if pg.is_visible("#partTopClose"):
+        pg.click("#partTopClose")
 
     # 3. Click "+" again -> Page 3
     fr.click('[title="Insert page"]')
