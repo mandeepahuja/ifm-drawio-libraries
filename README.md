@@ -31,7 +31,7 @@ See [Generating a Quote from a Diagram](#generating-a-quote-from-a-diagram) belo
 
 ## Team scenarios and Quick Build files
 
-Sales engineers save their own Quick Build text with **Save to file** (a small `.qb.json` file) and open a colleague's with **Open file...** in the Quick Build window. The *Scenarios* list in the same window comes from [`scenarios.json`](scenarios.json) in this repo.
+Sales engineers save their own Quick Build text with **Save to file** (a small `.qb.json` file) and open a colleague's with **Open file...** inside Quick Build's **Start from** menu. The unified 1-click grouped examples gallery right above it (`#qbExampleList`: **Starter**, **Process & Sanitary**, **Machine & Monitoring**, **Cabinet & Gateways**) comes from [`scenarios.json`](scenarios.json) in this repo.
 
 To add or change a team scenario, edit `scenarios.json` (each entry has `group`, `name`, `description`, `plc`, `psu`, `master`, `sensors` and `title`; the boxes use exactly the text you would type in Quick Build). Then run `python tools/scenarios/check_scenarios.py` (or add `quote-editor-beta.html` to test the beta page): it loads every scenario, reports parts that are not found, warnings, and any cable crossing, and exits with an error if something is wrong. Commit and push; the list updates on the live page after about 10 minutes.
 
