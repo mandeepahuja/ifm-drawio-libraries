@@ -60,6 +60,7 @@ with sync_playwright() as pw:
                           "  window.__post = function (m) { post(m); };\n"
                           "  window.__load = function (x) { loadDiagramIntoEditor(x, 'test'); };\n"
                           "  window.__helper = function (x) { helperXml = x; runHelper(x); };\n"
+                          "  window.__probeLink = function (a, b, col, h) { return Promise.all([fetchCatalogIndex(), fetchCablesIndex()]).then(function () { var sp = helperCableSpec(a, b, col), pk = helperPickCables(cablesCache, sp, h == null ? '2m' : h, 1)[0]; return { title: sp.title, skipAuto: !!sp.skipAuto, pick: pk ? pk[0] : '', desc: pk ? pk[1] : '' }; }); };\n"
                           "  function hideToast()", 1)
             b = b.replace("if (evt.origin !== editorOrigin) return;",
                           "if (evt.origin !== editorOrigin) return; "
@@ -254,7 +255,98 @@ with sync_playwright() as pw:
           "EVC810&lt;br&gt;E11686 (12 m)&lt;br&gt;EVC812" in combo_xml and "E11686" in combo_xml and "EVC812" in combo_xml,
           combo_xml[:600])
 
-    # 9. Live tips toggle off/on
+    # 9. Holistic endpoint-to-endpoint cable rules across the catalog
+    holistic = pg.evaluate("""async () => {
+      var top = window.__probeLink;
+      return {
+        a_to_l: await top("DN4217", "AL1590", "#FF0000", "2m"),
+        a_to_l_1m: await top("DN4217", "AL1590", "#FF0000", "1m"),
+        l_to_a: await top("DN4237", "AL1340", "#FF0000", "2m"),
+        a_to_t: await top("DN4217", "AL1020", "#FF0000", "2m"),
+        l_to_term: await top("DN4237", "AL1921", "#FF0000", "5m"),
+        term_to_a: await top("DN4012", "AL1122", "#FF0000", "2m"),
+        term_to_term: await top("DN4012", "AL1921", "#FF0000", "5m"),
+        eth_d_rj: await top("CONTROLLOGIX", "AL1422", "#5FB98E", "2m"),
+        eth_rj_rj: await top("CONTROLLOGIX", "AL1921", "#5FB98E", "2m"),
+        eth_d_d: await top("AL3050", "AL1422", "#5FB98E", "2m"),
+        psu_iol: await top("AL1422", "DN4237", "#2E2E2E", "2m"),
+        cr_amp_m12: await top("DN4218", "CR1204", "#FF0000", ""),
+        cr_amp_term: await top("DN4012", "CR1204", "#FF0000", ""),
+        m8_hub: await top("AL2410", "IF6123", "#1F6FD1", "2m"),
+        rs485: await top("RTU-GW", "PAC3200", "#7C3AED", "")
+      };
+    }""")
+    check("DN4217 (A) <-> AL1590 (L) 2 m picks A-plug cordset + E12672 (L-socket wirable)",
+          "A-coded male plug on DN4217" in holistic["a_to_l"]["title"] and "+ E12672" in holistic["a_to_l"]["pick"] and "EVCA42" not in holistic["a_to_l"]["pick"],
+          holistic["a_to_l"])
+    check("DN4217 (A) <-> AL1590 (L) 1 m picks 1 m A-plug cordset + E12672",
+          "+ E12672" in holistic["a_to_l_1m"]["pick"], holistic["a_to_l_1m"])
+    check("DN4237 (L) <-> AL1340 (A) picks E12673 (L-plug wirable) + A-socket cordset",
+          holistic["l_to_a"]["pick"].startswith("E12673 + "), holistic["l_to_a"])
+    check("DN4217 (A) <-> AL1020 (T) picks A-plug cordset + T-socket wirable",
+          any(w in holistic["a_to_t"]["pick"] for w in ("E18520", "E12499")), holistic["a_to_t"])
+    check("DN4237 (L) <-> AL1921 (terminals) builds E12673 + bulk 5 m",
+          "E12673 + " in holistic["l_to_term"]["pick"] and "5 m" in holistic["l_to_term"]["pick"], holistic["l_to_term"])
+    check("DN4012 (terminals) <-> AL1122 (A) picks female M12 socket cordset (never male plug/M8)",
+          "socket" in holistic["term_to_a"]["desc"].lower() and "M12" in holistic["term_to_a"]["desc"], holistic["term_to_a"])
+    check("DN4012 (terminals) <-> AL1921 (terminals) picks bulk wire",
+          "5 m" in holistic["term_to_term"]["pick"], holistic["term_to_term"])
+    check("CONTROLLOGIX <-> AL1422 picks M12 D-to-RJ45 (never RJ45-only EC2080)",
+          holistic["eth_d_rj"]["pick"] != "EC2080" and "M12 / RJ45" in holistic["eth_d_rj"]["desc"] and "4p D" in holistic["eth_d_rj"]["desc"],
+          holistic["eth_d_rj"])
+    check("CONTROLLOGIX <-> AL1921 (both RJ45) picks RJ45-to-RJ45 EC2080",
+          holistic["eth_rj_rj"]["pick"] == "EC2080", holistic["eth_rj_rj"])
+    check("AL3050 <-> AL1422 (both M12 D) excludes M12/RJ45 cables",
+          "RJ45" not in holistic["eth_d_d"]["desc"] and "4p D" in holistic["eth_d_d"]["desc"], holistic["eth_d_d"])
+    check("AL1422 <-> DN4237 black IO-Link Com wire picks A-coded IO-Link patchcord",
+          "A-coded" in holistic["psu_iol"]["title"] and "4p A" in holistic["psu_iol"]["desc"], holistic["psu_iol"])
+    check("CR1204 display AMP power picks E70450 on M12 A-PSU and E70451 on terminal PSU",
+          holistic["cr_amp_m12"]["pick"] == "E70450" and holistic["cr_amp_term"]["pick"] == "E70451",
+          (holistic["cr_amp_m12"], holistic["cr_amp_term"]))
+    check("AL2410 M8 hub picks M8 patchcord & RS-485 skips Auto Pick Cables",
+          "M8" in holistic["m8_hub"]["desc"] and holistic["rs485"]["skipAuto"],
+          (holistic["m8_hub"], holistic["rs485"]))
+
+    # 10. UI check on DN4217 <-> AL1590 with wrong EVCA42: Pick Cables warns, Combo separates End 1 (A male plug) vs End 2 (L female socket) with no EC0456
+    bad_al_edge = '<mxCell id="ep" value="EVCA42" style="edgeStyle=orthogonalEdgeStyle;html=1;endArrow=none;strokeColor=#FF0000;strokeWidth=4;" edge="1" parent="1" source="p1" target="m1"><mxGeometry relative="1" as="geometry"/></mxCell>'
+    xml_mix = wrap(dev("p1", "DN4217", 80, 260, 94, 110) + dev("m1", "AL1590", 320, 140, 70, 240) + bad_al_edge)
+    prev_l3 = pg.evaluate("window.__loads")
+    pg.evaluate("x => window.__load(x)", xml_mix)
+    pg.wait_for_function("window.__loads > %d" % prev_l3, timeout=60000)
+    pg.wait_for_timeout(1000)
+    pg.click("#btnPickCables")
+    pg.wait_for_function("document.getElementById('pcBackdrop').style.display === 'flex'", timeout=15000)
+    mix_kind = pg.inner_text("#pcList .pcRow >> nth=0 >> .pcKind")
+    mix_warn = pg.inner_text("#pcList .pcRow >> nth=0 >> .pcHint")
+    check("Pick Cables flags EVCA42 mismatch on DN4217 <-> AL1590",
+          "A-coded male plug on DN4217" in mix_kind and "L-coded female socket on AL1590" in mix_kind and "Mismatch" in mix_warn,
+          (mix_kind, mix_warn))
+    pg.click("#pcList .pcRow >> nth=0 >> .pcComboBtn")
+    pg.wait_for_selector("#pcList .pcCombo")
+    combo_meta = pg.evaluate("""() => {
+      var lbls = Array.from(document.querySelectorAll('#pcList .pcCombo label')).map(l => l.textContent);
+      var s0 = Array.from(document.querySelectorAll('#pcList .pcCombo select')[0].options).map(o => o.value);
+      var s1 = document.querySelectorAll('#pcList .pcCombo select')[1].value;
+      var s2 = Array.from(document.querySelectorAll('#pcList .pcCombo select')[2].options).map(o => o.value);
+      return { lbls: lbls, s0: s0, s1: s1, s2: s2 };
+    }""")
+    check("Combo on DN4217 <-> AL1590 separates End 1 (DN4217 A-male) & End 2 (AL1590 L-female) without EC0456",
+          "DN4217 (A-coded male plug" in combo_meta["lbls"][0] and "AL1590 (L-coded female socket)" in combo_meta["lbls"][3]
+          and "EVC816" in combo_meta["s0"] and "EC0456" not in combo_meta["s0"]
+          and "E12672" in combo_meta["s2"] and "EC0456" not in combo_meta["s2"]
+          and combo_meta["s1"] == "E11686",
+          combo_meta)
+    pg.click("#pcList .pcRow >> nth=0 >> .pcLenCol button[data-rlen='2']")
+    pg.wait_for_timeout(300)
+    fixed_val = pg.input_value("#pcList .pcRow >> nth=0 >> input[type='text']")
+    fixed_hint = pg.inner_text("#pcList .pcRow >> nth=0 >> .pcHint")
+    check("Clicking 2 m on DN4217 <-> AL1590 fills valid A+L combo and clears mismatch warning",
+          "+ E12672" in fixed_val and "Mismatch" not in fixed_hint and "Combo (2/2 matched)" in fixed_hint,
+          (fixed_val, fixed_hint))
+    pg.click("#pcApply")
+    pg.wait_for_timeout(1500)
+
+    # 11. Live tips toggle off/on
     pg.click("#helperToggle")
     check("Live tips toggle turns off", "Off" in pg.inner_text("#helperToggle") and not pg.is_visible("#helperCard"))
     pg.click("#helperToggle")

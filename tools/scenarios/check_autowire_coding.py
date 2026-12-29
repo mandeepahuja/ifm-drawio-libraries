@@ -25,6 +25,10 @@ CASES = [
     ("patchcord on a terminal port (AL1921)", "CONTROLLOGIX", "DN4012", "AL1921 @ E12283", "PN2094 @ EVC013", ["push-in terminals of AL1921"], []),
     ("cordset on a terminal port (AL1921)", "CONTROLLOGIX", "DN4012", "AL1921 @ E12283", "PN2094 @ EVC001", [], ["push-in terminals", "RJ45"]),
     ("M12 D-coded cable on the RJ45 of an AL1921", "CONTROLLOGIX", "DN4012", "AL1921 @ EVC905", "PN2094 @ EVC001", ["no RJ45 connector"], []),
+    ("clean: A-to-L mixed 24 V combo (cordset + wirable) on DN4217 <-> AL1590", "CONTROLLOGIX", "DN4217", "AL1590 @ EVC932 | EVC094 + E12672", "PN2094 @ EVC013", [], ["coded", "wirable", "connector on both ends"]),
+    ("clean: A-to-L mixed 24 V 3-part combo (wirable + bulk + wirable) on DN4217 <-> AL1590", "CONTROLLOGIX", "DN4217", "AL1590 @ EVC932 | EVC816 + E11686 10 m + E12672", "PN2094 @ EVC013", [], ["coded", "wirable", "connector on both ends"]),
+    ("RJ45-only EC2080 on M12 D-coded Ethernet of AL1422", "CONTROLLOGIX", "DN4237", "AL1422 @ EC2080 | EVCA42", "PN2094 @ EVC013", ["EC2080 has RJ45 connectors on both ends (no M12 connector)"], []),
+    ("M8-only EVC268 on M12 A-coded sensor/master link", "CONTROLLOGIX", "DN4237", "AL1422 @ EVC932 | EVCA42", "PN2094 @ EVC268", ["M8"], []),
 ]
 
 
