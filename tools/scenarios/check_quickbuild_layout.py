@@ -30,8 +30,18 @@ GEOM = """() => { const q = id => document.getElementById(id), r = e => { const 
            helpShown: getComputedStyle(q('qbHelp')).display !== 'none', visible: vis, pageScroll: document.documentElement.scrollHeight > innerHeight + 1 } }"""
 
 
+def load_scen(pg, idx):
+    pg.click("#qbMenu summary")
+    pg.wait_for_function("document.querySelectorAll('[data-scen]').length > 0 || document.querySelectorAll('#qbScenario option').length > 1")
+    if pg.locator("[data-scen='%d']" % idx).count():
+        pg.click("[data-scen='%d']" % idx)
+    else:
+        pg.select_option("#qbScenario", str(idx))
+        pg.click("#qbScenarioLoad")
+
+
 def draft_checks(pg, check, tag, idx):
-    pg.click("#qbMenu summary"); pg.select_option("#qbScenario", str(idx)); pg.click("#qbScenarioLoad")
+    load_scen(pg, idx)
     pg.wait_for_selector("#qbDraft svg g.qbN", timeout=20000)
     pg.wait_for_function("!document.getElementById('qbDraft').classList.contains('stale')", timeout=20000)
     n0 = pg.evaluate("document.querySelectorAll('#qbDraft g.qbN').length")
@@ -105,10 +115,8 @@ def main():
             check(not g0["helpShown"], "%s: the syntax help is closed until asked for" % tag)
             check(g0["visible"] <= 30, "%s: at most 30 controls in view at the start (%d)" % (tag, g0["visible"]), g0["visible"])
             # a scenario with a title of its own: the preview fills in, the window keeps its size, the details open
-            idx = next(i for i, s in enumerate(SCEN) if s.get("title"))
-            pg.click("#qbMenu summary")
-            pg.select_option("#qbScenario", str(idx))
-            pg.click("#qbScenarioLoad")
+            idx = next(i for i, s in enumerate(SCEN) if s.get("title") and s.get("title") != "IO-Link System Architecture")
+            load_scen(pg, idx)
             pg.wait_for_selector("#qbPreview table"); pg.wait_for_timeout(1200)
             g1 = pg.evaluate(GEOM)
             check(g1["modal"] == g0["modal"], "%s: the window does not change size when the preview fills in" % tag, (g0["modal"], g1["modal"]))

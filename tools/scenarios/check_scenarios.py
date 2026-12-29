@@ -50,11 +50,14 @@ def main():
             pg.route("**/*", local)
             pg.goto("http://localhost/" + PAGE)
             pg.click("#btnQuickBuild")
-            pg.wait_for_function("document.querySelectorAll('#qbScenario option').length > 1")
+            pg.wait_for_function("document.querySelectorAll('[data-scen]').length > 0 || document.querySelectorAll('#qbScenario option').length > 1")
             if pg.locator("#qbMenu").count():           # the scenario list sits in the "Start from" menu
                 pg.click("#qbMenu summary")
-            pg.select_option("#qbScenario", str(idx))
-            pg.click("#qbScenarioLoad")
+            if pg.locator("[data-scen='%d']" % idx).count():
+                pg.click("[data-scen='%d']" % idx)
+            else:
+                pg.select_option("#qbScenario", str(idx))
+                pg.click("#qbScenarioLoad")
             pg.wait_for_selector("#qbPreview table")
             pg.wait_for_timeout(700)
             # a row whose Match badge says Not found (cable rows have their own badge inside .qbCable and are not counted here)

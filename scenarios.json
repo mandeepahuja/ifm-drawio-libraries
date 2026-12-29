@@ -2,8 +2,38 @@
   "version": 1,
   "scenarios": [
     {
-      "group": "Process",
-      "name": "Pump skid: pressure, flow and temperature",
+      "group": "Starter",
+      "name": "Basic system (with P&ID tags)",
+      "description": "One AL1422 master wired to a ControlLogix PLC and DN4012 supply, with pressure, flow, distance, temperature and vibration sensors plus a DO 'Pump On' output.",
+      "plc": "CONTROLLOGIX",
+      "psu": "DN4012",
+      "master": "AL1422",
+      "sensors": "PN2094 \"PT-101 Supply Press.\", SM6020 \"FT-102 Flow\", O6D100 \"LT-103 Distance\", TW2000 \"TT-104 Temp\", VVB306 \"VT-105 Pump Bearing\", VVB306 \"VT-106 Motor Bearing\", DO \"Pump On\"",
+      "title": "IO-Link System Architecture"
+    },
+    {
+      "group": "Starter",
+      "name": "Two masters: wirable cable, adapter & IoT gateway",
+      "description": "Two masters with explicit ports, a wirable + bulk cable combo (EVC810 + 12 m E11686 + EVC812), an analog sensor behind a DP2200 converter, an AL2301 hub, DI/DO signals, and an AE2400 moneo gateway.",
+      "plc": "CONTROLLOGIX",
+      "psu": "DN4012",
+      "master": "AL1422 @ E12283 | EVCA21, AL1422 @ EVC905 | EVCA42",
+      "sensors": "AL1422(PN2094 @ EVC108, DP2200(PA3509), -, O6D100 @ EVC810 + E11686 12 m + EVC812, DI, DO, AL2301(4x IF6123)), AL1422(TW2000, VVB306, X4: R1D102, 2x SM6020), AE2400 @ E12283",
+      "title": "Two-master architecture"
+    },
+    {
+      "group": "Process & Sanitary",
+      "name": "CIP skid: SMF flow, conductivity & washdown",
+      "description": "Single-master food & beverage CIP skid on an IP69K washdown AL1423 master: MVQ301 valve positioner on Class B port X01 (5-pin EVF062), dual SMF320 mag-flow meters, LDL200/LDL100 conductivity, flush pressure, temperature, tank level, mounts, and P&ID tags.",
+      "plc": "CONTROLLOGIX",
+      "psu": "DN4237",
+      "master": "AL1423 @ EVF552 | EVF631",
+      "sensors": "MVQ301 \"XV-101 Divert Valve\" (E12569) @ EVF062, SMF320 \"FT-102 Supply Flow\" (E40472, E40234) @ EVF043, SMF320 \"FT-103 Return Flow\" (E40472, E40234) @ EVF043, LDL200 \"CT-104 Return Conc.\" (E33221) @ EVF044, LDL100 \"CT-105 Rinse Check\" (E33401) @ EVF044, PI1704 \"PT-106 Supply Press.\" (E30131, E30124) @ EVF043, TA2115 \"TT-107 Supply Temp\" (E30107, E30145) @ EVF043, LMT100 \"LT-108 Tank Level\" (E33401) @ EVF044",
+      "title": "CIP Skid System"
+    },
+    {
+      "group": "Process & Sanitary",
+      "name": "Pump skid: pressure, flow & temperature",
       "description": "Pressure before and after a pump, a flow meter and a temperature transmitter on one IO-Link master, with every cable named.",
       "plc": "CONTROLLOGIX",
       "psu": "DN4012",
@@ -12,28 +42,18 @@
       "title": "Pump skid"
     },
     {
-      "group": "Process",
-      "name": "Mounting and process-connection accessories",
-      "description": "Sensors with their mounting clamp, adapter and gasket drawn from the ifm.com accessory pictures (needs an internet connection).",
+      "group": "Process & Sanitary",
+      "name": "Mounting & process-connection accessories",
+      "description": "Sensors with their compatible mounting clamp (E10017), gasket (E30124), angle bracket (E10015), and adapter (E20717) drawn from live ifm.com pictures.",
       "plc": "CONTROLLOGIX",
       "psu": "DN4012",
       "master": "AL1422",
-      "sensors": "PN2094(E10014), SM6020(E30124 @ EVC013), O6D100(E10015), 2x PN2515(E20717)",
+      "sensors": "PN2094(E10017), SM6020(E30124 @ EVC013), O6D100(E10015), 2x PN2515(E20717)",
       "title": "Sensors with accessories"
     },
     {
-      "group": "Process",
-      "name": "CIP skid: SMF flow, conductivity and washdown sensors",
-      "description": "Single-master food & beverage CIP skid on an IP69K washdown AL1423 master (Class B ports X01-X04, Class A X05-X08) with P&ID tags for the IO List tab: MVQ301 valve positioner on Class B port X01 (5-pin EVF062), dual SMF320 mag-flow meters, LDL200/LDL100 conductivity sensors, flush pressure, temperature, and tank level, all with compatible accessories and EVF washdown cables.",
-      "plc": "CONTROLLOGIX",
-      "psu": "DN4237",
-      "master": "AL1423 @ EVF552 | EVF631",
-      "sensors": "MVQ301 \"XV-101 Divert Valve\" (E12569) @ EVF062, SMF320 \"FT-102 Supply Flow\" (E40472, E40234) @ EVF043, SMF320 \"FT-103 Return Flow\" (E40472, E40234) @ EVF043, LDL200 \"CT-104 Return Conc.\" (E33221) @ EVF044, LDL100 \"CT-105 Rinse Check\" (E33401) @ EVF044, PI1704 \"PT-106 Supply Press.\" (E30131, E30124) @ EVF043, TA2115 \"TT-107 Supply Temp\" (E30107, E30145) @ EVF043, LMT100 \"LT-108 Tank Level\" (E33401) @ EVF044",
-      "title": "CIP Skid System"
-    },
-    {
-      "group": "Machine",
-      "name": "Conveyor: eight inductive sensors on a hub",
+      "group": "Machine & Monitoring",
+      "name": "Conveyor: 8 inductive sensors on a hub",
       "description": "An AL2301 hub on one master port takes eight standard inductive sensors. A laser distance sensor and a pressure sensor use master ports.",
       "plc": "CONTROLLOGIX",
       "psu": "DN4012",
@@ -42,17 +62,17 @@
       "title": "Conveyor"
     },
     {
-      "group": "Machine",
-      "name": "Two sensors on every hub port",
-      "description": "Sixteen inductive sensors on one AL2301: + puts two sensors on the same port.",
-      "plc": "CONTROLLOGIX",
-      "psu": "DN4012",
+      "group": "Machine & Monitoring",
+      "name": "Y cables & splitters on a hub",
+      "description": "Three splitter styles (orange M12, white washdown, and explicit device cables), a Y cable, and an L-coded power splitter between the supply and devices.",
+      "plc": "CONTROLLOGIX, AL3050",
+      "psu": "DN4012, E12788",
       "master": "AL1422",
-      "sensors": "AL2301(8x IFS213+IFS213)",
-      "title": "Hub with two sensors per port"
+      "sensors": "AL1422(AL2301(2x IF6123+IF6123 @ EBC113, IF6123+IF6123 @ EBF007, IF6123+IF6123 @ EVC682, EBT006(IF6123, IF6123) @ EVC108), PN2094)",
+      "title": "Splitters and Y cables"
     },
     {
-      "group": "Machine",
+      "group": "Machine & Monitoring",
       "name": "Splitters with every cable named",
       "description": "Eight A-coded splitters on an AL2301: the port cable and one cable to each sensor, all counted once in the quote.",
       "plc": "CONTROLLOGIX",
@@ -62,19 +82,9 @@
       "title": "Hub with splitters"
     },
     {
-      "group": "Machine",
-      "name": "Y cables and a power splitter",
-      "description": "Three splitter styles, a Y cable, and an L-coded power splitter between the supply and the devices.",
-      "plc": "CONTROLLOGIX, AL3050",
-      "psu": "DN4012, E12788",
-      "master": "AL1422",
-      "sensors": "AL1422(AL2301(2x IF6123+IF6123 @ EBC113, IF6123+IF6123 @ EBF007, IF6123+IF6123 @ EVC682, EBT006(IF6123, IF6123) @ EVC108), PN2094)",
-      "title": "Splitters and Y cables"
-    },
-    {
-      "group": "Condition monitoring",
+      "group": "Machine & Monitoring",
       "name": "Vibration monitoring with mounts",
-      "description": "Four vibration sensors, two with a magnetic mount in the brackets (a mount typed on its own is never wired).",
+      "description": "Four vibration sensors, two with a magnetic mount in brackets (a mount typed on its own is never wired).",
       "plc": "CONTROLLOGIX",
       "psu": "DN4012",
       "master": "AL1422",
@@ -82,8 +92,18 @@
       "title": "Vibration monitoring"
     },
     {
-      "group": "Cabinet",
-      "name": "Control cabinet: CR1204 display, switch and two masters",
+      "group": "Cabinet & Gateways",
+      "name": "Modbus RTU gateway (RS-485 daisy-chain)",
+      "description": "An AL1422 IO-Link master alongside a Modbus RTU-to-TCP gateway (RTU-GW) daisy-chaining a power meter, VFD, and gas meter over RS-485 (listed in the Excel IO List, skipped in Quote).",
+      "plc": "CONTROLLOGIX",
+      "psu": "DN4012",
+      "master": "AL1422 @ E12283 | EVCA21",
+      "sensors": "PN2094 \"PT-101 Supply Press.\" @ EVC013, SM6020 \"FT-102 Cooling Flow\" @ EVC013, VVB306 \"VT-103 Main Drive\" (E30468) @ EVC013, RTU-GW \"MGate MB3180\" (PAC3200 \"ID 1 · Main Feed\", VFD \"ID 2 · Supply Pump\", GASMETER \"ID 3 · Boiler\")",
+      "title": "IO-Link & Modbus RTU System"
+    },
+    {
+      "group": "Cabinet & Gateways",
+      "name": "Control cabinet: CR1204 display, switch & 2 masters",
       "description": "A CR1204 display (its power cable E70450 is added automatically) and an AL3150 switch with two AL1602 masters, an L-to-A power splitter (818405) on the supply, and cable part numbers on the other links.",
       "plc": "CR1204 @ EVC904, AL3150 @ EVC925",
       "psu": "DN4237, 818405 @ EVCA40",
@@ -92,9 +112,9 @@
       "title": "Control cabinet"
     },
     {
-      "group": "Cabinet",
-      "name": "Power distribution module: AC2951 feeding two masters and a hub",
-      "description": "An A-coded AC2951 between the supply and the devices. The brackets after it are the devices it feeds with 24 V: two AL1322 masters (each with its sensors) and an AL2305 hub, whose AUX socket is fed from the module too. Use EBF017 or EBC171 for L-coded devices such as the AL14xx.",
+      "group": "Cabinet & Gateways",
+      "name": "Power distribution module (AC2951)",
+      "description": "An A-coded AC2951 feeding two AL1322 masters and an AL2305 hub (including its AUX socket) with 24 V. Use EBF017 or EBC171 for L-coded devices such as AL14xx.",
       "plc": "CONTROLLOGIX",
       "psu": "DN4218, AC2951(AL1322(PN2094, SM6020), AL1322(O6D100, TW2000), AL2305(PN2094, PN2094))",
       "master": "",

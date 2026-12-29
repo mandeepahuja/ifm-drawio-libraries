@@ -6,7 +6,7 @@
 <title>BETA - ifm Architecture &amp; Quote Generator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
-<script src="diagram-engine-v2.js?v=91"></script>
+<script src="diagram-engine-v2.js?v=92"></script>
 <style>
   :root {
     --ifm-orange: #F28C28;
@@ -395,9 +395,14 @@
   .qbMenu > summary::-webkit-details-marker { display: none; }
   .qbMenu > summary::after { content: " \25BE"; color: #94A3B8; }
   .qbMenu[open] > summary { border-color: var(--ifm-orange); }
-  .qbMenuBody { position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; width: 430px; max-width: calc(100vw - 60px); background: #1B222E; border: 1px solid #3C4454; border-radius: 8px; padding: 12px; box-shadow: 0 10px 30px rgba(0,0,0,.5); }
-  .qbMenuBody.up { top: auto; bottom: calc(100% + 6px); left: 0; right: auto; width: 520px; }
-  .qbMenuBody .qbGrp { margin: 0 0 4px; color: #94A3B8; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
+  .qbMenuBody { position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; width: 510px; max-width: calc(100vw - 60px); max-height: min(560px, calc(100vh - 140px)); overflow-y: auto; background: #1B222E; border: 1px solid #3C4454; border-radius: 8px; padding: 12px; box-shadow: 0 10px 30px rgba(0,0,0,.5); }
+  .qbMenuBody.up { top: auto; bottom: calc(100% + 6px); left: 0; right: auto; width: 520px; max-height: none; overflow: visible; }
+  .qbMenuBody .qbGrp { margin: 8px 0 4px; color: #FFD7A8; font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
+  .qbMenuBody .qbGrp:first-child { margin-top: 0; }
+  #qbExampleList .qbHelpBtns { gap: 6px; margin: 0 0 4px; }
+  #qbExampleList button.qbExBtn { background: #263040; color: #F1F5F9; border: 1px solid #3C4454; border-radius: 5px; padding: 5px 9px; font-size: 12px; cursor: pointer; text-align: left; }
+  #qbExampleList button.qbExBtn:hover { border-color: var(--ifm-orange); background: #2F3B4E; color: #fff; }
+  .qbMenuFileSec { margin-top: 10px; padding-top: 9px; border-top: 1px solid #2E3748; }
   .qbMenuBody .qbFiles { margin: 0 0 6px; }
   .qbMenuBody .qbFiles .qbDim { display: none; }
   #qbModal .qbMenuBody .qbFiles select { flex: 1; min-width: 0; max-width: none; }
@@ -525,27 +530,16 @@
           <details class="qbMenu" id="qbMenu">
             <summary>Start from</summary>
             <div class="qbMenuBody">
-              <div class="qbGrp">Team scenario</div>
-              <div class="qbFiles">
-                <span class="qbDim">Scenarios:</span>
-                <select id="qbScenario" title="Ready-made systems from the team"><option value="">Choose a scenario...</option></select>
-                <button type="button" id="qbScenarioLoad" title="Fill the boxes with the chosen scenario">Load</button>
-              </div>
-              <div id="qbScenarioDesc"></div>
-              <div class="qbGrp">Example</div>
-        <div class="qbHelpBtns">
-            <button type="button" id="qbEx1">Basic system</button>
-          <button type="button" id="qbEx2">With cable part numbers</button>
-          <button type="button" id="qbEx3">Two masters, all features</button>
-          <button type="button" id="qbEx4">Splitters and Y cables</button>
-          <button type="button" id="qbEx5">Splitters with every cable</button>
-        </div>
-              <div class="qbGrp">File</div>
-              <div class="qbFiles">
-                <button type="button" id="qbOpenFile" title="Open a Quick Build file (.qb.json) a colleague sent you, or one you saved">Open file...</button>
-                <button type="button" id="qbSaveFile" title="Save what is typed as a small file you can keep or send by email or Teams">Save to file</button>
-                <label class="qbCheck" title="Off by default, so a file or link you pass on does not show the customer or your discount"><input type="checkbox" id="qbFilePrivate" style="width:auto;margin:0;" /> include customer and discount</label>
-                <input type="file" id="qbFileInput" accept=".json,application/json" style="display:none" />
+              <div id="qbExampleList"><div class="qbDim" style="padding:4px 0;">Loading examples…</div></div>
+              <div id="qbScenarioDesc" style="margin-top:6px;min-height:16px;">Hover an example to see what is inside — click once to load it.</div>
+              <div class="qbMenuFileSec">
+                <div class="qbGrp" style="margin-top:0;">Save or open your Quick Build (.qb.json)</div>
+                <div class="qbFiles">
+                  <button type="button" id="qbOpenFile" title="Open a Quick Build file (.qb.json) a colleague sent you, or one you saved">Open file...</button>
+                  <button type="button" id="qbSaveFile" title="Save what is typed as a small file you can keep or send by email or Teams">Save to file</button>
+                  <label class="qbCheck" title="Off by default, so a file or link you pass on does not show the customer or your discount"><input type="checkbox" id="qbFilePrivate" style="width:auto;margin:0;" /> include customer and discount</label>
+                  <input type="file" id="qbFileInput" accept=".json,application/json" style="display:none" />
+                </div>
               </div>
             </div>
           </details>
@@ -2971,7 +2965,7 @@
     Promise.all([fetchCatalogIndex().catch(function () { return null; }), fetchCablesIndex().catch(function () { return null; }), fetchPartsIndex().catch(function () { return null; })])
       .then(function (r) {
         enrichQuoteLines(parsed.lines, r[0], r[1], r[2]);
-        buildWorkbook(parsed.lines, parsed.customerName, cableWarning(parsed.unlabeledCables));
+        buildWorkbook(parsed.lines, parsed.customerName, cableWarning(parsed.unlabeledCables), xml);
       })
       .catch(function (e) { toast("Failed to generate Excel workbook: " + e.message, "error", 8000); });
   }
@@ -3030,7 +3024,7 @@
   // Discount % (pre-filled from "Discount: X%" labels), live Cost
   // (=List*(1-Discount)) and Total (=Qty*Cost) formulas, a bottom Total row
   // (=SUM(...)), and direct ifm.com product links.
-  function buildWorkbook(lines, customerName, warning) {
+  function buildWorkbook(lines, customerName, warning, xml) {
     lines.sort(function (a, b) {
       return a.partNumber.localeCompare(b.partNumber) || ((a.discountPercent || 0) - (b.discountPercent || 0));
     });
@@ -3186,7 +3180,7 @@
     var wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, "Quote");
     // Second worksheet: starter IO List built directly from the diagram's connected devices, ports, P&ID tags & cables
-    var ioRows = buildIoListRows(xml);
+    var ioRows = xml ? buildIoListRows(xml) : [];
     if (ioRows.length) {
       var ioData = [["Page", "Upstream", "Port", "Class", "Part / Signal", "Tag / Label", "Cable"]].concat(ioRows);
       var wsIo = XLSX.utils.aoa_to_sheet(ioData);
@@ -5162,8 +5156,14 @@
             var gx = gwBaseX - gi * 220, gy = 185, gwW = 152, gwH = 60;
             var gwSt = "rounded=1;whiteSpace=wrap;html=1;fillColor=#F5F3FF;strokeColor=#7C3AED;strokeWidth=2.5;fontSize=12;fontStyle=1;fontColor=#1E1B4B;";
             vtx(gw.id, formatDevLabel(gw.token, gw.tag || "Modbus RTU → TCP"), gwSt, gx, gy, gwW, gwH);
-            if (netSrc) serEdge("s_eth_" + gi, netSrc.id, gw.id, "#5FB98E", false, "Ethernet", 1, 0.5, 0, 0.28);
-            if (pwrSrc) serEdge("s_pwr_" + gi, pwrSrc.id, gw.id, "#FF0000", false, "24V", 1, 0.5, 0, 0.72);
+            if (netSrc) {
+              var np = (netSrc.ports && Array.isArray(netSrc.ports.eth)) ? netSrc.ports.eth[Math.max(0, netSrc.ports.eth.length - 1 - gi)] : (netSrc.ports && netSrc.ports.eth);
+              serEdge("s_eth_" + gi, netSrc.id, gw.id, "#5FB98E", false, "Ethernet", np ? np.x : 1, np ? np.y : 0.5, 0, 0.28);
+            }
+            if (pwrSrc) {
+              var pp = (pwrSrc.ports && pwrSrc.ports.outs && pwrSrc.ports.outs.length) ? pwrSrc.ports.outs[Math.max(0, pwrSrc.ports.outs.length - 1 - gi)] : null;
+              serEdge("s_pwr_" + gi, pwrSrc.id, gw.id, "#FF0000", false, "24V", pp ? pp.x : 1, pp ? pp.y : 0.5, 0, 0.72);
+            }
             var kids = items.filter(function (it) { return it.serial && it.viaId === gw.id; });
             var is232 = kids.some(function (k) { return k.serialProto === "RS232"; });
             if (is232 && kids.length > 1) serialWarns.push(gw.token + " has " + kids.length + " devices on RS-232. RS-232 is point-to-point (1 device per port) — use RS-485 for multi-drop.");
@@ -5609,17 +5609,6 @@
     hideSuggest();
     schedulePreview();
   }
-  // Example 3 uses nearly every feature: two masters with ports (X1..), cable part numbers, an analog sensor behind a DP2200
-  // adapter, a hub, plain DI / DO, a wirable connector with bulk cable, a quantity and an IoT gateway.
-  document.getElementById("qbEx3").addEventListener("click", function () {
-    fillExample({
-      qbPlc: "CONTROLLOGIX", qbPsu: "DN4012",
-      qbMaster: "AL1422 @ E12283 | EVCA21, AL1340 @ E12283 | EVC354",
-      qbSensors: "AL1422(PN2094 @ EVC108, DP2200(PA3509), -, O6D100 @ EVC810 + E11686 12 m + EVC812, DI, DO, AL2301(4x IF6123)), " +
-        "AL1340(TW2000, VVB306, X4: R1D102), AE2400 @ E12283, 2x SM6020",
-      qbCustomer: "Acme Foods", qbDiscount: "10"
-    });
-  });
   // the five-step ladder of the cheat sheet: each step fills the boxes
   var QB_STEPS = [
     { qbSensors: "PN2094, SM6020" },
@@ -5965,59 +5954,47 @@
     var url = (location.protocol === "http:" || location.protocol === "https:") ? "scenarios.json" : (BASE_URL + "scenarios.json");
     return fetch(url).then(function (r) { if (!r.ok) throw new Error("no scenarios"); return r.json(); }).then(function (j) {
       scenarioList = (j && Array.isArray(j.scenarios) ? j.scenarios : []).filter(function (s) { return s && typeof s.name === "string"; });
-      var sel = document.getElementById("qbScenario"), groups = {}, order = [];
-      scenarioList.forEach(function (s, i) {
-        var g = typeof s.group === "string" && s.group ? s.group : "Scenarios";
-        if (!groups[g]) { groups[g] = document.createElement("optgroup"); groups[g].label = g; order.push(g); }
-        var o = document.createElement("option"); o.value = String(i); o.textContent = s.name; groups[g].appendChild(o);
-      });
-      order.forEach(function (g) { sel.appendChild(groups[g]); });
+      var host = document.getElementById("qbExampleList"), descEl = document.getElementById("qbScenarioDesc");
+      if (host) {
+        host.innerHTML = "";
+        var groups = {}, order = [];
+        scenarioList.forEach(function (s, i) {
+          var g = typeof s.group === "string" && s.group ? s.group : "Examples";
+          if (!groups[g]) { groups[g] = []; order.push(g); }
+          groups[g].push({ s: s, i: i });
+        });
+        order.forEach(function (g) {
+          var hd = document.createElement("div"); hd.className = "qbGrp"; hd.textContent = g;
+          host.appendChild(hd);
+          var wrap = document.createElement("div"); wrap.className = "qbHelpBtns";
+          groups[g].forEach(function (item) {
+            var b = document.createElement("button");
+            b.type = "button";
+            b.className = "qbExBtn";
+            b.setAttribute("data-scen", String(item.i));
+            if (item.i === 0) b.id = "qbEx1";
+            b.textContent = item.s.name;
+            if (item.s.description) b.title = item.s.description;
+            b.addEventListener("mouseenter", function () { if (descEl) descEl.textContent = item.s.description || ""; });
+            b.addEventListener("focus", function () { if (descEl) descEl.textContent = item.s.description || ""; });
+            b.addEventListener("click", function () {
+              document.getElementById("qbCustomer").value = item.s.customer || "";
+              document.getElementById("qbDiscount").value = item.s.discount != null ? String(item.s.discount) : "";
+              applySpec(item.s, '"' + item.s.name + '"');
+            });
+            wrap.appendChild(b);
+          });
+          host.appendChild(wrap);
+        });
+      }
       return scenarioList;
     }).catch(function () {
-      // no list available: hide the scenario controls, keep the file buttons
-      ["qbScenario", "qbScenarioLoad"].forEach(function (id) { document.getElementById(id).style.display = "none"; });
-      document.querySelector(".qbFiles .qbDim").style.display = "none";
+      var host = document.getElementById("qbExampleList");
+      if (host) host.innerHTML = '<div class="qbDim">Examples could not be loaded.</div>';
       scenarioList = [];
       return scenarioList;
     });
   }
-  document.getElementById("qbScenario").addEventListener("change", function () {
-    var s = scenarioList && scenarioList[Number(this.value)];
-    document.getElementById("qbScenarioDesc").textContent = s && s.description ? s.description : "";
-  });
-  document.getElementById("qbScenarioLoad").addEventListener("click", function () {
-    var v = document.getElementById("qbScenario").value, s = v !== "" && scenarioList && scenarioList[Number(v)];
-    if (!s) { toast("Choose a scenario in the list first.", "error", 3500); return; }
-    if (typedAnything() && !window.confirm("Replace what is typed in the boxes with the scenario \"" + s.name + "\"?")) return;
-    applySpec(s, "\"" + s.name + "\"");
-  });
-
-  // Example 4: a hub with three styles of splitter (orange M12, white food-grade, and one typed as a device with a labelled cable to it), a Y cable, and an
-  // L-coded power Y splitter between the supply and the switch / master
-  document.getElementById("qbEx4").addEventListener("click", function () {
-    fillExample({
-      qbPlc: "CONTROLLOGIX, AL3050", qbPsu: "DN4012, E12788", qbMaster: "AL1422",
-      qbSensors: "AL1422(AL2301(2x IF6123+IF6123 @ EBC113, IF6123+IF6123 @ EBF007, IF6123+IF6123 @ EVC682, " +
-        "EBT006(IF6123, IF6123) @ EVC108), PN2094)",
-      qbCustomer: "Acme Foods"
-    });
-  });
-  // Example 5: a full hub of splitters with every cable named: port to splitter, splitter to each sensor (the quote counts each cable once)
-  document.getElementById("qbEx5").addEventListener("click", function () {
-    fillExample({
-      qbPlc: "CONTROLLOGIX", qbPsu: "DN4012", qbMaster: "AL1422",
-      qbSensors: "AL1422(AL2301(8x EBC113(IF6123 @ EVC013, IF6123 @ EVC012) @ EVC013))",
-      qbCustomer: "Acme Foods"
-    });
-  });
-  document.getElementById("qbEx1").addEventListener("click", function () {
-    fillExample({ qbPlc: "CONTROLLOGIX", qbPsu: "DN4012", qbMaster: "AL1422",
-      qbSensors: 'PN2094 "PT-101 Supply Press.", SM6020 "FT-102 Flow", O6D100 "LT-103 Distance", TW2000 "TT-104 Temp", VVB306 "VT-105 Pump Bearing", VVB306 "VT-106 Motor Bearing", DO "Pump On"' });
-  });
-  document.getElementById("qbEx2").addEventListener("click", function () {
-    fillExample({ qbPlc: "CONTROLLOGIX", qbPsu: "DN4012", qbMaster: "AL1422 @ E12283 | EVCA21",
-      qbSensors: "PN2094 @ EVC108, 2x SM6020 @ EVC108, O6D100 @ EVC810 + E11686 12 m + EVC812, TW2000, VVB306(E30448) @ EVC013" });
-  });
 
   document.getElementById("qbBuild").addEventListener("click", function () {
     var spec = readSpec();

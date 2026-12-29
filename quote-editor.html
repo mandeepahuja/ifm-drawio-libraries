@@ -2970,7 +2970,7 @@
     Promise.all([fetchCatalogIndex().catch(function () { return null; }), fetchCablesIndex().catch(function () { return null; }), fetchPartsIndex().catch(function () { return null; })])
       .then(function (r) {
         enrichQuoteLines(parsed.lines, r[0], r[1], r[2]);
-        buildWorkbook(parsed.lines, parsed.customerName, cableWarning(parsed.unlabeledCables));
+        buildWorkbook(parsed.lines, parsed.customerName, cableWarning(parsed.unlabeledCables), xml);
       })
       .catch(function (e) { toast("Failed to generate Excel workbook: " + e.message, "error", 8000); });
   }
@@ -3029,7 +3029,7 @@
   // Discount % (pre-filled from "Discount: X%" labels), live Cost
   // (=List*(1-Discount)) and Total (=Qty*Cost) formulas, a bottom Total row
   // (=SUM(...)), and direct ifm.com product links.
-  function buildWorkbook(lines, customerName, warning) {
+  function buildWorkbook(lines, customerName, warning, xml) {
     lines.sort(function (a, b) {
       return a.partNumber.localeCompare(b.partNumber) || ((a.discountPercent || 0) - (b.discountPercent || 0));
     });
@@ -3185,7 +3185,7 @@
     var wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, "Quote");
     // Second worksheet: starter IO List built directly from the diagram's connected devices, ports, P&ID tags & cables
-    var ioRows = buildIoListRows(xml);
+    var ioRows = xml ? buildIoListRows(xml) : [];
     if (ioRows.length) {
       var ioData = [["Page", "Upstream", "Port", "Class", "Part / Signal", "Tag / Label", "Cable"]].concat(ioRows);
       var wsIo = XLSX.utils.aoa_to_sheet(ioData);
@@ -5161,8 +5161,14 @@
             var gx = gwBaseX - gi * 220, gy = 185, gwW = 152, gwH = 60;
             var gwSt = "rounded=1;whiteSpace=wrap;html=1;fillColor=#F5F3FF;strokeColor=#7C3AED;strokeWidth=2.5;fontSize=12;fontStyle=1;fontColor=#1E1B4B;";
             vtx(gw.id, formatDevLabel(gw.token, gw.tag || "Modbus RTU → TCP"), gwSt, gx, gy, gwW, gwH);
-            if (netSrc) serEdge("s_eth_" + gi, netSrc.id, gw.id, "#5FB98E", false, "Ethernet", 1, 0.5, 0, 0.28);
-            if (pwrSrc) serEdge("s_pwr_" + gi, pwrSrc.id, gw.id, "#FF0000", false, "24V", 1, 0.5, 0, 0.72);
+            if (netSrc) {
+              var np = (netSrc.ports && Array.isArray(netSrc.ports.eth)) ? netSrc.ports.eth[Math.max(0, netSrc.ports.eth.length - 1 - gi)] : (netSrc.ports && netSrc.ports.eth);
+              serEdge("s_eth_" + gi, netSrc.id, gw.id, "#5FB98E", false, "Ethernet", np ? np.x : 1, np ? np.y : 0.5, 0, 0.28);
+            }
+            if (pwrSrc) {
+              var pp = (pwrSrc.ports && pwrSrc.ports.outs && pwrSrc.ports.outs.length) ? pwrSrc.ports.outs[Math.max(0, pwrSrc.ports.outs.length - 1 - gi)] : null;
+              serEdge("s_pwr_" + gi, pwrSrc.id, gw.id, "#FF0000", false, "24V", pp ? pp.x : 1, pp ? pp.y : 0.5, 0, 0.72);
+            }
             var kids = items.filter(function (it) { return it.serial && it.viaId === gw.id; });
             var is232 = kids.some(function (k) { return k.serialProto === "RS232"; });
             if (is232 && kids.length > 1) serialWarns.push(gw.token + " has " + kids.length + " devices on RS-232. RS-232 is point-to-point (1 device per port) — use RS-485 for multi-drop.");
