@@ -5,7 +5,7 @@
 <title>ifm Architecture &amp; Quote Generator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
-<script src="diagram-engine.js?v=92"></script>
+<script src="diagram-engine.js?v=93"></script>
 <style>
   :root {
     --ifm-orange: #F28C28;
@@ -132,11 +132,13 @@
   #toast.error { border-left-color: #D32F2F; }
   /* Live Helper card (powered by draw.io autosave; docked bottom-left above the page bar, never in the top bar) */
   #helperCard {
-    position: fixed; bottom: 42px; left: 224px; width: 340px; max-width: calc(100vw - 240px); z-index: 55;
+    position: fixed; bottom: 42px; left: 224px; width: 340px; max-width: calc(100vw - 24px); z-index: 55;
     background: #202833; color: #F1F5F9; border: 1px solid #3C4454; border-left: 4px solid var(--ifm-orange);
     border-radius: 7px; box-shadow: 0 8px 24px rgba(0,0,0,.38); font-size: 12.5px; display: none; overflow: hidden;
   }
-  #helperCard .hHead { display: flex; align-items: center; gap: 6px; padding: 8px 10px; background: #18202C; border-bottom: 1px solid #2B3443; }
+  #helperCard .hHead { display: flex; align-items: center; gap: 6px; padding: 8px 10px; background: #18202C; border-bottom: 1px solid #2B3443; cursor: grab; user-select: none; touch-action: none; }
+  #helperCard .hHead.dragging, #inspCard .iHead.dragging { cursor: grabbing; }
+  #helperCard .hHead::before, #inspCard .iHead::before { content: "\u22EE\u22EE"; color: #64748B; font-size: 11px; letter-spacing: -2px; margin-right: 2px; flex: none; }
   #helperCard .hHead b { flex: 1; font-size: 12.5px; color: #fff; }
   #helperCard .hHead button { background: transparent; border: 0; color: #94A3B8; font-size: 16px; line-height: 1; cursor: pointer; padding: 0 3px; }
   #helperCard .hHead button:hover { color: #fff; }
@@ -181,7 +183,7 @@
   #btnPasteBom { color: #86EFAC; }
   /* Compact floating Part Inspector card (same bottom-left corner slot as Live Helper) */
   #inspCard {
-    position: fixed; bottom: 42px; left: 224px; width: 364px; box-sizing: border-box; max-width: calc(100vw - 240px); max-height: calc(100vh - 96px); z-index: 56;
+    position: fixed; bottom: 42px; left: 224px; width: 364px; box-sizing: border-box; max-width: calc(100vw - 24px); max-height: calc(100vh - 96px); z-index: 56;
     background: #202833; color: #F1F5F9; border: 1px solid #3C4454; border-left: 4px solid var(--ifm-orange);
     border-radius: 7px; box-shadow: 0 8px 24px rgba(0,0,0,.42); font-size: 12px; display: none; overflow-y: auto;
   }
@@ -197,7 +199,7 @@
   #inspCard .iMiniCombo.on { display: flex; }
   #inspCard .iMiniCombo label { font-size: 10.5px; color: #94A3B8; display: block; margin-bottom: 2px; }
   #inspCard .iMiniCombo select, #inspCard .iMiniCombo input { width: 100%; box-sizing: border-box; background: #141A22; color: #fff; border: 1px solid #3C4454; border-radius: 4px; padding: 4px 6px; font-size: 11.5px; }
-  #inspCard .iHead { display: flex; align-items: center; gap: 6px; padding: 7px 10px; background: #18202C; border-bottom: 1px solid #2B3443; }
+  #inspCard .iHead { display: flex; align-items: center; gap: 6px; padding: 7px 10px; background: #18202C; border-bottom: 1px solid #2B3443; cursor: grab; user-select: none; touch-action: none; }
   #inspCard .iPn { font-size: 13px; font-weight: 700; color: #fff; }
   #inspCard .iPrice { font-size: 11.5px; color: #86EFAC; font-weight: 600; }
   #inspCard .iDoc { font-size: 11px; color: #93C5FD; text-decoration: none; margin-left: auto; white-space: nowrap; }
@@ -2234,6 +2236,102 @@
   // ---------------------------------------------------------------------
   var inspCard = document.getElementById("inspCard"), btnInspectPart = document.getElementById("btnInspectPart");
   var inspOpen = false, inspXml = "", inspPageIdx = 0, inspSelectedId = "", inspRawSelId = "", inspCurDev = null, inspDevs = [], inspPollTimer = null, inspBusy = false;
+
+  // Make both floating cards (#inspCard and #helperCard) smoothly draggable by their header bar over the draw.io iframe,
+  // clamped inside the window below #topbar, persisted in localStorage, and resettable via double-clicking the header.
+  function makeFloatingCardDraggable(cardEl, headSelector, storeKey) {
+    var head = cardEl && cardEl.querySelector(headSelector);
+    if (!cardEl || !head) return;
+    head.title = "Drag to move anywhere · double-click header to reset corner position";
+    var saved = null;
+    try {
+      var raw = localStorage.getItem(storeKey);
+      if (raw) { var p = JSON.parse(raw); if (p && typeof p.x === "number" && typeof p.y === "number") saved = p; }
+    } catch (e) {}
+
+    function applyClamped(x, y) {
+      var vw = window.innerWidth || 1280, vh = window.innerHeight || 720;
+      var r = cardEl.getBoundingClientRect();
+      var w = r.width || cardEl.offsetWidth || 350;
+      var h = r.height || cardEl.offsetHeight || 180;
+      var cx = Math.max(8, Math.min(vw - w - 8, Math.round(x)));
+      var cy = Math.max(50, Math.min(vh - Math.min(h, vh - 58) - 8, Math.round(y)));
+      cardEl.style.left = cx + "px";
+      cardEl.style.top = cy + "px";
+      cardEl.style.bottom = "auto";
+      cardEl.style.right = "auto";
+      return { x: cx, y: cy };
+    }
+
+    function resetCorner() {
+      saved = null;
+      cardEl.style.left = "";
+      cardEl.style.top = "";
+      cardEl.style.bottom = "";
+      cardEl.style.right = "";
+      try { localStorage.removeItem(storeKey); } catch (e) {}
+    }
+
+    var applying = false, lastShown = false;
+    new MutationObserver(function () {
+      if (applying) return;
+      var shown = cardEl.style.display !== "none" && cardEl.style.display !== "";
+      if (shown && !lastShown && saved) {
+        applying = true;
+        applyClamped(saved.x, saved.y);
+        applying = false;
+      }
+      lastShown = shown;
+    }).observe(cardEl, { attributes: true, attributeFilter: ["style"] });
+
+    window.addEventListener("resize", function () {
+      if (saved && cardEl.style.display !== "none") {
+        applying = true;
+        saved = applyClamped(saved.x, saved.y);
+        applying = false;
+      }
+    });
+
+    var drag = null;
+    function endDrag() {
+      if (!drag) return;
+      var ifr = document.getElementById("editorFrame");
+      if (ifr) ifr.style.pointerEvents = "";
+      head.classList.remove("dragging");
+      if (drag.moved && saved) {
+        try { localStorage.setItem(storeKey, JSON.stringify(saved)); } catch (e) {}
+      }
+      drag = null;
+    }
+
+    head.addEventListener("pointerdown", function (ev) {
+      if (ev.button !== 0) return;
+      if (ev.target && ev.target.closest("button, a, input, select")) return;
+      var r = cardEl.getBoundingClientRect();
+      drag = { id: ev.pointerId, dx: ev.clientX - r.left, dy: ev.clientY - r.top, moved: false };
+      head.classList.add("dragging");
+      var ifr = document.getElementById("editorFrame");
+      if (ifr) ifr.style.pointerEvents = "none";
+      if (head.setPointerCapture) { try { head.setPointerCapture(ev.pointerId); } catch (e) {} }
+      ev.preventDefault();
+    });
+    head.addEventListener("pointermove", function (ev) {
+      if (!drag || ev.pointerId !== drag.id) return;
+      drag.moved = true;
+      saved = applyClamped(ev.clientX - drag.dx, ev.clientY - drag.dy);
+    });
+    head.addEventListener("pointerup", endDrag);
+    head.addEventListener("pointercancel", endDrag);
+    head.addEventListener("lostpointercapture", endDrag);
+    window.addEventListener("blur", endDrag);
+
+    head.addEventListener("dblclick", function (ev) {
+      if (ev.target && ev.target.closest("button, a, input, select")) return;
+      resetCorner();
+    });
+  }
+  makeFloatingCardDraggable(inspCard, ".iHead", "ifm_insp_pos");
+  makeFloatingCardDraggable(helperCard, ".hHead", "ifm_helper_pos");
 
   function stopInspPoll() { if (inspPollTimer) { clearInterval(inspPollTimer); inspPollTimer = null; } }
   function startInspPoll() {

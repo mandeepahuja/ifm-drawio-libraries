@@ -193,6 +193,31 @@ with sync_playwright() as pw:
     pg.wait_for_function("document.getElementById('inspPartBody').style.display === 'flex' && document.getElementById('inspPn').textContent === 'PN2094'", timeout=10000)
     check("Clicking a part switches corner Inspector seamlessly back from Cable Mode to Part Mode", pg.inner_text("#inspPn") == "PN2094")
 
+    # 9b. Drag #inspCard by its header across the draw.io iframe, verify clamping + localStorage persistence + double-click reset
+    r0 = pg.evaluate("document.getElementById('inspCard').getBoundingClientRect().toJSON()")
+    hx, hy = r0["left"] + 45, r0["top"] + 14
+    pg.mouse.move(hx, hy)
+    pg.mouse.down()
+    pg.mouse.move(hx + 420, hy - 260, steps=8)
+    pg.mouse.up()
+    r_drag = pg.evaluate("document.getElementById('inspCard').getBoundingClientRect().toJSON()")
+    saved_ls = pg.evaluate("localStorage.getItem('ifm_insp_pos')")
+    check("Dragging Inspect header moves card smoothly over iframe and saves to localStorage",
+          abs(r_drag["left"] - (r0["left"] + 420)) < 15 and r_drag["top"] >= 50 and bool(saved_ls),
+          (r0, r_drag, saved_ls))
+    # Close and reopen -> remembers dragged position
+    pg.click("#inspClose")
+    pg.click("#btnInspectPart")
+    pg.wait_for_function("document.getElementById('inspCard').style.display === 'block'", timeout=15000)
+    r_reopen = pg.evaluate("document.getElementById('inspCard').getBoundingClientRect().toJSON()")
+    check("Reopening Inspect card restores saved dragged position", abs(r_reopen["left"] - r_drag["left"]) < 5, (r_reopen, r_drag))
+    # Double-click header -> resets back to default bottom-left corner (left=224)
+    pg.dblclick("#inspCard .iHead", position={"x": 45, "y": 14})
+    r_reset = pg.evaluate("document.getElementById('inspCard').getBoundingClientRect().toJSON()")
+    check("Double-clicking Inspect header resets card to default bottom-left corner",
+          abs(r_reset["left"] - 224) < 5 and not pg.evaluate("localStorage.getItem('ifm_insp_pos')"),
+          r_reset)
+
     # 10. Close inspector, select EVC108 cable on canvas, and open Pick Cables -> auto-opens Selected (1) tab!
     pg.click("#inspClose")
     check("Closing inspector hides card cleanly", not pg.is_visible("#inspCard"))
