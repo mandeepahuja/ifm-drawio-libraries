@@ -186,6 +186,33 @@ with sync_playwright() as pw:
           'label="EVC108"' in xml_cab10 and 'label="EVC013"' in xml_cab10,
           xml_cab10[:400])
 
+    # 8b. Switching #inspCabEnv (Washdown -> Welding -> Industrial) immediately updates the selected 10 m cable on canvas with clear feedback!
+    prev_lw = pg.evaluate("window.__loads")
+    pg.select_option("#inspCabEnv", "w")
+    pg.wait_for_function("window.__loads > %d" % prev_lw, timeout=30000)
+    pg.wait_for_timeout(500)
+    wd_cab = pg.input_value("#inspCabInput")
+    wd_hint = pg.inner_text("#inspCabHint")
+    check("Selecting 'Washdown' in Cable Inspector immediately applies a 10 m washdown cable on canvas",
+          wd_cab != "EVC108" and "Washdown" in wd_hint and "10 m" in wd_hint, (wd_cab, wd_hint))
+
+    prev_le = pg.evaluate("window.__loads")
+    pg.select_option("#inspCabEnv", "e")
+    pg.wait_for_function("window.__loads > %d" % prev_le, timeout=30000)
+    pg.wait_for_timeout(500)
+    weld_cab = pg.input_value("#inspCabInput")
+    weld_hint = pg.inner_text("#inspCabHint")
+    check("Selecting 'Welding' in Cable Inspector immediately applies a 10 m welding cable on canvas",
+          weld_cab != wd_cab and "Welding" in weld_hint and "10 m" in weld_hint, (weld_cab, weld_hint))
+
+    prev_li = pg.evaluate("window.__loads")
+    pg.select_option("#inspCabEnv", "i")
+    pg.wait_for_function("window.__loads > %d" % prev_li, timeout=30000)
+    pg.wait_for_timeout(500)
+    ind_cab = pg.input_value("#inspCabInput")
+    check("Selecting 'Industrial' in Cable Inspector switches back to 10 m industrial EVC108",
+          ind_cab == "EVC108", ind_cab)
+
     # 9. Expand inline Combo builder inside Cable Mode, then click PN2094 to confirm seamless switch back to Part Mode
     pg.click("#inspCabComboBtn")
     check("Inline Combo builder expands inside corner Cable Inspector", pg.is_visible("#inspCabComboBox"))
@@ -234,6 +261,44 @@ with sync_playwright() as pw:
     pg.click("#pcTabAll")
     all_rows = pg.evaluate("document.querySelectorAll('#pcList .pcRow').length")
     check("Switching to 'All cables' from 'Selected (1)' shows every cable on the page", all_rows >= 4, all_rows)
+    pg.click("#pcCancel")
+
+    # 11. DN4217 <-> AL1423 (washdown) 5 m combo (EVT344 + E12672): EVT344 appears on End 1 AND pre-selects in both Pick Cables Combo & Inspect Combo!
+    prev_l7 = pg.evaluate("window.__loads")
+    pg.click("#btnQuickBuild")
+    pg.fill("#qbPlc", "")
+    pg.fill("#qbPsu", "DN4217")
+    pg.fill("#qbMaster", "AL1423 @ - | EVT344 + E12672")
+    pg.fill("#qbSensors", "SMF320 @ EVF043")
+    pg.wait_for_timeout(700)
+    pg.click("#qbBuild")
+    pg.wait_for_function("window.__loads > %d" % prev_l7, timeout=60000)
+    pg.wait_for_timeout(800)
+
+    fr = next(f for f in pg.frames if "diagrams.net" in f.url)
+    fr.click('.geDiagramContainer :text("EVT344")')
+    pg.wait_for_timeout(300)
+    pg.click("#btnInspectPart")
+    pg.wait_for_function("document.getElementById('inspCard').style.display === 'block' && document.getElementById('inspCabBody').style.display === 'flex'", timeout=15000)
+    pg.click("#inspCabComboBtn")
+    insp_e1_opts = pg.evaluate("Array.from(document.querySelectorAll('#inspCabComboBox select')[0].options).map(o => o.value)")
+    insp_e1_sel = pg.evaluate("document.querySelectorAll('#inspCabComboBox select')[0].value")
+    insp_e2_sel = pg.evaluate("document.querySelectorAll('#inspCabComboBox select')[2].value")
+    check("Inspect Combo on DN4217 <-> AL1423 includes EVT344 on End 1 (near top) and pre-selects EVT344 + E12672",
+          "EVT344" in insp_e1_opts and insp_e1_opts.index("EVT344") < 25 and insp_e1_sel == "EVT344" and insp_e2_sel == "E12672",
+          (insp_e1_opts[:12], insp_e1_sel, insp_e2_sel))
+    pg.click("#inspClose")
+
+    pg.click("#btnPickCables")
+    pg.wait_for_function("document.getElementById('pcBackdrop').style.display === 'flex'", timeout=15000)
+    pg.click("#pcList .pcRow >> nth=0 >> .pcComboBtn")
+    pg.wait_for_selector("#pcList .pcCombo")
+    pc_e1_opts = pg.evaluate("Array.from(document.querySelectorAll('#pcList .pcCombo select')[0].options).map(o => o.value)")
+    pc_e1_sel = pg.evaluate("document.querySelectorAll('#pcList .pcCombo select')[0].value")
+    pc_e2_sel = pg.evaluate("document.querySelectorAll('#pcList .pcCombo select')[2].value")
+    check("Pick Cables Combo on DN4217 <-> AL1423 includes all 100+ End 1 options (incl. EVT344) and pre-selects EVT344 + E12672",
+          len(pc_e1_opts) >= 100 and "EVT344" in pc_e1_opts and pc_e1_sel == "EVT344" and pc_e2_sel == "E12672",
+          (len(pc_e1_opts), pc_e1_sel, pc_e2_sel))
     pg.click("#pcCancel")
 
     br.close()

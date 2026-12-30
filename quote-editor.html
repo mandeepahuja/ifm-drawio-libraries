@@ -5,7 +5,7 @@
 <title>ifm Architecture &amp; Quote Generator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
-<script src="diagram-engine.js?v=93"></script>
+<script src="diagram-engine.js?v=94"></script>
 <style>
   :root {
     --ifm-orange: #F28C28;
@@ -2506,13 +2506,48 @@
     renderPartInspector();
   }
 
-  var inspCurEdge = null, inspEdges = [];
+  var inspCurEdge = null, inspEdges = [], inspLastEdgeId = "";
 
-  // Shared helper: build combo dropdown options for any link spec (used by both Pick Cables and the corner Cable Inspector)
-  function buildComboLists(cidx, spec) {
+  function formatComboOptText(r) {
+    var s = specOf(r[0]);
+    var envTag = s && s.env === "w" ? " [Washdown]" : (s && s.env === "e" ? " [Welding]" : "");
+    var kindTag = r[4] === "w" ? "wirable \u00B7 " : (r[4] === "c" ? "cordset \u00B7 " : "");
+    return r[0] + " \u2014 " + kindTag + cableShortDesc(r) + envTag + (r[3] ? " ($" + r[3].toFixed(2) + ")" : "");
+  }
+
+  function seedComboSelects(rawVal, cidx, e1Sel, bkSel, mInp, e2Sel) {
+    var raw = String(rawVal || "").trim();
+    if (!raw) return;
+    var tokens = raw.split(/[\n+]+/).map(function (s) { return s.trim(); }).filter(Boolean);
+    if (!tokens.length) return;
+    var parsed = tokens.map(function (t) {
+      var mL = /\(?([\d.,]+)\s*m\)?/i.exec(t);
+      var pn = t.replace(/\(?[\d.,]+\s*m\)?/ig, "").trim().toUpperCase();
+      return { pn: pn, len: mL ? parseFloat(mL[1].replace(",", ".")) : null, rec: cidx.map[pn] || null };
+    });
+    var hasOpt = function (sel, val) {
+      return !!(sel && val && Array.prototype.some.call(sel.options, function (o) { return o.value === val; }));
+    };
+    if (hasOpt(e1Sel, parsed[0].pn)) e1Sel.value = parsed[0].pn;
+    var bulkTok = parsed.find(function (p) { return p.rec && p.rec.kind === "b"; });
+    if (bulkTok && hasOpt(bkSel, bulkTok.pn)) {
+      bkSel.value = bulkTok.pn;
+      if (bulkTok.len && mInp) mInp.value = String(bulkTok.len);
+    }
+    if (parsed.length >= 2 && e2Sel) {
+      var lastPn = parsed[parsed.length - 1].pn;
+      if (hasOpt(e2Sel, lastPn)) e2Sel.value = lastPn;
+    }
+  }
+
+  // Shared helper: build combo dropdown options for any link spec (used by both Pick Cables and the corner Cable Inspector).
+  // Never truncates valid M12/M8/RJ45 options with .slice(), and ranks/filters options by active environment & cable filters.
+  function buildComboLists(cidx, spec, flt) {
     var mixed = !!(spec.srcCoding && spec.tgtCoding && spec.tgtCoding !== "terminal" && spec.tgtCoding !== "AMP" && spec.srcCoding !== spec.tgtCoding);
     var coding = spec.coding || "A";
     var c1 = mixed ? spec.srcCoding : coding, c2 = mixed ? spec.tgtCoding : coding;
+    var wantWd = (flt && flt.env && flt.env !== "auto") ? (flt.env === "w") : !!spec.washdown;
+    var wantWeld = !!(flt && flt.env === "e");
     function matchM12Code(r, code, endKind) {
       if (spec.rj45Only) return /rj45/i.test(r[1] || "") && !/\bM12\b/i.test(r[1] || "");
       if (spec.m8Plug) return /\bM8\b/i.test(r[1] || "") && (r[4] !== "c" || r[2] > 0);
@@ -2521,47 +2556,118 @@
       var cs = cableCodings({ d: r[1] || "" });
       return cs.indexOf(code) >= 0;
     }
+    function rankList(arr, prefer5p) {
+      var filtered = flt ? arr.filter(function (r) { return matchesCableFilters(r, flt); }) : arr;
+      var pool = filtered.length ? filtered : arr;
+      return pool.map(function (r, idx) {
+        var sp = specOf(r[0]);
+        var sc = specEnvScore(r[0], wantWd) * 4 + (wantWeld && sp && sp.env === "e" ? 400 : 0);
+        if (prefer5p && is5PinCable(r[1])) sc += 2;
+        if ((!flt || !flt.shield) && sp && sp.sh) sc -= 1;
+        return { r: r, sc: sc, idx: idx };
+      }).sort(function (a, b) { return (b.sc - a.sc) || (a.idx - b.idx); }).map(function (x) { return x.r; });
+    }
     var end1Opts, end2Opts, e1Lbl, e2Lbl;
     if (mixed) {
-      var e1Wir = cidx.list.filter(function (r) { return r[4] === "w" && matchM12Code(r, c1, "plug"); }).sort(function (a, b) { return (is5PinCable(b[1]) ? 1 : 0) - (is5PinCable(a[1]) ? 1 : 0); });
-      var e1Cord = cidx.list.filter(function (r) { return r[4] === "c" && matchM12Code(r, c1, "plug") && !is2WireOnlyCable(r[0]); });
-      end1Opts = e1Wir.concat(e1Cord).slice(0, 60);
-      var e2Wir = cidx.list.filter(function (r) { return r[4] === "w" && matchM12Code(r, c2, "socket"); });
-      var e2Cord = cidx.list.filter(function (r) { return r[4] === "c" && matchM12Code(r, c2, "socket"); });
-      end2Opts = e2Wir.concat(e2Cord).slice(0, 50);
+      var e1Wir = rankList(cidx.list.filter(function (r) { return r[4] === "w" && matchM12Code(r, c1, "plug"); }), true);
+      var e1Cord = rankList(cidx.list.filter(function (r) { return r[4] === "c" && matchM12Code(r, c1, "plug") && !is2WireOnlyCable(r[0]); }), true);
+      end1Opts = e1Wir.concat(e1Cord);
+      var e2Wir = rankList(cidx.list.filter(function (r) { return r[4] === "w" && matchM12Code(r, c2, "socket"); }), true);
+      var e2Cord = rankList(cidx.list.filter(function (r) { return r[4] === "c" && matchM12Code(r, c2, "socket"); }), true);
+      end2Opts = e2Wir.concat(e2Cord);
       e1Lbl = "End 1 \u2014 " + (spec.srcDev || "Supply") + " (" + c1 + "-coded male plug / cordset)";
       e2Lbl = "End 2 \u2014 " + (spec.tgtDev || "Device") + " (" + c2 + "-coded female socket)";
     } else if (spec.rj45 && spec.m12Only) {
-      end1Opts = cidx.list.filter(function (r) { return (r[4] === "w" || r[4] === "c") && matchM12Code(r, "D", "plug"); }).slice(0, 40);
-      end2Opts = cidx.list.filter(function (r) { return r[4] === "w" && /rj45/i.test(r[1] || ""); }).slice(0, 20);
+      end1Opts = rankList(cidx.list.filter(function (r) { return (r[4] === "w" || r[4] === "c") && matchM12Code(r, "D", "plug"); }), false);
+      end2Opts = rankList(cidx.list.filter(function (r) { return r[4] === "w" && /rj45/i.test(r[1] || ""); }), false);
       e1Lbl = "End 1 (M12 D-coded male plug / cordset)";
       e2Lbl = "End 2 (RJ45 wirable plug)";
     } else if (spec.endKind === "socket") {
-      end1Opts = cidx.list.filter(function (r) { return r[4] === "w" && matchM12Code(r, c1, "socket"); }).slice(0, 40);
+      end1Opts = rankList(cidx.list.filter(function (r) { return r[4] === "w" && matchM12Code(r, c1, "socket"); }), !!spec.pins);
       end2Opts = [];
       e1Lbl = "M12 end (" + c1 + "-coded female wirable socket)";
       e2Lbl = "Terminal end (bare wire)";
     } else if (spec.endKind === "plug") {
-      end1Opts = cidx.list.filter(function (r) { return r[4] === "w" && matchM12Code(r, c1, "plug"); }).slice(0, 40);
+      end1Opts = rankList(cidx.list.filter(function (r) { return r[4] === "w" && matchM12Code(r, c1, "plug"); }), !!spec.pins);
       end2Opts = [];
       e1Lbl = "M12 end (" + c1 + "-coded male wirable plug)";
       e2Lbl = "Terminal end (bare wire)";
     } else {
-      var s1w = cidx.list.filter(function (r) { return r[4] === "w" && matchM12Code(r, c1, ""); });
-      var s1c = cidx.list.filter(function (r) { return r[4] === "c" && matchM12Code(r, c1, ""); });
-      end1Opts = s1w.concat(s1c).slice(0, 60);
-      end2Opts = cidx.list.filter(function (r) { return r[4] === "w" && matchM12Code(r, c2, ""); }).slice(0, 40);
+      var s1w = rankList(cidx.list.filter(function (r) { return r[4] === "w" && matchM12Code(r, c1, ""); }), !!spec.pins);
+      var s1c = rankList(cidx.list.filter(function (r) { return r[4] === "c" && matchM12Code(r, c1, ""); }), !!spec.pins);
+      end1Opts = s1w.concat(s1c);
+      end2Opts = rankList(cidx.list.filter(function (r) { return r[4] === "w" && matchM12Code(r, c2, ""); }), !!spec.pins);
       e1Lbl = "End 1 (cordset / wirable, " + c1 + "-coded)";
       e2Lbl = "End 2 (wirable, " + c2 + "-coded)";
     }
-    var bulkOpts = cidx.list.filter(function (r) { return r[4] === "b" && /cable/i.test(r[1]) && !/as-i|seal|blank/i.test(r[1]); });
+    var rawBulks = cidx.list.filter(function (r) { return r[4] === "b" && /cable/i.test(r[1]) && !/as-i|seal|blank/i.test(r[1]); });
+    var bulkOpts = rankList(rawBulks, false);
     return { mixed: mixed, needBoth: mixed || !!(spec.rj45 && spec.m12Only), end1Opts: end1Opts, end2Opts: end2Opts, bulkOpts: bulkOpts, e1Lbl: e1Lbl, e2Lbl: e2Lbl };
+  }
+
+  function populateInspComboBox() {
+    var box = document.getElementById("inspCabComboBox");
+    if (!inspCurEdge || !cablesCache) return;
+    var flt = { env: document.getElementById("inspCabEnv").value, jacket: "", drag: false, shield: false, siFree: false };
+    var cl = buildComboLists(cablesCache, inspCurEdge.spec, flt);
+    box.innerHTML = "";
+    function mkSel(lbl, opts, allowNone) {
+      var w = document.createElement("div"), l = document.createElement("label");
+      l.textContent = lbl; w.appendChild(l);
+      var s = document.createElement("select");
+      if (allowNone) { var o0 = document.createElement("option"); o0.value = ""; o0.textContent = "(none)"; s.appendChild(o0); }
+      opts.forEach(function (r) {
+        var o = document.createElement("option"); o.value = r[0];
+        o.textContent = formatComboOptText(r);
+        s.appendChild(o);
+      });
+      w.appendChild(s);
+      return { w: w, s: s };
+    }
+    var e1 = mkSel(cl.e1Lbl, cl.end1Opts, false);
+    var bkRow = document.createElement("div"); bkRow.style.display = "grid"; bkRow.style.gridTemplateColumns = "1fr 74px"; bkRow.style.gap = "5px";
+    var bk = mkSel("Bulk cable (optional)", cl.bulkOpts, true);
+    var mW = document.createElement("div"), mL = document.createElement("label"); mL.textContent = "Length (m)";
+    var mI = document.createElement("input"); mI.type = "number"; mI.min = "0.5"; mI.step = "0.5"; mI.value = "10";
+    mW.appendChild(mL); mW.appendChild(mI);
+    bkRow.appendChild(bk.w); bkRow.appendChild(mW);
+    var e2 = mkSel(cl.e2Lbl, cl.end2Opts, !cl.needBoth);
+    seedComboSelects(document.getElementById("inspCabInput").value, cablesCache, e1.s, bk.s, mI, e2.s);
+    function syncBk() {
+      var r1 = cablesCache.map[e1.s.value], r2 = cablesCache.map[e2.s.value];
+      if ((r1 && r1.kind === "c") || (r2 && r2.kind === "c")) bk.s.value = "";
+      else if ((cl.needBoth || !cl.end2Opts.length) && r1 && r1.kind === "w" && (!r2 || r2.kind === "w") && !bk.s.value && cl.bulkOpts.length) {
+        var d0 = cl.bulkOpts.find(function (b) { return b[0] === "E11686"; }) || cl.bulkOpts[0];
+        bk.s.value = d0[0];
+      }
+    }
+    e1.s.addEventListener("change", syncBk);
+    e2.s.addEventListener("change", syncBk);
+    syncBk();
+    var uBtn = document.createElement("button"); uBtn.type = "button"; uBtn.className = "iBtn"; uBtn.textContent = "Use & Apply combo";
+    uBtn.addEventListener("click", function () {
+      var seq = [];
+      if (e1.s.value) seq.push(e1.s.value);
+      if (bk.s.value) seq.push(bk.s.value + " " + (parseFloat(mI.value) || 10) + " m");
+      if (e2.s.value) seq.push(e2.s.value);
+      if (!seq.length) return;
+      var comboStr = seq.join(" + ");
+      document.getElementById("inspCabInput").value = comboStr;
+      box.classList.remove("on"); box.innerHTML = "";
+      applyInspCableValue(comboStr);
+    });
+    box.appendChild(e1.w); box.appendChild(bkRow); box.appendChild(e2.w); box.appendChild(uBtn);
   }
 
   function renderCableInspector(edge, edgeIdx) {
     inspCurDev = null;
     inspCurEdge = edge;
     inspSelectedId = edge.id;
+    // Reset environment selector to "auto" when switching to a different cable, while keeping any explicit choice during same-cable edits
+    if (inspLastEdgeId !== edge.id) {
+      inspLastEdgeId = edge.id;
+      document.getElementById("inspCabEnv").value = "auto";
+    }
     document.getElementById("inspPartBody").style.display = "none";
     document.getElementById("inspCabBody").style.display = "flex";
     document.getElementById("inspCabComboBox").classList.remove("on");
@@ -2668,14 +2774,50 @@
       else mSel.value = "";
     }
     cabIn.oninput = syncInspCabMeta;
-    document.getElementById("inspCabEnv").onchange = function () { syncInspCabSpec(); };
+    document.getElementById("inspCabEnv").onchange = function () {
+      syncInspCabSpec();
+      var box = document.getElementById("inspCabComboBox");
+      if (box.classList.contains("on")) populateInspComboBox();
+      if (!cidx || !inspCurEdge) return;
+      var envVal = this.value;
+      var envNames = { auto: "Auto", i: "Industrial", w: "Washdown", e: "Welding" };
+      var envName = envNames[envVal] || envVal;
+      var rawNow = cabIn.value.trim(), curLen = null;
+      if (rawNow) {
+        rawNow.split(/[\n+]+/).forEach(function (part) {
+          if (curLen != null) return;
+          var mL = /\(?([\d.]+)\s*m\)?/i.exec(part);
+          if (mL) { curLen = parseFloat(mL[1]); return; }
+          var cr = cidx.map[part.trim().toUpperCase()];
+          if (cr && cr.len > 0) curLen = cr.len;
+        });
+      }
+      var targetLen = curLen || 2;
+      var flt = { env: envVal, jacket: "", drag: false, shield: false, siFree: false };
+      var specWithFlt = Object.assign({}, inspCurEdge.spec, { filters: flt });
+      var best = helperPickCables(cidx, specWithFlt, targetLen + "m", 1)[0] || helperPickCables(cidx, specWithFlt, "", 1)[0];
+      var hintEl = document.getElementById("inspCabHint");
+      if (!best) {
+        hintEl.style.color = "#FCD34D";
+        hintEl.textContent = "\u26A0 No " + envName + " cable in catalog for this connector type \u2014 kept " + (rawNow || "unlabelled") + ".";
+        toast("No " + envName + " cable available for " + inspCurEdge.fromDev.pn + " \u2194 " + inspCurEdge.toDev.pn + ".", "warn", 3500);
+        return;
+      }
+      if (formatComboLabel(best[0]).toUpperCase() === formatComboLabel(rawNow).toUpperCase()) {
+        toast(envName + " match confirmed: " + best[0] + ".", "success", 2200);
+        syncInspCabMeta();
+        return;
+      }
+      cabIn.value = best[0];
+      applyInspCableValue(best[0], "Switched " + inspCurEdge.fromDev.pn + " \u2194 " + inspCurEdge.toDev.pn + " to " + best[0] + " (" + envName + (best[2] ? " \u00B7 " + best[2] + " m" : "") + ").");
+    };
     syncInspCabMeta();
 
     document.getElementById("inspCabFootNote").textContent = "Cable " + (edgeIdx + 1) + " of " + inspEdges.length + " \u00B7 click any part or cable";
     inspCard.style.display = "block";
   }
 
-  function applyInspCableValue(val) {
+  function applyInspCableValue(val, customMsg) {
     if (!inspCurEdge || !inspXml) return;
     var trimmed = String(val || "").trim();
     if (!trimmed) return;
@@ -2687,7 +2829,7 @@
     if (!target) return;
     setEdgeLabelAndTooltip(doc, target, trimmed);
     staggerAppliedLabels(doc);
-    commitInspDoc(doc, inspCurEdge.id, "Set cable " + inspCurEdge.fromDev.pn + " \u2194 " + inspCurEdge.toDev.pn + " to " + trimmed + ".");
+    commitInspDoc(doc, inspCurEdge.id, customMsg || ("Set cable " + inspCurEdge.fromDev.pn + " \u2194 " + inspCurEdge.toDev.pn + " to " + trimmed + "."));
   }
 
   Array.prototype.forEach.call(document.querySelectorAll("#inspCabLens .iLenBtn"), function (b) {
@@ -2730,54 +2872,7 @@
     var box = document.getElementById("inspCabComboBox");
     if (box.classList.contains("on")) { box.classList.remove("on"); box.innerHTML = ""; return; }
     if (!inspCurEdge || !cablesCache) return;
-    var cl = buildComboLists(cablesCache, inspCurEdge.spec);
-    box.innerHTML = "";
-    function mkSel(lbl, opts, allowNone) {
-      var w = document.createElement("div"), l = document.createElement("label");
-      l.textContent = lbl; w.appendChild(l);
-      var s = document.createElement("select");
-      if (allowNone) { var o0 = document.createElement("option"); o0.value = ""; o0.textContent = "(none)"; s.appendChild(o0); }
-      opts.forEach(function (r) {
-        var o = document.createElement("option"); o.value = r[0];
-        var tg = r[4] === "w" ? "wirable \u00B7 " : (r[4] === "c" ? "cordset \u00B7 " : "");
-        o.textContent = r[0] + " \u2014 " + tg + cableShortDesc(r) + (r[3] ? " ($" + r[3].toFixed(2) + ")" : "");
-        s.appendChild(o);
-      });
-      w.appendChild(s);
-      return { w: w, s: s };
-    }
-    var e1 = mkSel(cl.e1Lbl, cl.end1Opts, false);
-    var bkRow = document.createElement("div"); bkRow.style.display = "grid"; bkRow.style.gridTemplateColumns = "1fr 74px"; bkRow.style.gap = "5px";
-    var bk = mkSel("Bulk cable (optional)", cl.bulkOpts, true);
-    var mW = document.createElement("div"), mL = document.createElement("label"); mL.textContent = "Length (m)";
-    var mI = document.createElement("input"); mI.type = "number"; mI.min = "0.5"; mI.step = "0.5"; mI.value = "10";
-    mW.appendChild(mL); mW.appendChild(mI);
-    bkRow.appendChild(bk.w); bkRow.appendChild(mW);
-    var e2 = mkSel(cl.e2Lbl, cl.end2Opts, !cl.needBoth);
-    function syncBk() {
-      var r1 = cablesCache.map[e1.s.value], r2 = cablesCache.map[e2.s.value];
-      if ((r1 && r1.kind === "c") || (r2 && r2.kind === "c")) bk.s.value = "";
-      else if ((cl.needBoth || !cl.end2Opts.length) && r1 && r1.kind === "w" && (!r2 || r2.kind === "w") && !bk.s.value && cl.bulkOpts.length) {
-        var d0 = cl.bulkOpts.find(function (b) { return b[0] === "E11686"; }) || cl.bulkOpts[0];
-        bk.s.value = d0[0];
-      }
-    }
-    e1.s.addEventListener("change", syncBk);
-    e2.s.addEventListener("change", syncBk);
-    syncBk();
-    var uBtn = document.createElement("button"); uBtn.type = "button"; uBtn.className = "iBtn"; uBtn.textContent = "Use & Apply combo";
-    uBtn.addEventListener("click", function () {
-      var seq = [];
-      if (e1.s.value) seq.push(e1.s.value);
-      if (bk.s.value) seq.push(bk.s.value + " " + (parseFloat(mI.value) || 10) + " m");
-      if (e2.s.value) seq.push(e2.s.value);
-      if (!seq.length) return;
-      var comboStr = seq.join(" + ");
-      document.getElementById("inspCabInput").value = comboStr;
-      box.classList.remove("on"); box.innerHTML = "";
-      applyInspCableValue(comboStr);
-    });
-    box.appendChild(e1.w); box.appendChild(bkRow); box.appendChild(e2.w); box.appendChild(uBtn);
+    populateInspComboBox();
     box.classList.add("on");
   });
   document.getElementById("inspCabShowBtn").addEventListener("click", function () {
@@ -3277,56 +3372,7 @@
         if (comboBox) { comboBox.remove(); comboBox = null; comboBtn.classList.remove("on"); return; }
         comboBtn.classList.add("on");
         comboBox = document.createElement("div"); comboBox.className = "pcCombo";
-        var mixed = !!(row.spec.srcCoding && row.spec.tgtCoding && row.spec.tgtCoding !== "terminal" && row.spec.tgtCoding !== "AMP" && row.spec.srcCoding !== row.spec.tgtCoding);
-        var coding = row.spec.coding || "A";
-        var c1 = mixed ? row.spec.srcCoding : coding, c2 = mixed ? row.spec.tgtCoding : coding;
-        function matchM12Code(r, code, endKind) {
-          if (row.spec.rj45Only) return /rj45/i.test(r[1] || "") && !/\bM12\b/i.test(r[1] || "");
-          if (row.spec.m8Plug) return /\bM8\b/i.test(r[1] || "") && (r[4] !== "c" || r[2] > 0);
-          if (!isM12ConnectorItem(r)) return false;
-          if (endKind) return cableHasEnd(r[1], endKind, code);
-          var cs = cableCodings({ d: r[1] || "" });
-          return cs.indexOf(code) >= 0;
-        }
-        var end1Opts, end2Opts, e1Lbl, e2Lbl;
-        if (mixed) {
-          // End 1 = source output socket (e.g. DN4217 -> needs male M12 plug wirable or male cordset); End 2 = target power input (e.g. AL1590 -> needs female M12 socket wirable or female cordset)
-          var e1Wir = cidx.list.filter(function (r) { return r[4] === "w" && matchM12Code(r, c1, "plug"); }).sort(function (a, b) { return (is5PinCable(b[1]) ? 1 : 0) - (is5PinCable(a[1]) ? 1 : 0); });
-          var e1Cord = cidx.list.filter(function (r) { return r[4] === "c" && matchM12Code(r, c1, "plug") && !is2WireOnlyCable(r[0]); });
-          end1Opts = e1Wir.concat(e1Cord).slice(0, 60);
-          var e2Wir = cidx.list.filter(function (r) { return r[4] === "w" && matchM12Code(r, c2, "socket"); });
-          var e2Cord = cidx.list.filter(function (r) { return r[4] === "c" && matchM12Code(r, c2, "socket"); });
-          end2Opts = e2Wir.concat(e2Cord).slice(0, 50);
-          e1Lbl = "End 1 \u2014 " + (row.spec.srcDev || "Supply") + " (" + c1 + "-coded male plug / cordset)";
-          e2Lbl = "End 2 \u2014 " + (row.spec.tgtDev || "Device") + " (" + c2 + "-coded female socket)";
-        } else if (row.spec.rj45 && row.spec.m12Only) {
-          // M12 D-coded <-> RJ45: End 1 = M12 D-coded plug/cordset, End 2 = RJ45 wirable plug (E12514)
-          end1Opts = cidx.list.filter(function (r) { return (r[4] === "w" || r[4] === "c") && matchM12Code(r, "D", "plug"); }).slice(0, 40);
-          end2Opts = cidx.list.filter(function (r) { return r[4] === "w" && /rj45/i.test(r[1] || ""); }).slice(0, 20);
-          e1Lbl = "End 1 (M12 D-coded male plug / cordset)";
-          e2Lbl = "End 2 (RJ45 wirable plug)";
-        } else if (row.spec.endKind === "socket") {
-          // Terminal source -> M12 socket target (only 1 M12 female end needed, bare leads into terminals)
-          end1Opts = cidx.list.filter(function (r) { return r[4] === "w" && matchM12Code(r, c1, "socket"); }).slice(0, 40);
-          end2Opts = [];
-          e1Lbl = "M12 end (" + c1 + "-coded female wirable socket)";
-          e2Lbl = "Terminal end (bare wire)";
-        } else if (row.spec.endKind === "plug") {
-          // M12 output -> terminal target (only 1 M12 male plug end needed, bare leads into terminals)
-          end1Opts = cidx.list.filter(function (r) { return r[4] === "w" && matchM12Code(r, c1, "plug"); }).slice(0, 40);
-          end2Opts = [];
-          e1Lbl = "M12 end (" + c1 + "-coded male wirable plug)";
-          e2Lbl = "Terminal end (bare wire)";
-        } else {
-          // Same-coding M12 <-> M12: End 1 = male plug / cordset, End 2 = female socket (or opposite wirable)
-          var s1w = cidx.list.filter(function (r) { return r[4] === "w" && matchM12Code(r, c1, ""); });
-          var s1c = cidx.list.filter(function (r) { return r[4] === "c" && matchM12Code(r, c1, ""); });
-          end1Opts = s1w.concat(s1c).slice(0, 60);
-          end2Opts = cidx.list.filter(function (r) { return r[4] === "w" && matchM12Code(r, c2, ""); }).slice(0, 40);
-          e1Lbl = "End 1 (cordset / wirable, " + c1 + "-coded)";
-          e2Lbl = "End 2 (wirable, " + c2 + "-coded)";
-        }
-        var bulkOpts = cidx.list.filter(function (r) { return r[4] === "b" && /cable/i.test(r[1]) && !/as-i|seal|blank/i.test(r[1]); });
+        var cl = buildComboLists(cidx, row.spec, flt);
         function makeSel(label, opts, allowNone) {
           var w = document.createElement("div");
           var l = document.createElement("label"); l.textContent = label; w.appendChild(l);
@@ -3334,24 +3380,23 @@
           if (allowNone) { var o0 = document.createElement("option"); o0.value = ""; o0.textContent = "(none)"; s.appendChild(o0); }
           opts.forEach(function (r) {
             var o = document.createElement("option"); o.value = r[0];
-            var tag = r[4] === "w" ? "wirable \u00B7 " : (r[4] === "c" ? "cordset \u00B7 " : "");
-            o.textContent = r[0] + " \u2014 " + tag + cableShortDesc(r) + (r[3] ? " ($" + r[3].toFixed(2) + ")" : "");
+            o.textContent = formatComboOptText(r);
             s.appendChild(o);
           });
           w.appendChild(s); return { w: w, s: s };
         }
-        var e1 = makeSel(e1Lbl, end1Opts, false);
-        var bk = makeSel("Bulk cable (optional)", bulkOpts, true);
+        var e1 = makeSel(cl.e1Lbl, cl.end1Opts, false);
+        var bk = makeSel("Bulk cable (optional)", cl.bulkOpts, true);
         var mWrap = document.createElement("div");
         var mLbl = document.createElement("label"); mLbl.textContent = "Length (m)"; mWrap.appendChild(mLbl);
         var mInp = document.createElement("input"); mInp.type = "number"; mInp.min = "0.5"; mInp.step = "0.5"; mInp.value = "10"; mWrap.appendChild(mInp);
-        var needBoth = mixed || !!(row.spec.rj45 && row.spec.m12Only);
-        var e2 = makeSel(e2Lbl, end2Opts, !needBoth);
+        var e2 = makeSel(cl.e2Lbl, cl.end2Opts, !cl.needBoth);
+        seedComboSelects(inp.value, cidx, e1.s, bk.s, mInp, e2.s);
         function syncBulkForEnds() {
           var r1 = cidx.map[e1.s.value], r2 = cidx.map[e2.s.value];
           if ((r1 && r1.kind === "c") || (r2 && r2.kind === "c")) bk.s.value = "";
-          else if ((needBoth || !end2Opts.length) && r1 && r1.kind === "w" && (!r2 || r2.kind === "w") && !bk.s.value && bulkOpts.length) {
-            var defBulk = bulkOpts.find(function (b) { return b[0] === "E11686"; }) || bulkOpts[0];
+          else if ((cl.needBoth || !cl.end2Opts.length) && r1 && r1.kind === "w" && (!r2 || r2.kind === "w") && !bk.s.value && cl.bulkOpts.length) {
+            var defBulk = cl.bulkOpts.find(function (b) { return b[0] === "E11686"; }) || cl.bulkOpts[0];
             bk.s.value = defBulk[0];
           }
         }
@@ -6997,7 +7042,6 @@
       return true;
     };
     for (var i = 0; i < cidx.list.length; i++) {
-      if (fitPn.length >= 8) break;
       var r = cidx.list[i];
       if (len !== null && r[2] !== len) continue;
       var pn = r[0].toLowerCase(), hay = pn + " " + r[1].toLowerCase() + " " + (cidx.kinds[r[4]] || "").toLowerCase();
@@ -7010,16 +7054,25 @@
       if (!ok) continue;
       var fits = fitsCtx(r);
       if (isPn && fits) fitPn.push(r);
-      else if (fits) { if (fitFirst.length < 8) fitFirst.push(r); }
+      else if (fits) fitFirst.push(r);
       else if (isPn) { if (pnFirst.length < 8) pnFirst.push(r); }
       else if (rest.length < 8) rest.push(r);
     }
-    // always prefer cables that fit the socket context (even when typing "E" — almost every ifm cable starts with E);
-    // fall back to unfiltered matches only if nothing fits
-    var fitted = fitPn.concat(fitFirst);
-    if (ctx && ctx.washdown !== undefined && fitted.length > 1) {
-      fitted.sort(function (a, b) { return specEnvScore(b[0], !!ctx.washdown) - specEnvScore(a[0], !!ctx.washdown); });
+    // Score ALL socket-matching candidates before slicing so washdown/welding SKUs (e.g. EVT344, EVF*) are never cut off after the first 8 EVC* rows
+    var wantWd = !!(ctx && ctx.washdown);
+    var wantWeld = !!(ctx && ctx.filters && ctx.filters.env === "e");
+    var prefer5p = !!(ctx && (ctx.pins === 5 || ctx.endKind === "plug"));
+    function rankMatches(arr) {
+      if (!ctx || arr.length <= 1) return arr;
+      return arr.map(function (r, idx) {
+        var sp = specOf(r[0]);
+        var sc = (ctx.washdown !== undefined ? specEnvScore(r[0], wantWd) * 4 : 0) + (wantWeld && sp && sp.env === "e" ? 400 : 0);
+        if (prefer5p && is5PinCable(r[1])) sc += 2;
+        if ((!ctx.filters || !ctx.filters.shield) && sp && sp.sh) sc -= 1;
+        return { r: r, sc: sc, idx: idx };
+      }).sort(function (a, b) { return (b.sc - a.sc) || (a.idx - b.idx); }).map(function (x) { return x.r; });
     }
+    var fitted = rankMatches(fitPn).concat(rankMatches(fitFirst));
     var usedFilter = !!ctx && fitted.length > 0;
     var chosen = usedFilter ? fitted : pnFirst.concat(rest);
     var items = chosen.slice(0, 8).map(function (r) {
