@@ -6,7 +6,7 @@
 <title>BETA - ifm Architecture &amp; Quote Generator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
-<script src="diagram-engine-v2.js?v=95"></script>
+<script src="diagram-engine-v2.js?v=96"></script>
 <style>
   :root {
     --ifm-orange: #F28C28;
@@ -1895,9 +1895,23 @@
   }
 
   // Build a plain-text hover tooltip for a labelled cable (description, length, specs, US list price).
+  // Preserve line breaks from <br> / <div> / <p> when reading multi-part cable combos (unlike stripHtmlText, which collapses \s+ including \n)
+  function stripHtmlLines(raw) {
+    if (!raw) return "";
+    return String(raw)
+      .replace(/<br\s*\/?>/gi, "\n")
+      .replace(/<\/(?:div|p)>/gi, "\n")
+      .replace(/<[^>]+>/g, " ")
+      .replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&nbsp;/g, " ")
+      .split("\n")
+      .map(function (ln) { return ln.replace(/[ \t\f\r]+/g, " ").trim(); })
+      .filter(Boolean)
+      .join("\n");
+  }
+
   function cableTooltip(label) {
     if (!label || !cablesCache || !cablesCache.map) return "";
-    var raw = stripHtmlText(String(label).replace(/<br\s*\/?>/gi, "\n")).trim();
+    var raw = stripHtmlLines(label);
     if (!raw) return "";
     var parts = raw.split(/[\n+]+/).map(function (s) { return s.trim(); }).filter(Boolean);
     var lines = [], found = 0;
@@ -1921,7 +1935,7 @@
   function edgeRawLabel(c) {
     var w = cellWrap(c);
     var v = (w !== c ? (w.getAttribute("label") || "") : (c.getAttribute("value") || ""));
-    return stripHtmlText(v.replace(/<br\s*\/?>/gi, "\n")).trim();
+    return stripHtmlLines(v);
   }
   // Normalize a typed combo like "EVC810 + E11686 12 m + EVC812" into Quick Build's multi-line "<br>" format
   // ("EVC810<br>E11686 (12 m)<br>EVC812") so the quote, Check Drawing, Auto-Wire, and tooltips read every part.

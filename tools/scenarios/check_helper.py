@@ -345,6 +345,18 @@ with sync_playwright() as pw:
           (fixed_val, fixed_hint))
     pg.click("#pcApply")
     pg.wait_for_timeout(1500)
+    # Reopen Pick Cables on the saved <br> combo: must reload with " + " separator, "Combo (2/2 matched)" hint, and UserObject tooltip
+    saved_mix_xml = export()
+    check("Saved multi-part <br> combo carries UserObject hover tooltip for both parts",
+          "<UserObject" in saved_mix_xml and "E12672" in saved_mix_xml and "tooltip=" in saved_mix_xml, saved_mix_xml[:500])
+    pg.click("#btnPickCables")
+    pg.wait_for_function("document.getElementById('pcBackdrop').style.display === 'flex'", timeout=15000)
+    reloaded_val = pg.input_value("#pcList .pcRow >> nth=0 >> input[type='text']")
+    reloaded_hint = pg.inner_text("#pcList .pcRow >> nth=0 >> .pcHint")
+    check("Reopening Pick Cables on saved <br> combo formats input as 'A + B' with Combo (2/2 matched)",
+          " + E12672" in reloaded_val and "Combo (2/2 matched)" in reloaded_hint,
+          (reloaded_val, reloaded_hint))
+    pg.click("#pcCancel")
 
     # 11. Live tips toggle off/on
     pg.click("#helperToggle")
