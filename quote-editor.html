@@ -5,7 +5,7 @@
 <title>ifm Architecture &amp; Quote Generator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
-<script src="diagram-engine.js?v=90"></script>
+<script src="diagram-engine.js?v=91"></script>
 <style>
   :root {
     --ifm-orange: #F28C28;
@@ -175,8 +175,48 @@
   #helperToggle { color: #CBD5E1; opacity: 0.88; }
   #helperToggle.off { opacity: 0.55; }
   #btnPickCables { color: #FFD7A8; }
+  #btnInspectPart { color: #C4B5FD; }
+  #btnInspectPart.on { border-color: var(--ifm-orange); color: #fff; background: #2D3646; }
   #btnAutoPickCables { color: #93C5FD; }
   #btnPasteBom { color: #86EFAC; }
+  /* Compact floating Part Inspector card (same bottom-left corner slot as Live Helper) */
+  #inspCard {
+    position: fixed; bottom: 42px; left: 224px; width: 356px; max-width: calc(100vw - 240px); z-index: 56;
+    background: #202833; color: #F1F5F9; border: 1px solid #3C4454; border-left: 4px solid var(--ifm-orange);
+    border-radius: 7px; box-shadow: 0 8px 24px rgba(0,0,0,.42); font-size: 12px; display: none; overflow: hidden;
+  }
+  #inspCard .iHead { display: flex; align-items: center; gap: 6px; padding: 7px 10px; background: #18202C; border-bottom: 1px solid #2B3443; }
+  #inspCard .iPn { font-size: 13px; font-weight: 700; color: #fff; }
+  #inspCard .iPrice { font-size: 11.5px; color: #86EFAC; font-weight: 600; }
+  #inspCard .iDoc { font-size: 11px; color: #93C5FD; text-decoration: none; margin-left: auto; white-space: nowrap; }
+  #inspCard .iDoc:hover { text-decoration: underline; color: #fff; }
+  #inspCard .iNav { background: #2A313D; border: 1px solid #3C4454; border-radius: 4px; color: #CBD5E1; font-size: 13px; line-height: 1; padding: 2px 6px; cursor: pointer; }
+  #inspCard .iNav:hover { border-color: var(--ifm-orange); color: #fff; }
+  #inspCard .iX { background: transparent; border: 0; color: #94A3B8; font-size: 16px; line-height: 1; cursor: pointer; padding: 0 2px; }
+  #inspCard .iX:hover { color: #fff; }
+  #inspCard .iBody { padding: 8px 10px 10px; display: flex; flex-direction: column; gap: 8px; }
+  #inspCard .iDesc { color: #CBD5E1; font-size: 11.5px; line-height: 1.35; }
+  #inspCard .iSpec { color: #FFD7A8; font-size: 11px; margin-top: 2px; }
+  #inspCard .iLbl { font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: #94A3B8; margin-bottom: 3px; }
+  #inspCard .iRow { display: flex; gap: 5px; align-items: center; }
+  #inspCard .iRow input, #inspCard .iRow select {
+    flex: 1; min-width: 0; background: #141A22; color: #fff; border: 1px solid #3C4454;
+    border-radius: 5px; padding: 5px 7px; font-size: 12px;
+  }
+  #inspCard .iRow input:focus, #inspCard .iRow select:focus { outline: 2px solid var(--ifm-orange); border-color: transparent; }
+  #inspCard .iBtn { background: var(--ifm-orange); color: #fff; border: 0; border-radius: 5px; padding: 5px 9px; font-size: 11.5px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+  #inspCard .iBtn:hover { background: #ff9c3f; }
+  #inspCard .iBtn.sec { background: #2A313D; border: 1px solid #3C4454; }
+  #inspCard .iBtn.sec:hover { border-color: var(--ifm-orange); }
+  #inspCard .iChips { display: flex; flex-wrap: wrap; gap: 4px; }
+  #inspCard .iChip {
+    background: #2A313D; color: #E2E8F0; border: 1px solid #3C4454; border-radius: 12px;
+    padding: 2px 8px; font-size: 11px; cursor: pointer; white-space: nowrap;
+  }
+  #inspCard .iChip:hover { border-color: var(--ifm-orange); color: #fff; }
+  #inspCard .iChip.attached { background: #14332B; border-color: #10B981; color: #A7F3D0; font-weight: 600; }
+  #inspCard .iChip.more { background: transparent; border-style: dashed; color: #FFD7A8; }
+  #inspCard .iFoot { font-size: 11px; color: #94A3B8; display: flex; justify-content: space-between; align-items: center; }
   /* Paste BOM modal */
   #bomBackdrop { position: fixed; inset: 0; background: rgba(12,16,24,0.68); display: none; align-items: center; justify-content: center; z-index: 115; }
   #bomModal {
@@ -764,8 +804,44 @@
       </div>
     </div>
   </div>
+  <div id="inspCard" role="region" aria-label="Selected part inspector">
+    <div class="iHead">
+      <span class="iPn" id="inspPn"></span>
+      <span class="iPrice" id="inspPrice"></span>
+      <a class="iDoc" id="inspDoc" href="#" target="_blank" rel="noopener" title="Open official ifm.com product datasheet">ifm.com &#8599;</a>
+      <button type="button" class="iNav" id="inspPrev" title="Previous part on page">&#8249;</button>
+      <button type="button" class="iNav" id="inspNext" title="Next part on page">&#8250;</button>
+      <button type="button" class="iX" id="inspClose" title="Close inspector" aria-label="Close">&times;</button>
+    </div>
+    <div class="iBody">
+      <div>
+        <div class="iDesc" id="inspDesc"></div>
+        <div class="iSpec" id="inspSpec"></div>
+      </div>
+      <div>
+        <div class="iLbl">P&amp;ID Tag / Signal Label</div>
+        <div class="iRow">
+          <input type="text" id="inspTag" placeholder="e.g. FT-102 Supply Flow, Pump On" autocomplete="off" />
+          <button type="button" class="iBtn" id="inspTagSave">Save</button>
+        </div>
+      </div>
+      <div id="inspAccWrap">
+        <div class="iLbl">Compatible Mounts &amp; Accessories</div>
+        <div class="iChips" id="inspAccChips"></div>
+      </div>
+      <div id="inspSwapWrap">
+        <div class="iLbl">Swap Variant (keeps wires &amp; tag)</div>
+        <div class="iRow">
+          <select id="inspSwapSel"></select>
+          <button type="button" class="iBtn sec" id="inspSwapBtn">Swap</button>
+        </div>
+      </div>
+      <div class="iFoot"><span id="inspFootNote">Click another part on the canvas to switch</span><button type="button" class="hLink" id="inspShowBtn" style="background:transparent;border:0;color:#FFD7A8;cursor:pointer;padding:0;font-size:11px;text-decoration:underline dotted;">Center</button></div>
+    </div>
+  </div>
   <div id="bottomTools">
     <button type="button" id="btnPasteBom" title="Paste an Excel, SAP or email parts list (or upload .xlsx/.csv) to auto-pair mounts &amp; cables and build a wired diagram">Paste BOM</button>
+    <button type="button" id="btnInspectPart" title="Inspect or edit the selected part on the canvas: P&amp;ID tag, 1-click compatible mounts, swap variant &amp; datasheet (Alt+E)">Inspect Part</button>
     <button type="button" id="btnAutoPickCables" title="Automatically pick matching ifm cables for every unlabelled or hinted cable on the open page (never overwrites valid part numbers)">Auto Pick Cables</button>
     <button type="button" id="btnPickCables" title="Label unlabelled or hinted cables on the open page with matching ifm cables">Pick Cables</button>
     <button type="button" id="helperToggle" title="Turn live drawing suggestions on or off">Live tips: On</button>
@@ -896,6 +972,8 @@
     });
     return {
       sidebarTitles: true,
+      // Alt+E inside draw.io opens or refreshes the compact Part Inspector card for the selected device
+      passThroughKeys: [{ key: "e", ctrl: false, shift: false, alt: true, command: "inspectPart" }],
       // Every new or inserted page (+ tab / Page -> Insert Page) defaults to a 16:9 PowerPoint widescreen slide (1280 x 720)
       pageFormat: { x: 0, y: 0, width: SLIDE_W, height: SLIDE_H },
       defaultPageVisible: true,
@@ -2092,6 +2170,402 @@
   function applyCableLabel(edgeId, pn) { applyCableLabels([{ id: edgeId, pn: pn }]); }
 
   // ---------------------------------------------------------------------
+  // Compact Floating Corner Part Inspector (#inspCard):
+  // Select any device on the canvas and click "Inspect Part" (or press Alt+E)
+  // to edit its P&ID tag, attach/remove compatible mounts in 1 click, swap
+  // family variants in place (keeping wires & tags), or open its datasheet.
+  // While open, lightweight selection polling switches automatically as you
+  // click other parts on the canvas.
+  // ---------------------------------------------------------------------
+  var inspCard = document.getElementById("inspCard"), btnInspectPart = document.getElementById("btnInspectPart");
+  var inspOpen = false, inspXml = "", inspPageIdx = 0, inspSelectedId = "", inspRawSelId = "", inspCurDev = null, inspDevs = [], inspPollTimer = null, inspBusy = false;
+
+  function stopInspPoll() { if (inspPollTimer) { clearInterval(inspPollTimer); inspPollTimer = null; } }
+  function startInspPoll() {
+    stopInspPoll();
+    inspPollTimer = setInterval(function () {
+      if (!inspOpen || !ready || inspBusy) return;
+      if (inspCard.contains(document.activeElement)) return;
+      if (document.getElementById("qbBackdrop").style.display === "flex" || pcBackdrop.style.display === "flex" || document.getElementById("bomBackdrop").style.display === "flex") return;
+      post({ action: "export", format: "json", allPages: 0, includeData: 0, compressed: 0, selection: 1, message: "insp-poll" });
+    }, 750);
+  }
+  function closePartInspector() {
+    inspOpen = false;
+    stopInspPoll();
+    inspCard.style.display = "none";
+    btnInspectPart.classList.remove("on");
+  }
+  function requestPartInspector(ev) {
+    if (!ready) { toast("Editor still loading, try again in a moment.", "error"); return; }
+    if (inspOpen && ev && ev.currentTarget === btnInspectPart) { closePartInspector(); return; }
+    helperCard.style.display = "none";
+    inspBusy = true;
+    post({ action: "export", format: "json", allPages: 0, includeData: 0, compressed: 0, selection: 1, message: "insp-sel" });
+    pendingExportMode = "inspect";
+    post({ action: "export", format: "xml" });
+  }
+  btnInspectPart.addEventListener("click", requestPartInspector);
+  document.getElementById("inspClose").addEventListener("click", closePartInspector);
+  document.addEventListener("keydown", function (ev) {
+    if (ev.altKey && !ev.ctrlKey && !ev.metaKey && String(ev.key || "").toLowerCase() === "e") {
+      ev.preventDefault();
+      requestPartInspector();
+    } else if (ev.key === "Escape" && inspOpen && !partPanel.contains(document.activeElement)) {
+      closePartInspector();
+    }
+  });
+
+  function handleInspectorSelectionMsg(msg) {
+    var kind = msg.message && msg.message.message;
+    var pgIdx = typeof msg.currentPage === "number" && msg.currentPage >= 0 ? msg.currentPage : 0;
+    var cells = (msg.data && msg.data.pages && msg.data.pages[0] && msg.data.pages[0].cells) || [];
+    var node = cells.find(function (c) { return c && c.id && (c.type === "node" || (!c.source && !c.target)); });
+    var selId = node ? String(node.id) : "";
+    if (kind === "insp-sel") {
+      inspRawSelId = selId;
+      if (selId) inspSelectedId = selId;
+      lastExportPage = pgIdx;
+      if (inspOpen && inspXml) renderPartInspector();
+      return;
+    }
+    if (!inspOpen) return;
+    if (pgIdx !== inspPageIdx) {
+      lastExportPage = pgIdx;
+      inspRawSelId = selId;
+      if (selId) inspSelectedId = selId;
+      pendingExportMode = "inspect";
+      post({ action: "export", format: "xml" });
+      return;
+    }
+    if (selId && selId !== inspRawSelId) {
+      inspRawSelId = selId;
+      inspSelectedId = selId;
+      if (inspXml) renderPartInspector();
+    }
+  }
+
+  function parseInspectorPage(xml) {
+    var doc = new DOMParser().parseFromString(xml, "text/xml");
+    var model = pageModelOf(doc, lastExportPage || 0), root = model && model.querySelector("root");
+    if (!root) return { doc: doc, model: null, root: null, devs: [], accByParent: {}, parentOfAcc: {} };
+    var accMap = (catalogIndexCache && catalogIndexCache.acc) || {};
+    var rawCells = [], byId = {}, accByParent = {}, parentOfAcc = {};
+    Array.from(root.querySelectorAll("mxCell[vertex='1'][parent='1']")).forEach(function (c) {
+      var id = c.getAttribute("id") || "", st = c.getAttribute("style") || "", g = c.querySelector("mxGeometry");
+      if (!id || !g || /m12plug=1|qbcabpic=/i.test(st) || /^lg\d+$/.test(id) || /^text;/i.test(st)) return;
+      var sp = splitDevLabel(c.getAttribute("value") || "");
+      if (!sp.pn) return;
+      var pnU = sp.pn.toUpperCase().replace(/\s+/g, "");
+      var rec = {
+        id: id, pn: sp.pn.trim(), pnU: pnU, tag: sp.tag || "", st: st, cell: c,
+        x: parseFloat(g.getAttribute("x") || "0"), y: parseFloat(g.getAttribute("y") || "0"),
+        w: parseFloat(g.getAttribute("width") || "0"), h: parseFloat(g.getAttribute("height") || "0"),
+        viaId: ((st.match(/qbvia=([^;]+)/) || [])[1] || "").trim()
+      };
+      rawCells.push(rec);
+      byId[id] = rec;
+    });
+    var devs = [];
+    rawCells.forEach(function (r) {
+      if (r.viaId && byId[r.viaId] && accMap[r.pnU] && !(catalogIndexCache && catalogIndexCache.skus && catalogIndexCache.skus[r.pnU] && Engine.classifyLabel(r.pnU))) {
+        (accByParent[r.viaId] = accByParent[r.viaId] || []).push(r);
+        parentOfAcc[r.id] = r.viaId;
+      } else {
+        devs.push(r);
+      }
+    });
+    devs.sort(function (a, b) { return (Math.abs(a.y - b.y) > 40 ? a.y - b.y : a.x - b.x); });
+    return { doc: doc, model: model, root: root, devs: devs, accByParent: accByParent, parentOfAcc: parentOfAcc };
+  }
+
+  function openPartInspector(xml) {
+    inspXml = xml || "";
+    inspPageIdx = lastExportPage || 0;
+    Promise.all([
+      fetchCatalogIndex().catch(function () { return null; }),
+      fetchPartsIndex().catch(function () { return null; }),
+      fetchCompatAccessories().catch(function () { return null; }),
+      buildAccIndex().catch(function () { return null; })
+    ]).then(function () {
+      inspBusy = false;
+      var parsed = parseInspectorPage(inspXml);
+      if (!parsed.devs.length) {
+        closePartInspector();
+        toast("No parts on this page yet — add a part or run Quick Build first.", "warn", 3500);
+        return;
+      }
+      inspOpen = true;
+      helperCard.style.display = "none";
+      btnInspectPart.classList.add("on");
+      renderPartInspector();
+      startInspPoll();
+    });
+  }
+
+  function siblingSkusFor(pnU) {
+    var idx = catalogIndexCache, pMap = (partsCache && partsCache.p) || {};
+    if (!idx || !idx.skus || !pnU || /^(DI|DO|AI|AO)(\+(DI|DO|AI|AO))*$/.test(pnU)) return [];
+    var cabSet = {};
+    if (cablesCache && cablesCache.map) cabSet = cablesCache.map;
+    var p4 = pnU.slice(0, 4), p3 = pnU.slice(0, 3);
+    var allKeys = Object.keys(idx.skus).filter(function (k) { return !cabSet[k] && !/X{2,}|\*/.test(k); });
+    var hits4 = allKeys.filter(function (k) { return p4.length === 4 && k.indexOf(p4) === 0; }).sort();
+    var hits3 = allKeys.filter(function (k) { return p3.length >= 3 && k.indexOf(p3) === 0; }).sort();
+    var list = (hits4.length >= 2 && hits3.length > 25) ? hits4 : (hits3.length >= 2 ? hits3 : hits4);
+    if (list.indexOf(pnU) < 0 && idx.skus[pnU]) list.unshift(pnU);
+    return list.slice(0, 30).map(function (k) {
+      var meta = pMap[k], d = meta ? String(meta[0] || "") : "", pr = meta ? (meta[1] || 0) : 0;
+      var brief = d.split(";").slice(1, 3).map(function (s) { return s.trim(); }).filter(Boolean).join(" · ") || d.split(";")[0] || "";
+      if (brief.length > 42) brief = brief.slice(0, 40) + "\u2026";
+      return { sku: k, text: k + (brief ? " \u2014 " + brief : "") + (pr ? " ($" + Number(pr).toFixed(2) + ")" : "") };
+    });
+  }
+
+  function commitInspDoc(doc, keepDevId, msgText) {
+    var outXml = new XMLSerializer().serializeToString(doc);
+    inspXml = outXml;
+    helperXml = outXml;
+    if (keepDevId) inspSelectedId = keepDevId;
+    reopenPage = lastExportPage;
+    loadDiagramIntoEditor(outXml, currentDocTitle);
+    if (msgText) toast(msgText, "success", 2500);
+    renderPartInspector();
+  }
+
+  function renderPartInspector() {
+    if (!inspOpen || !inspXml) return;
+    var parsed = parseInspectorPage(inspXml);
+    inspDevs = parsed.devs;
+    if (!inspDevs.length) { closePartInspector(); return; }
+    var targetId = parsed.parentOfAcc[inspSelectedId] || inspSelectedId;
+    var dev = inspDevs.find(function (d) { return d.id === targetId; }) || inspDevs[0];
+    inspCurDev = dev;
+    inspSelectedId = dev.id;
+    var devIdx = inspDevs.indexOf(dev);
+
+    var pMap = (partsCache && partsCache.p) || {}, pRec = pMap[dev.pnU];
+    var isIfmSku = !!(pRec || (catalogIndexCache && catalogIndexCache.skus && catalogIndexCache.skus[dev.pnU] && !/^(DI|DO|AI|AO)/.test(dev.pnU)));
+    document.getElementById("inspPn").textContent = dev.pn;
+    document.getElementById("inspPrice").textContent = (pRec && pRec[1]) ? ("$" + Number(pRec[1]).toFixed(2)) : "";
+    var docEl = document.getElementById("inspDoc");
+    if (isIfmSku && /^[A-Z0-9]{4,10}$/.test(dev.pnU)) {
+      docEl.href = "https://www.ifm.com/us/en/product/" + encodeURIComponent(dev.pnU);
+      docEl.style.display = "inline";
+    } else {
+      docEl.style.display = "none";
+    }
+    var navShow = inspDevs.length > 1;
+    document.getElementById("inspPrev").style.display = navShow ? "inline-block" : "none";
+    document.getElementById("inspNext").style.display = navShow ? "inline-block" : "none";
+
+    var descTxt = pRec ? String(pRec[0] || "").split(";").slice(0, 2).join(";") : (/^(DI|DO|AI|AO)/.test(dev.pnU) ? "Discrete / analog field signal" : "Diagram component");
+    document.getElementById("inspDesc").textContent = descTxt;
+    var bg = specBadges(dev.pnU);
+    var specEl = document.getElementById("inspSpec");
+    specEl.textContent = bg || "";
+    specEl.style.display = bg ? "block" : "none";
+
+    var tagIn = document.getElementById("inspTag");
+    tagIn.value = dev.tag || "";
+
+    // Compatible mounts & accessories (attached = green ✓ chip to remove; unattached = + chip to mount right below device)
+    var compat = compatAccCache || { g: [], p: {} }, cList = (compat.p && compat.p[dev.pnU]) || [];
+    var accMap = (catalogIndexCache && catalogIndexCache.acc) || {};
+    var attached = parsed.accByParent[dev.id] || [], attachedMap = {};
+    attached.forEach(function (a) { attachedMap[a.pnU] = a; });
+
+    var ranked = [];
+    cList.forEach(function (en) {
+      var gName = compat.g[en[0]] || "";
+      if (isCertGroup(gName)) return;
+      var prio = /angle|bracket|clamp|mount|adapter|process|socket|cap|protect/i.test(gName) ? 0 : 1;
+      (en[1] || []).forEach(function (sku) {
+        ranked.push({ sku: sku, group: gName, prio: prio });
+      });
+    });
+    ranked.sort(function (a, b) { return a.prio - b.prio; });
+
+    var chipsEl = document.getElementById("inspAccChips");
+    chipsEl.innerHTML = "";
+    var shownSkus = {};
+    attached.forEach(function (att) {
+      shownSkus[att.pnU] = true;
+      var b = document.createElement("button"); b.type = "button"; b.className = "iChip attached";
+      var am = accMap[att.pnU];
+      b.textContent = "\u2713 " + att.pnU;
+      b.title = "Mounted on " + dev.pn + (am && am[1] ? " (" + am[1] + ")" : "") + " \u2014 click to remove";
+      b.addEventListener("click", function () { removeInspAccessory(att.id, att.pnU); });
+      chipsEl.appendChild(b);
+    });
+    var addedChips = 0;
+    for (var ri = 0; ri < ranked.length && addedChips < 6; ri++) {
+      var rk = ranked[ri];
+      if (shownSkus[rk.sku]) continue;
+      shownSkus[rk.sku] = true;
+      addedChips++;
+      var am2 = accMap[rk.sku], pr2 = am2 && am2[2] ? (" $" + Number(am2[2]).toFixed(2)) : "";
+      var b2 = document.createElement("button"); b2.type = "button"; b2.className = "iChip";
+      b2.textContent = "+ " + rk.sku + pr2;
+      b2.title = rk.group + (am2 && am2[1] ? ": " + am2[1] : "") + " \u2014 click to attach below " + dev.pn;
+      b2.addEventListener("click", (function (s) { return function () { attachInspAccessory(s); }; })(rk.sku));
+      chipsEl.appendChild(b2);
+    }
+    if (ranked.length > addedChips) {
+      var moreB = document.createElement("button"); moreB.type = "button"; moreB.className = "iChip more";
+      moreB.textContent = "All (" + ranked.length + ")\u2026";
+      moreB.title = "Browse all compatible accessories for " + dev.pn;
+      moreB.addEventListener("click", function () {
+        var anchor = document.getElementById("topSearch") && document.getElementById("topSearch").offsetParent !== null ? document.getElementById("topSearch") : document.getElementById("btnAddPart");
+        openPartPanel("page", anchor);
+        setPartTab("acc");
+        partQuery.value = dev.pnU;
+        if (anchor.id === "topSearch") anchor.value = dev.pnU;
+        renderParts();
+      });
+      chipsEl.appendChild(moreB);
+    }
+    document.getElementById("inspAccWrap").style.display = (attached.length || ranked.length) ? "block" : "none";
+
+    // Sibling variant swap dropdown
+    var sibs = siblingSkusFor(dev.pnU);
+    var swapWrap = document.getElementById("inspSwapWrap"), swapSel = document.getElementById("inspSwapSel");
+    swapSel.innerHTML = "";
+    if (sibs.length >= 2) {
+      sibs.forEach(function (sb) {
+        var o = document.createElement("option");
+        o.value = sb.sku;
+        o.textContent = sb.text;
+        if (sb.sku === dev.pnU) o.selected = true;
+        swapSel.appendChild(o);
+      });
+      swapWrap.style.display = "block";
+    } else {
+      swapWrap.style.display = "none";
+    }
+
+    document.getElementById("inspFootNote").textContent = "Part " + (devIdx + 1) + " of " + inspDevs.length + " \u00B7 click any part on canvas";
+    inspCard.style.display = "block";
+  }
+
+  function saveInspTag() {
+    if (!inspCurDev || !inspXml) return;
+    var newTag = document.getElementById("inspTag").value.trim();
+    var parsed = parseInspectorPage(inspXml);
+    var rec = parsed.devs.find(function (d) { return d.id === inspCurDev.id; });
+    if (!rec) return;
+    rec.cell.setAttribute("value", formatDevLabel(rec.pn, newTag));
+    var st = rec.st || "";
+    if (!/\bhtml=1\b/.test(st)) st = (st && !/;$/.test(st) ? st + ";" : st) + "html=1;";
+    rec.cell.setAttribute("style", st);
+    // Auto-widen plain signal boxes (DI / DO / AI / AO) so 2-line tags never clip
+    if (!/image=/.test(st) && /^(DI|DO|AI|AO)(\+(DI|DO|AI|AO))*$/.test(rec.pnU)) {
+      var g = rec.cell.querySelector("mxGeometry");
+      if (g) {
+        g.setAttribute("width", String(Math.round(newTag ? Math.min(180, Math.max(90, newTag.length * 6.8 + 20)) : 90)));
+        g.setAttribute("height", String(newTag ? 52 : 64));
+      }
+    }
+    commitInspDoc(parsed.doc, rec.id, newTag ? ('Saved tag "' + newTag + '" on ' + rec.pn + ".") : ("Cleared tag on " + rec.pn + "."));
+  }
+  document.getElementById("inspTagSave").addEventListener("click", saveInspTag);
+  document.getElementById("inspTag").addEventListener("keydown", function (ev) {
+    if (ev.key === "Enter") { ev.preventDefault(); saveInspTag(); }
+  });
+
+  function attachInspAccessory(accSku) {
+    if (!inspCurDev || !inspXml) return;
+    var devId = inspCurDev.id, devPn = inspCurDev.pn;
+    var accMap = (catalogIndexCache && catalogIndexCache.acc) || {}, am = accMap[accSku];
+    var picId = am ? (am[0] || "") : "";
+    inspBusy = true;
+    var p = picId ? loadAccessoryPicture(accSku, picId) : Promise.resolve(null);
+    p.catch(function () { return null; }).then(function (meta) {
+      inspBusy = false;
+      if (!meta) meta = { style: "rounded=1;whiteSpace=wrap;html=1;fillColor=#FFE0B2;strokeColor=#F28C28;fontColor=#1A1A1A;", w: 68, h: 36 };
+      var parsed = parseInspectorPage(inspXml);
+      var rec = parsed.devs.find(function (d) { return d.id === devId; });
+      if (!rec || !parsed.root) return;
+      var stack = parsed.accByParent[devId] || [];
+      var lowY = rec.y + rec.h + (rec.tag ? 34 : 22);
+      stack.forEach(function (a) { lowY = Math.max(lowY, a.y + a.h + 20); });
+      var aw = Math.round(meta.w || 60), ah = Math.round(meta.h || 50);
+      var ax = Math.round(rec.x + (rec.w - aw) / 2), ay = Math.round(lowY);
+      var aid = "acc_" + Date.now().toString(36) + "_" + (++addPartSeq);
+      var ast = makeDevStyle(meta.style, "bottom", "qbvia=" + devId + ";");
+      var f = new DOMParser().parseFromString('<wrap><mxCell id="' + aid + '" value="' + escapeXmlAttr(accSku) + '" style="' + escapeXmlAttr(ast) + '" vertex="1" parent="1"><mxGeometry x="' + ax + '" y="' + ay + '" width="' + aw + '" height="' + ah + '" as="geometry"/></mxCell></wrap>', "text/xml");
+      parsed.root.appendChild(parsed.doc.importNode(f.documentElement.firstChild, true));
+      var slideW = parseFloat(parsed.model.getAttribute("pageWidth") || String(SLIDE_W));
+      var slideH = parseFloat(parsed.model.getAttribute("pageHeight") || String(SLIDE_H));
+      if (ay + ah > slideH || ax + aw > slideW) {
+        var gr = slideSize(Math.max(slideW, ax + aw + 50), Math.max(slideH, ay + ah + 50));
+        parsed.model.setAttribute("pageWidth", String(gr.w));
+        parsed.model.setAttribute("pageHeight", String(gr.h));
+      }
+      commitInspDoc(parsed.doc, devId, "Mounted " + accSku + " on " + devPn + ".");
+    });
+  }
+
+  function removeInspAccessory(accCellId, accSku) {
+    if (!inspCurDev || !inspXml) return;
+    var parsed = parseInspectorPage(inspXml);
+    if (!parsed.root) return;
+    var target = Array.from(parsed.root.querySelectorAll("mxCell[vertex='1']")).find(function (c) { return c.getAttribute("id") === accCellId; });
+    if (!target) return;
+    var wrap = cellWrap(target);
+    if (wrap && wrap.parentNode) wrap.parentNode.removeChild(wrap);
+    commitInspDoc(parsed.doc, inspCurDev.id, "Removed " + accSku + " from " + inspCurDev.pn + ".");
+  }
+
+  function swapInspVariant() {
+    if (!inspCurDev || !inspXml || !catalogIndexCache) return;
+    var newSku = document.getElementById("inspSwapSel").value;
+    if (!newSku || newSku === inspCurDev.pnU) return;
+    var hit = catalogIndexCache.skus && catalogIndexCache.skus[newSku];
+    if (!hit) return;
+    var devId = inspCurDev.id, oldPn = inspCurDev.pn;
+    inspBusy = true;
+    fetchLibraryItems(catalogIndexCache.libs[hit[0]]).then(function (items) {
+      inspBusy = false;
+      var it = items && items[hit[1]];
+      if (!it) return;
+      var meta = extractShapeMeta(it);
+      var parsed = parseInspectorPage(inspXml);
+      var rec = parsed.devs.find(function (d) { return d.id === devId; });
+      if (!rec) return;
+      var curTag = document.getElementById("inspTag").value.trim();
+      var oldSt = rec.st || "";
+      var side = /verticalLabelPosition=top/.test(oldSt) ? "top" : (/labelPosition=right/.test(oldSt) ? "right" : (/labelPosition=left/.test(oldSt) ? "left" : "bottom"));
+      var keepTags = (oldSt.match(/(?:qb(?:hub|via|acc|master|port|pair|pwr|iol|iolm|iolp)|flip[HV])=[^;]*;?/g) || []).join("");
+      rec.cell.setAttribute("value", formatDevLabel(newSku, curTag));
+      rec.cell.setAttribute("style", makeDevStyle(meta.style, side, keepTags));
+      var g = rec.cell.querySelector("mxGeometry");
+      if (g && meta.w && meta.h) {
+        g.setAttribute("width", String(Math.round(meta.w)));
+        g.setAttribute("height", String(Math.round(meta.h)));
+      }
+      commitInspDoc(parsed.doc, devId, "Swapped " + oldPn + " \u2192 " + newSku + ".");
+    }).catch(function () { inspBusy = false; });
+  }
+  document.getElementById("inspSwapBtn").addEventListener("click", swapInspVariant);
+
+  document.getElementById("inspPrev").addEventListener("click", function () {
+    if (!inspDevs.length || !inspCurDev) return;
+    var i = (inspDevs.indexOf(inspCurDev) - 1 + inspDevs.length) % inspDevs.length;
+    inspSelectedId = inspDevs[i].id;
+    renderPartInspector();
+  });
+  document.getElementById("inspNext").addEventListener("click", function () {
+    if (!inspDevs.length || !inspCurDev) return;
+    var i = (inspDevs.indexOf(inspCurDev) + 1) % inspDevs.length;
+    inspSelectedId = inspDevs[i].id;
+    renderPartInspector();
+  });
+  document.getElementById("inspShowBtn").addEventListener("click", function () {
+    if (inspCurDev) showRegion({ x: inspCurDev.x, y: inspCurDev.y, w: inspCurDev.w, h: inspCurDev.h });
+  });
+
+  // ---------------------------------------------------------------------
   function matchesCableFilters(r, flt) {
     if (!flt) return true;
     var sp = specOf(r[0]), desc = String(r[1] || "").toUpperCase();
@@ -2528,7 +3002,7 @@
   });
 
   function runHelper(xml) {
-    if (!helperOn) return;
+    if (!helperOn || inspOpen) return;
     // don't pop up over Quick Build or Search Parts
     if (document.getElementById("qbBackdrop").style.display === "flex" || document.getElementById("bomBackdrop").style.display === "flex" || partPanel.style.display === "flex") return;
     Promise.all([fetchCatalogIndex().catch(function () { return null; }), fetchCablesIndex().catch(function () { return null; })]).then(function (rs) {
@@ -2819,10 +3293,16 @@
         fitSlideBox = { w: SLIDE_W, h: SLIDE_H };
         post({ action: "load", xml: BLANK_SLIDE, autosave: 1 });
       }
+    } else if (msg.event === "shortcut" && msg.command === "inspectPart") {
+      requestPartInspector();
     } else if (msg.event === "autosave") {
       if (handleNewlyInsertedPages(msg.xml)) return;
+      if (inspOpen) inspXml = msg.xml;
       stashAutosave(msg.xml);
       scheduleHelper(msg.xml);
+    } else if (msg.event === "export" && msg.format === "json" && msg.message && (msg.message.message === "insp-sel" || msg.message.message === "insp-poll")) {
+      handleInspectorSelectionMsg(msg);
+      return;
     } else if (msg.event === "merge") {
       // a part was added: show it
       if (pendingView) { post({ action: "viewbox", viewbox: pendingView }); pendingView = null; }
@@ -2857,6 +3337,9 @@
       } else if (pendingExportMode === "addpart") {
         pendingExportMode = "quote";
         addPartToFile(msg.xml);
+      } else if (pendingExportMode === "inspect") {
+        pendingExportMode = "quote";
+        openPartInspector(msg.xml);
       } else if (pendingExportMode === "pickcables") {
         pendingExportMode = "quote";
         openPickCables(msg.xml);
@@ -5755,9 +6238,8 @@
     id: ((document.getElementById("appVersion") || {}).textContent || "").trim() || "v0",
     anchor: "btnQuickBuild",
     html: "<b>What's new (" + (((document.getElementById("appVersion") || {}).textContent || "").trim() || "latest") + "):</b> " +
-      "<b>16:9 PowerPoint slide setup on every added page</b> (Page 1, Page 2, Page 3+ all open at 1280&times;720 fitted to screen); " +
-      "<b>OMH laser distance sensors (OMH550&ndash;OMH555)</b> added; " +
-      "and <b>Endpoint-aware Pick Cables &amp; Combo</b>."
+      "<b>Inspect Part corner card (Alt+E)</b> — select any part on the canvas to edit its P&amp;ID tag, attach compatible mounts in 1 click, swap family variants in place, or open its ifm.com datasheet; " +
+      "plus <b>16:9 PowerPoint setup on every added page</b> and <b>OMH550&ndash;OMH555</b>."
   };
   (function () {
     var tip = document.getElementById("qbTip"), btn = document.getElementById(WHATS_NEW.anchor || "btnQuickBuild"), seen = "";
