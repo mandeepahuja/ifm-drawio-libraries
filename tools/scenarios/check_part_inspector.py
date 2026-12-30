@@ -166,9 +166,50 @@ with sync_playwright() as pw:
     check("Tagging DO box via inspector auto-widens signal box and saves 2-line label",
           bool(m_do) and int(m_do.group(1)) > 90, m_do.group(0) if m_do else xml_do[:300])
 
-    # 7. Close inspector button hides card
+    # 7. Click a cable label ("EVC013") on the canvas while inspector is open -> switches into Cable Mode!
+    fr.click('.geDiagramContainer :text-is("EVC013") >> nth=0')
+    pg.wait_for_function("document.getElementById('inspCabBody').style.display === 'flex'", timeout=10000)
+    cab_hdr = pg.inner_text("#inspPn")
+    cab_title = pg.inner_text("#inspCabTitle")
+    cab_doc = pg.get_attribute("#inspDoc", "href") or ""
+    check("Clicking a cable on canvas switches inspector card into Cable Mode with endpoint spec & datasheet",
+          "\u2194" in cab_hdr and "A-coded" in cab_title and cab_doc.endswith("/EVC013"),
+          (cab_hdr, cab_title, cab_doc))
+
+    # 8. Click 10 m inside Cable Mode -> updates ONLY that cable on canvas to 10 m (EVC108)
+    prev_l6 = pg.evaluate("window.__loads")
+    pg.click("#inspCabLens .iLenBtn[data-ilen='10']")
+    pg.wait_for_function("window.__loads > %d" % prev_l6, timeout=30000)
+    pg.wait_for_timeout(600)
+    xml_cab10 = export_xml()
+    check("Clicking 10 m in Cable Inspector updates selected wire to EVC108 while keeping other EVC013",
+          'label="EVC108"' in xml_cab10 and 'label="EVC013"' in xml_cab10,
+          xml_cab10[:400])
+
+    # 9. Expand inline Combo builder inside Cable Mode, then click PN2094 to confirm seamless switch back to Part Mode
+    pg.click("#inspCabComboBtn")
+    check("Inline Combo builder expands inside corner Cable Inspector", pg.is_visible("#inspCabComboBox"))
+    fr.click('.geDiagramContainer :text-is("PN2094")')
+    pg.wait_for_function("document.getElementById('inspPartBody').style.display === 'flex' && document.getElementById('inspPn').textContent === 'PN2094'", timeout=10000)
+    check("Clicking a part switches corner Inspector seamlessly back from Cable Mode to Part Mode", pg.inner_text("#inspPn") == "PN2094")
+
+    # 10. Close inspector, select EVC108 cable on canvas, and open Pick Cables -> auto-opens Selected (1) tab!
     pg.click("#inspClose")
     check("Closing inspector hides card cleanly", not pg.is_visible("#inspCard"))
+    fr.click('.geDiagramContainer :text-is("EVC108")')
+    pg.wait_for_timeout(300)
+    pg.click("#btnPickCables")
+    pg.wait_for_function("document.getElementById('pcBackdrop').style.display === 'flex'", timeout=15000)
+    sel_tab_on = pg.evaluate("document.getElementById('pcTabSel').classList.contains('on') && document.getElementById('pcTabSel').style.display !== 'none'")
+    sel_rows = pg.evaluate("document.querySelectorAll('#pcList .pcRow').length")
+    sel_val = pg.input_value("#pcList .pcRow >> nth=0 >> input[type='text']") if sel_rows else ""
+    check("Pick Cables auto-focuses 'Selected (1)' tab when a cable is selected on canvas",
+          sel_tab_on and sel_rows == 1 and sel_val == "EVC108",
+          (sel_tab_on, sel_rows, sel_val))
+    pg.click("#pcTabAll")
+    all_rows = pg.evaluate("document.querySelectorAll('#pcList .pcRow').length")
+    check("Switching to 'All cables' from 'Selected (1)' shows every cable on the page", all_rows >= 4, all_rows)
+    pg.click("#pcCancel")
 
     br.close()
 
