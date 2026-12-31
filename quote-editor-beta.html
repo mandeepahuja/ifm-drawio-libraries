@@ -6,7 +6,7 @@
 <title>BETA - ifm Architecture &amp; Quote Generator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
-<script src="diagram-engine-v2.js?v=105"></script>
+<script src="diagram-engine-v2.js?v=106"></script>
 <style>
   :root {
     --ifm-orange: #F28C28;
@@ -52,13 +52,17 @@
     #topSearchWrap { display: flex; }
     #btnAddPart { display: none; }
   }
-  /* narrow windows (laptops at 1024 to 1280 px): tighter buttons and a shorter title, so the top bar never scrolls */
-  @media (max-width: 1280px) {
+  /* narrow windows (laptops at 1024 to 1440 px): tighter buttons and a shorter title, so the top bar never scrolls */
+  @media (max-width: 1440px) {
     #topbar { gap: 6px; padding: 0 8px; }
     #topbar button { padding: 7px 8px; }
     #topbar .title .tMid { display: none; }
   }
   @media (max-width: 1120px) {
+    #topbar { gap: 4px; padding: 0 6px; }
+    #topbar .title { margin-right: 4px; font-size: 13px; }
+    #topbar #appVersion { margin-left: 4px; }
+    #topbar button { padding: 6px 6px; font-size: 12px; }
     #topbar button .tLong { display: none; }
   }
   #topbar button:disabled { opacity: 0.45; cursor: not-allowed; }
@@ -541,6 +545,31 @@
   .qbSyms { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; margin: 2px 0 6px; font-size: 12px; }
   #qbModal .qbSyms button, #qbModal .qbSteps button { padding: 3px 9px; font-family: Consolas, "Courier New", monospace; font-size: 12px; }
   .qbSteps td:first-child { width: 1%; white-space: nowrap; }
+  #ptBackdrop { position: fixed; inset: 0; background: rgba(12,16,24,0.65); display: none; align-items: center; justify-content: center; z-index: 115; }
+  #ptModal { width: 880px; max-width: calc(100vw - 28px); max-height: calc(100vh - 36px); display: flex; flex-direction: column;
+    background: #202833; color: #fff; border-radius: 10px; box-shadow: 0 18px 48px rgba(0,0,0,.5); font-size: 13px; overflow: hidden; }
+  .ptHead { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 11px 16px; background: #18202C; border-bottom: 1px solid #323B4D; }
+  .ptHead h3 { margin: 0; font-size: 15px; font-weight: 700; }
+  .ptMeta { color: #94A3B8; font-size: 12px; }
+  .ptCtrls { margin-left: auto; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; font-size: 12.5px; }
+  .ptCtrls label { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; color: #E2E8F0; user-select: none; }
+  .ptCtrls select { background: #141A22; color: #fff; border: 1px solid #3C4454; border-radius: 5px; padding: 4px 8px; font-size: 12px; }
+  .ptBody { padding: 14px 16px; overflow: auto; flex: 1; background: #181E28; }
+  #ptWarn { display: none; margin-bottom: 10px; padding: 7px 11px; border-radius: 6px; background: rgba(232,163,23,0.14); border: 1px solid rgba(232,163,23,0.45); color: #FCD34D; font-size: 12px; }
+  #ptPreviewCard { background: #FFFFFF; color: #1E293B; border-radius: 7px; padding: 12px 14px; box-shadow: 0 2px 10px rgba(0,0,0,.25); overflow-x: auto; }
+  #ptPreviewCard table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  #ptPreviewCard th { background: #181E28; color: #FFFFFF; border-bottom: 2px solid var(--ifm-orange); padding: 8px 10px; text-align: left; font-weight: 700; white-space: nowrap; }
+  #ptPreviewCard td { padding: 7px 10px; border-bottom: 1px solid #E2E8F0; vertical-align: top; }
+  #ptPreviewCard tr:last-child td { border-bottom: 0; }
+  #ptPreviewCard tr.ptTotalRow td { border-top: 2px solid #181E28; font-weight: 700; background: #F8FAFC; }
+  #ptPreviewCard a { color: #0F62FE; text-decoration: none; font-weight: 600; white-space: nowrap; }
+  #ptPreviewCard a:hover { text-decoration: underline; }
+  .ptFoot { display: flex; align-items: center; gap: 8px; padding: 10px 16px; background: #18202C; border-top: 1px solid #323B4D; }
+  .ptFoot .ptNote { color: #94A3B8; font-size: 12px; margin-right: auto; }
+  .ptFoot button { background: #2A313D; color: #fff; border: 1px solid #3C4454; border-radius: 5px; padding: 7px 12px; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+  .ptFoot button:hover { background: #343D4A; }
+  .ptFoot button.primary { background: var(--ifm-orange); border-color: var(--ifm-orange); color: #fff; }
+  .ptFoot button.primary:hover { background: #ff9c3f; }
 </style>
 </head>
 <body>
@@ -553,6 +582,7 @@
     <button id="btnWireInPlace" title="Draw every cable on the open page and leave each device exactly where you put it">Wire in Place</button>
     <button id="btnCheck" title="Look for problems on the open page without moving anything: part numbers, loose cables, sockets, and the wiring rules of Auto-Wire">Check Drawing</button>
     <button id="btnRequestPart" title="Request Missing Part: ask for a part that is not in the libraries yet">Request <span class="tLong">Missing </span>Part</button>
+    <button id="btnPartsTable" title="Preview a clean Parts Table (Part #, Qty, Description &amp; clickable ifm.com links, with optional US List Prices) to copy into Email, Teams, Word or PowerPoint">Parts<span class="tLong"> Table</span></button>
     <button id="btnQuote" class="primary" title="Generate Quote (.xlsx) from every page of the diagram">Generate Quote<span class="tLong"> (.xlsx)</span></button>
     <button id="btnNotif" title="Messages: the results and warnings of Quick Build, Auto-Wire and the quote" aria-label="Messages">&#128276;<span class="nBadge" id="notifBadge"></span></button>
   </div>
@@ -974,6 +1004,35 @@
         <button type="button" id="bomCancel">Cancel</button>
         <button type="button" id="bomToQb" disabled title="Fill Quick Build with the paired layout so you can review or edit before building">Edit in Quick Build</button>
         <button type="button" id="bomBuild" class="primary" disabled>Build Wired Diagram</button>
+      </div>
+    </div>
+  </div>
+  <div id="ptBackdrop" role="dialog" aria-label="Parts Table">
+    <div id="ptModal">
+      <div class="ptHead">
+        <h3>Parts Table</h3>
+        <span class="ptMeta" id="ptSummary"></span>
+        <div class="ptCtrls">
+          <label id="ptScopeWrap" style="display:none;">Scope:
+            <select id="ptScope">
+              <option value="all">All pages</option>
+              <option value="page">Active page only</option>
+            </select>
+          </label>
+          <label title="Off by default for technical customer emails; turn on to include US List Price and Total columns"><input type="checkbox" id="ptShowPrices" /> Show US List Prices</label>
+        </div>
+        <button type="button" id="ptClose" aria-label="Close" style="background:transparent;border:0;color:#94A3B8;font-size:20px;cursor:pointer;padding:0 2px;">&times;</button>
+      </div>
+      <div class="ptBody">
+        <div id="ptWarn"></div>
+        <div id="ptPreviewCard"></div>
+      </div>
+      <div class="ptFoot">
+        <span class="ptNote" id="ptFootNote">Pasting into Outlook, Teams, Word or PowerPoint keeps the formatted table &amp; clickable links.</span>
+        <button type="button" id="ptCancel">Close</button>
+        <button type="button" id="ptXlsxBtn" title="Download full Excel Quote &amp; IO List (.xlsx)">Download .xlsx</button>
+        <button type="button" id="ptCopyMdBtn" title="Copy as Markdown table for Teams, GitHub or plain-text notes">Copy Markdown</button>
+        <button type="button" id="ptCopyHtmlBtn" class="primary" title="Copy formatted rich table with clickable ifm.com links for Outlook, Teams, Word or PowerPoint">Copy Table for Email / Teams</button>
       </div>
     </div>
   </div>
@@ -2563,7 +2622,7 @@
     inspPollTimer = setInterval(function () {
       if (!inspOpen || !ready || inspBusy) return;
       if (inspCard.contains(document.activeElement)) return;
-      if (document.getElementById("qbBackdrop").style.display === "flex" || pcBackdrop.style.display === "flex" || document.getElementById("bomBackdrop").style.display === "flex") return;
+      if (document.getElementById("qbBackdrop").style.display === "flex" || pcBackdrop.style.display === "flex" || document.getElementById("bomBackdrop").style.display === "flex" || document.getElementById("ptBackdrop").style.display === "flex") return;
       post({ action: "export", format: "json", allPages: 0, includeData: 0, compressed: 0, selection: 1, message: "insp-poll" });
     }, 750);
   }
@@ -3902,7 +3961,7 @@
   function runHelper(xml) {
     if (!helperOn || inspOpen) return;
     // don't pop up over Quick Build or Search Parts
-    if (document.getElementById("qbBackdrop").style.display === "flex" || document.getElementById("bomBackdrop").style.display === "flex" || partPanel.style.display === "flex") return;
+    if (document.getElementById("qbBackdrop").style.display === "flex" || document.getElementById("bomBackdrop").style.display === "flex" || document.getElementById("ptBackdrop").style.display === "flex" || partPanel.style.display === "flex") return;
     Promise.all([fetchCatalogIndex().catch(function () { return null; }), fetchCablesIndex().catch(function () { return null; })]).then(function (rs) {
       var cidx = rs[1];
       if (!helperOn || !cidx) return;
@@ -4254,6 +4313,9 @@
         var specPage = pendingQuickBuildSpec;
         pendingQuickBuildSpec = null;
         if (specPage) buildQuickDiagram(specPage, null, msg.xml);
+      } else if (pendingExportMode === "partstable") {
+        pendingExportMode = "quote";
+        openPartsTable(msg.xml);
       } else {
         handleExportedXml(msg.xml);
       }
@@ -4580,10 +4642,11 @@
     });
   }
 
-  function parseDiagramXml(xmlText) {
+  function parseDiagramXml(xmlText, onlyPageIdx) {
     var doc = new DOMParser().parseFromString(xmlText, "text/xml");
     var diagramNodes = doc.getElementsByTagName("diagram");
     var scopes = diagramNodes.length ? Array.prototype.slice.call(diagramNodes) : [doc];
+    if (onlyPageIdx != null && onlyPageIdx >= 0 && scopes[onlyPageIdx]) scopes = [scopes[onlyPageIdx]];
 
     var allPartLabels = [];
     var allDiscountCount = 0;
@@ -5129,6 +5192,282 @@
     if (!ready) { toast("Editor still loading, try again in a moment.", "error"); return; }
     pendingExportMode = "quote";
     post({ action: "export", format: "xml" });
+  });
+
+  // ---------------------------------------------------------------------
+  // Parts Table: preview Part #, Qty, Description & clickable ifm.com links
+  // (with optional US List Price & Total toggle) and 1-click Copy for Email / Teams / Word.
+  // ---------------------------------------------------------------------
+  var ptBackdrop = document.getElementById("ptBackdrop");
+  var ptXml = "", ptCurrentLines = [], ptCustomer = "", ptUnlabeled = [], ptHasDiscount = false;
+
+  function hasIfmProductPage(pn) {
+    var u = String(pn || "").toUpperCase().trim();
+    if (!/^[A-Z0-9]{4,8}$/.test(u)) return false;
+    if (/^(?:CONTROLLOGIX|ROCKWELL|SIEMENS|LOGO|SCHNEIDER|MODICON|M580|BMEP\w*|RUT240|RUT955|818405|818182|PAC3200|VFD|GASMETER|RTUGW)$/.test(u)) return false;
+    return true;
+  }
+  function fmtMoney(n) {
+    var v = Number(n);
+    if (!isFinite(v) || v <= 0) return "\u2014";
+    return "$" + v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+  function closePartsTable() { ptBackdrop.style.display = "none"; }
+  document.getElementById("ptClose").addEventListener("click", closePartsTable);
+  document.getElementById("ptCancel").addEventListener("click", closePartsTable);
+  ptBackdrop.addEventListener("click", function (ev) { if (ev.target === ptBackdrop) closePartsTable(); });
+  document.addEventListener("keydown", function (ev) {
+    if (ev.key === "Escape" && ptBackdrop.style.display === "flex") closePartsTable();
+  });
+
+  document.getElementById("btnPartsTable").addEventListener("click", function () {
+    if (!ready) { toast("Editor still loading, try again in a moment.", "error"); return; }
+    pendingExportMode = "partstable";
+    post({ action: "export", format: "xml" });
+  });
+
+  function openPartsTable(xml) {
+    ptXml = xml || "";
+    Promise.all([
+      fetchCatalogIndex().catch(function () { return null; }),
+      fetchCablesIndex().catch(function () { return null; }),
+      fetchPartsIndex().catch(function () { return null; })
+    ]).then(function (rs) {
+      var doc = new DOMParser().parseFromString(ptXml, "text/xml");
+      var pages = doc.getElementsByTagName("diagram");
+      var scopeWrap = document.getElementById("ptScopeWrap"), scopeSel = document.getElementById("ptScope");
+      if (pages.length > 1) {
+        scopeSel.options[0].textContent = "All " + pages.length + " pages";
+        scopeSel.options[1].textContent = "Active page (Page " + ((lastExportPage || 0) + 1) + ")";
+        scopeWrap.style.display = "inline-flex";
+      } else {
+        scopeSel.value = "all";
+        scopeWrap.style.display = "none";
+      }
+      refreshPartsTableData(rs[0], rs[1], rs[2]);
+    }).catch(function (e) {
+      toast("Could not build Parts Table: " + (e && e.message || e), "error", 6000);
+    });
+  }
+
+  function refreshPartsTableData(idx, cidx, pidx) {
+    var scopeVal = document.getElementById("ptScope").value;
+    var parsed;
+    try {
+      parsed = parseDiagramXml(ptXml, scopeVal === "page" ? (lastExportPage || 0) : null);
+    } catch (e) {
+      toast("Failed to read diagram: " + e.message, "error", 6000);
+      return;
+    }
+    if (!parsed.lines.length) {
+      closePartsTable();
+      toast("No part numbers found on the diagram yet — add parts or run Quick Build first.", "warn", 5000);
+      return;
+    }
+    enrichQuoteLines(parsed.lines, idx || catalogIndexCache, cidx || cablesCache, pidx || partsCache);
+    parsed.lines.sort(function (a, b) {
+      return a.partNumber.localeCompare(b.partNumber) || ((a.discountPercent || 0) - (b.discountPercent || 0));
+    });
+    ptCurrentLines = parsed.lines;
+    ptCustomer = parsed.customerName || "";
+    ptUnlabeled = parsed.unlabeledCables || [];
+    ptHasDiscount = ptCurrentLines.some(function (l) { return (l.discountPercent || 0) > 0; });
+    renderPartsTableModal();
+    ptBackdrop.style.display = "flex";
+  }
+
+  function buildPartsTableHtml(forClipboard) {
+    var showPrices = document.getElementById("ptShowPrices").checked;
+    var thSt = forClipboard ? ' style="background:#181E28;color:#FFFFFF;border:1px solid #181E28;border-bottom:2px solid #F28C28;padding:7px 10px;text-align:left;font-weight:700;white-space:nowrap;"' : "";
+    var thNumSt = forClipboard ? ' style="background:#181E28;color:#FFFFFF;border:1px solid #181E28;border-bottom:2px solid #F28C28;padding:7px 10px;text-align:right;font-weight:700;white-space:nowrap;"' : ' style="text-align:right;"';
+    var thCtrSt = forClipboard ? ' style="background:#181E28;color:#FFFFFF;border:1px solid #181E28;border-bottom:2px solid #F28C28;padding:7px 10px;text-align:center;font-weight:700;white-space:nowrap;"' : ' style="text-align:center;"';
+    var tdSt = forClipboard ? ' style="border:1px solid #CBD5E1;padding:6px 10px;color:#1E293B;vertical-align:top;"' : "";
+    var tdCtrSt = forClipboard ? ' style="border:1px solid #CBD5E1;padding:6px 10px;color:#1E293B;text-align:center;vertical-align:top;"' : ' style="text-align:center;"';
+    var tdNumSt = forClipboard ? ' style="border:1px solid #CBD5E1;padding:6px 10px;color:#1E293B;text-align:right;vertical-align:top;white-space:nowrap;"' : ' style="text-align:right;white-space:nowrap;"';
+    var tblOpen = forClipboard
+      ? '<table cellpadding="0" cellspacing="0" style="border-collapse:collapse;font-family:\'Segoe UI\',Arial,sans-serif;font-size:13px;color:#1E293B;">'
+      : "<table>";
+
+    var h = tblOpen + "<thead><tr>" +
+      "<th" + thSt + ">Part #</th>" +
+      "<th" + thCtrSt + ">Qty</th>" +
+      "<th" + thSt + ">Description</th>";
+    if (showPrices) {
+      h += "<th" + thNumSt + ">List Price</th>";
+      if (ptHasDiscount) h += "<th" + thNumSt + ">Disc.</th><th" + thNumSt + ">Unit Net</th>";
+      h += "<th" + thNumSt + ">Total</th>";
+    }
+    h += "<th" + thSt + ">Product Page</th></tr></thead><tbody>";
+
+    var grandTotal = 0, pricedCount = 0;
+    ptCurrentLines.forEach(function (l) {
+      var pn = l.partNumber;
+      var desc = l.desc || "";
+      var hasLink = hasIfmProductPage(pn);
+      var url = hasLink ? ("https://www.ifm.com/us/en/product/" + encodeURIComponent(pn)) : "";
+      var linkCell = hasLink
+        ? '<a href="' + htmlEsc(url) + '" target="_blank" rel="noopener"' + (forClipboard ? ' style="color:#0F62FE;text-decoration:none;font-weight:600;"' : "") + ">ifm.com/" + htmlEsc(pn) + (forClipboard ? "" : " \u2197") + "</a>"
+        : "\u2014";
+      var lp = Number(l.price) || 0;
+      var disc = Number(l.discountPercent) || 0;
+      var unitNet = lp > 0 ? lp * (1 - disc / 100) : 0;
+      var rowTot = unitNet > 0 ? unitNet * l.qty : 0;
+      if (rowTot > 0) { grandTotal += rowTot; pricedCount++; }
+
+      h += "<tr>" +
+        "<td" + tdSt + "><b>" + htmlEsc(pn) + "</b></td>" +
+        "<td" + tdCtrSt + ">" + l.qty + "</td>" +
+        "<td" + tdSt + ">" + htmlEsc(desc) + "</td>";
+      if (showPrices) {
+        h += "<td" + tdNumSt + ">" + (lp > 0 ? fmtMoney(lp) : "\u2014") + "</td>";
+        if (ptHasDiscount) {
+          h += "<td" + tdNumSt + ">" + (disc > 0 ? (fmtNum(disc) + "%") : "\u2014") + "</td>" +
+               "<td" + tdNumSt + ">" + (unitNet > 0 ? fmtMoney(unitNet) : "\u2014") + "</td>";
+        }
+        h += "<td" + tdNumSt + ">" + (rowTot > 0 ? fmtMoney(rowTot) : "\u2014") + "</td>";
+      }
+      h += "<td" + tdSt + ">" + linkCell + "</td></tr>";
+    });
+
+    if (showPrices && pricedCount > 0) {
+      var spanCols = ptHasDiscount ? 5 : 3;
+      var totTdL = forClipboard ? ' colspan="' + spanCols + '" style="border:1px solid #CBD5E1;border-top:2px solid #181E28;background:#F8FAFC;padding:7px 10px;text-align:right;font-weight:700;"' : ' colspan="' + spanCols + '" style="text-align:right;"';
+      var totTdV = forClipboard ? ' style="border:1px solid #CBD5E1;border-top:2px solid #181E28;background:#F8FAFC;padding:7px 10px;text-align:right;font-weight:700;white-space:nowrap;"' : ' style="text-align:right;white-space:nowrap;"';
+      var totTdR = forClipboard ? ' style="border:1px solid #CBD5E1;border-top:2px solid #181E28;background:#F8FAFC;padding:7px 10px;"' : "";
+      h += '<tr class="ptTotalRow"><td' + totTdL + ">Total" + (ptCustomer ? " (" + htmlEsc(ptCustomer) + ")" : "") + "</td><td" + totTdV + ">" + fmtMoney(grandTotal) + "</td><td" + totTdR + "></td></tr>";
+    }
+    h += "</tbody></table>";
+    return h;
+  }
+
+  function buildPartsTablePlain(asMarkdown) {
+    var showPrices = document.getElementById("ptShowPrices").checked;
+    var headers = ["Part #", "Qty", "Description"];
+    if (showPrices) {
+      headers.push("List Price");
+      if (ptHasDiscount) headers.push("Disc.", "Unit Net");
+      headers.push("Total");
+    }
+    headers.push("Product Page");
+    var rows = [], grandTotal = 0, pricedCount = 0;
+    ptCurrentLines.forEach(function (l) {
+      var pn = l.partNumber, desc = String(l.desc || "").replace(/\|/g, "/");
+      var hasLink = hasIfmProductPage(pn);
+      var url = hasLink ? ("https://www.ifm.com/us/en/product/" + encodeURIComponent(pn)) : "";
+      var lp = Number(l.price) || 0, disc = Number(l.discountPercent) || 0;
+      var unitNet = lp > 0 ? lp * (1 - disc / 100) : 0;
+      var rowTot = unitNet > 0 ? unitNet * l.qty : 0;
+      if (rowTot > 0) { grandTotal += rowTot; pricedCount++; }
+      var r = [asMarkdown ? ("**" + pn + "**") : pn, String(l.qty), desc];
+      if (showPrices) {
+        r.push(lp > 0 ? fmtMoney(lp) : "-");
+        if (ptHasDiscount) r.push(disc > 0 ? (fmtNum(disc) + "%") : "-", unitNet > 0 ? fmtMoney(unitNet) : "-");
+        r.push(rowTot > 0 ? fmtMoney(rowTot) : "-");
+      }
+      r.push(hasLink ? (asMarkdown ? ("[ifm.com/" + pn + "](" + url + ")") : url) : "-");
+      rows.push(r);
+    });
+    if (asMarkdown) {
+      var sep = headers.map(function (_, i) { return i === 1 ? ":---:" : (showPrices && i >= 3 && i < headers.length - 1 ? "---:" : "---"); });
+      var md = "| " + headers.join(" | ") + " |\n| " + sep.join(" | ") + " |\n" +
+        rows.map(function (r) { return "| " + r.join(" | ") + " |"; }).join("\n");
+      if (showPrices && pricedCount > 0) {
+        var totRow = headers.map(function () { return ""; });
+        totRow[0] = "**Total**";
+        totRow[headers.length - 2] = "**" + fmtMoney(grandTotal) + "**";
+        md += "\n| " + totRow.join(" | ") + " |";
+      }
+      return md;
+    }
+    var tsv = headers.join("\t") + "\n" + rows.map(function (r) { return r.join("\t"); }).join("\n");
+    if (showPrices && pricedCount > 0) tsv += "\nTotal\t\t" + fmtMoney(grandTotal);
+    return tsv;
+  }
+
+  function renderPartsTableModal() {
+    var totalPcs = ptCurrentLines.reduce(function (s, l) { return s + (l.qty || 0); }, 0);
+    document.getElementById("ptSummary").textContent =
+      ptCurrentLines.length + " line item" + (ptCurrentLines.length === 1 ? "" : "s") + " \u00B7 " + totalPcs + " pcs" +
+      (ptCustomer ? " \u00B7 " + ptCustomer : "");
+    var warnEl = document.getElementById("ptWarn");
+    if (ptUnlabeled.length) {
+      warnEl.textContent = cableWarning(ptUnlabeled);
+      warnEl.style.display = "block";
+    } else {
+      warnEl.style.display = "none";
+    }
+    document.getElementById("ptPreviewCard").innerHTML = buildPartsTableHtml(false);
+  }
+
+  document.getElementById("ptShowPrices").addEventListener("change", renderPartsTableModal);
+  document.getElementById("ptScope").addEventListener("change", function () {
+    refreshPartsTableData(catalogIndexCache, cablesCache, partsCache);
+  });
+  document.getElementById("ptXlsxBtn").addEventListener("click", function () {
+    var x = ptXml;
+    closePartsTable();
+    if (x) handleExportedXml(x);
+  });
+
+  function copyRichHtmlWithFallback(htmlStr, plainStr, doneLabel, btnEl, origLabel) {
+    function finishOk() {
+      if (btnEl) {
+        btnEl.textContent = "\u2713 Copied!";
+        setTimeout(function () { btnEl.textContent = origLabel; }, 1800);
+      }
+      toast(doneLabel, "success", 3200);
+    }
+    function execFallback() {
+      var host = document.createElement("div");
+      host.contentEditable = "true";
+      host.style.cssText = "position:fixed;left:-9999px;top:0;opacity:0;background:#fff;color:#000;";
+      host.innerHTML = htmlStr;
+      document.body.appendChild(host);
+      var range = document.createRange();
+      range.selectNodeContents(host);
+      var sel = window.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(range);
+      var ok = false;
+      try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+      sel.removeAllRanges();
+      document.body.removeChild(host);
+      if (ok) finishOk();
+      else toast("Clipboard copy was blocked by the browser.", "error", 4000);
+    }
+    if (navigator.clipboard && typeof window.ClipboardItem === "function" && navigator.clipboard.write) {
+      var item = new ClipboardItem({
+        "text/html": new Blob([htmlStr], { type: "text/html" }),
+        "text/plain": new Blob([plainStr], { type: "text/plain" })
+      });
+      navigator.clipboard.write([item]).then(finishOk, execFallback);
+    } else {
+      execFallback();
+    }
+  }
+
+  document.getElementById("ptCopyHtmlBtn").addEventListener("click", function () {
+    var htmlStr = buildPartsTableHtml(true);
+    var plainStr = buildPartsTablePlain(false);
+    copyRichHtmlWithFallback(htmlStr, plainStr, "Copied formatted Parts Table (" + ptCurrentLines.length + " items) \u2014 paste into Outlook, Teams, Word or PowerPoint.", this, "Copy Table for Email / Teams");
+  });
+
+  document.getElementById("ptCopyMdBtn").addEventListener("click", function () {
+    var mdStr = buildPartsTablePlain(true), btn = this;
+    function mdOk() {
+      btn.textContent = "\u2713 Copied!";
+      setTimeout(function () { btn.textContent = "Copy Markdown"; }, 1800);
+      toast("Copied Markdown Parts Table (" + ptCurrentLines.length + " items).", "success", 3000);
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(mdStr).then(mdOk, function () {
+        var ta = document.createElement("textarea");
+        ta.value = mdStr; ta.style.cssText = "position:fixed;left:-9999px;top:0;";
+        document.body.appendChild(ta); ta.select();
+        try { document.execCommand("copy"); mdOk(); } catch (e) {}
+        document.body.removeChild(ta);
+      });
+    }
   });
 
   document.getElementById("btnAutoWire").addEventListener("click", function () {
@@ -7402,8 +7741,8 @@
     id: ((document.getElementById("appVersion") || {}).textContent || "").trim() || "v0",
     anchor: "btnQuickBuild",
     html: "<b>What's new (" + (((document.getElementById("appVersion") || {}).textContent || "").trim() || "latest") + "):</b> " +
-      "<b>Pin-level Splitter &amp; Y-Cable Intelligence</b> — type <code>IF6123+IF6123 @ </code> in Quick Build for pin-matched splitters/Y-cables (Socket A = pin 4, Socket B = pin 2, M8 vs M12, 4-wire complementary bridge-short guard &amp; 4/5-pin trunk checks); " +
-      "plus the <b>draggable Part &amp; Cable Inspector (Alt+E)</b> with live pinout badges &amp; 1-click variant/env swaps."
+      "<b>Parts Table</b> — 1-click customer-ready parts table with descriptions, clickable <code>ifm.com</code> links &amp; optional US list prices for Email, Teams or Word; " +
+      "plus <b>Pin-level Splitter &amp; Y-Cable Intelligence</b> and the <b>Part &amp; Cable Inspector (Alt+E)</b>."
   };
   (function () {
     var tip = document.getElementById("qbTip"), btn = document.getElementById(WHATS_NEW.anchor || "btnQuickBuild"), seen = "";
