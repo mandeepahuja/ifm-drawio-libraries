@@ -50,6 +50,10 @@ To refresh it, or to add a part:
 
 A part is never given a coding or a port the datasheet does not list.
 
+## Splitter & Y-cable pin table (`splitters-table.json`)
+
+[`splitters-table.json`](splitters-table.json) maps all **161** ifm splitters, Y-cables, power distribution blocks, and inline taps (compiled by [`tools/library-rebuild/build_splitters_table.py`](tools/library-rebuild/build_splitters_table.py) from their verified `ifm.com` `AN_i_*` connection schematics) down to individual copper pins (`dual` `C4→A4, C2→B4`, `dual_led` PNP indicator LEDs, `dual_bridge` pins `2+4` bridged, `dual_nc` NC-only pin `2`, `dual_passA`, `dual_valve`, `dual_leads`, plus non-dual `or_parallel`, `and_series`, `safety_series`, `loop_2w` 2-wire loop, `power_inj`, `iol_tap`/`pni_tap`, and mobile `deutsch`/`amp_mobile`/`hfm_rf` connectors). The engine (`evalSplitter` + directional `Socket A = pin 4, Socket B = pin 2` port placement in `diagram-engine.js`) and page use it across Quick Build (`DevA+DevB @ ` recommends pin-matched splitters & Y-cables; `| ` enforces 4/5-pin trunk cables), Pick Cables / Auto Pick Cables, Check Drawing, and the draggable `Inspect` card (`Alt+E`, showing pinout badges and pin-compatible splitter swaps). Guard: `python tools/scenarios/check_splitters_pins.py [page]` and `node tools/layout-preview/ports_suite.js`.
+
 ## Wiring quality (loops, hops)
 
 A cable that has to cross another is drawn with a small **hop** (`jumpStyle=arc` on every cable), so one crossing is a small blemish, not a fault; what makes a diagram look untidy is a cable that goes round a device, back over itself or round the whole drawing. The layout planner scores both: a crossing costs 900, a **loop** (how far a cable strays more than 40 px outside the box between its two ends) 20 per pixel, a **detour** (length beyond the straight rectilinear distance) 2 per pixel and every bend beyond three 40, and the final pick between layouts may only prefer a more compact drawing over a tidier one when it is as tidy (`score` in `diagram-engine-v2.js`; the weights are `setTune`).

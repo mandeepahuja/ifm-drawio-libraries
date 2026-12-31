@@ -357,5 +357,58 @@ const has = (r, re) => r.warnings.some((w) => re.test(w));
   const pl = E.routes(r)[0], minX = Math.min(...pl.map((p) => p.x));
   check("DN4217 + AL1590: a gap between supply and master, no loop round the supply", mn.x - (pn.x + pn.w) >= 60 && minX >= pn.x + pn.w * 0.5 && r.score.loops === 0, `gap ${mn.x - pn.x - pn.w}, route min x ${minX}, loops ${r.score.loops}`);
 }
+// Pin-level splitter & Y-cable rules (splitters-table.json + evalSplitter + directional Socket A/B port placement)
+{
+  const ST = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "..", "splitters-table.json"), "utf8")).p;
+  E.setSplitterTable(ST);
+  const meta = {
+    isM8: (pn) => pn === "IE5456",
+    isDualOut: (pn) => pn === "O5D100" || pn === "OMH551",
+    isNcOnly: (pn) => pn === "IFM215",
+    requireSocket: true
+  };
+  check("splitters-table loaded (161 SKUs)", Object.keys(ST).length >= 160 && E.splitterPinSpec("EBC113").top === "dual", `${Object.keys(ST).length} SKUs`);
+  // 1. Standard dual (EBC113 / EVC431) on AL2301 hub with 2x IF6123 -> clean
+  let ev = E.evalSplitter("EBC113", "AL2301", 0, ["IF6123", "IF6123"], meta);
+  check("EBC113 on AL2301 (2x IF6123): clean", ev.ok && !ev.fatal && ev.warnings.length === 0, ev.warnings.join(" | "));
+  // 2. Bridged 2+4 (EBF007 / EBC114): safe for single configurable IF6123, fatal short for 4-wire complementary O5D100 / dual-out OMH551
+  ev = E.evalSplitter("EBF007", "AL2301", 0, ["IF6123", "IF6123"], meta);
+  check("EBF007 (bridged 2+4) with configurable IF6123: clean", ev.ok && !ev.fatal, ev.warnings.join(" | "));
+  ev = E.evalSplitter("EBC114", "AL2301", 0, ["O5D100", "IF6123"], meta);
+  check("EBC114 (bridged 2+4) with complementary O5D100: fatal short warning", ev.fatal && /bridges pins 2 and 4.*O5D100/.test(ev.warnings[0] || ""), ev.warnings.join(" | "));
+  // 3. NC-only pin-2 splitter (EBC117): refuses pin-4 NO sensors, accepts NC-only IFM215
+  ev = E.evalSplitter("EBC117", "AL2301", 0, ["IF6123", "IF6123"], meta);
+  check("EBC117 (NC pin 2 only) with IF6123: fatal", ev.fatal && /wires only pin 2/.test(ev.warnings[0] || ""), ev.warnings.join(" | "));
+  ev = E.evalSplitter("EBC117", "AL2301", 0, ["IFM215", "IFM215"], meta);
+  check("EBC117 (NC pin 2 only) with 2x IFM215: clean", ev.ok && !ev.fatal, ev.warnings.join(" | "));
+  // 4. PNP LED Y-cable (EVC682): clean on AL2301 hub (Scenario #7), warns on IO-Link master when Leg A is IO-Link
+  ev = E.evalSplitter("EVC682", "AL2301", 0, ["IF6123", "IF6123"], meta);
+  check("EVC682 (PNP LED) on AL2301 hub: clean", ev.ok && !ev.fatal, ev.warnings.join(" | "));
+  ev = E.evalSplitter("EVC682", "AL1422", 4, ["PN2094", "DI"], meta);
+  check("EVC682 (PNP LED) on AL1422 with IO-Link PN2094: warns", !ev.ok && /PNP indicator LEDs/.test(ev.warnings.join(" ")), ev.warnings.join(" | "));
+  // 5. Non-dual topologies rejected for 2-channel splitting (EBC162 2-wire loop, EBC116 OR, EBC118 AND, EVCA04 safety cascade)
+  check("EBC162 (2-wire loop): fatal", E.evalSplitter("EBC162", "AL2301", 0, ["IF6123", "IF6123"], meta).fatal);
+  check("EBC116 (logic OR parallel): fatal", E.evalSplitter("EBC116", "AL2301", 0, ["IF6123", "IF6123"], meta).fatal);
+  check("EBC118 (logic AND series): fatal", E.evalSplitter("EBC118", "AL2301", 0, ["IF6123", "IF6123"], meta).fatal);
+  check("EVCA04 (safety OSSD cascade): fatal", E.evalSplitter("EVCA04", "AL2301", 0, ["IF6123", "IF6123"], meta).fatal);
+  // 6. M8 vs M12 socket check (EBC112 M12->2xM8)
+  check("EBC112 (M8 sockets) with M12 IF6123: fatal", E.evalSplitter("EBC112", "AL2301", 0, ["IF6123", "IF6123"], meta).fatal);
+  check("EBC112 (M8 sockets) with 2x M8 IE5456: clean", E.evalSplitter("EBC112", "AL2301", 0, ["IE5456", "IE5456"], meta).ok);
+  // 7. IO-Link on Socket B (pin 2 has no IO-Link C/Q transceiver): warns that Leg B runs SIO-only
+  ev = E.evalSplitter("EBC113", "AL1422", 4, ["PN2094", "SM6020"], meta);
+  check("EBC113 on AL1422 X5 with 2x IO-Link sensors: warns Socket B is SIO-only", !ev.fatal && /Socket B routes to pin 2.*no IO-Link/.test(ev.warnings.join(" ")), ev.warnings.join(" | "));
+  // 8. Directional Socket A (pin 4) vs Socket B (pin 2) port placement on AL1422 (X1-X4: pin 4 IOL/DI/DO, pin 2 DO; X5-X8: pin 4 IOL/DI/DO, pin 2 DI)
+  const mA = n("AL1422", "master"), spA = n("EBC113", "sensor", { masterId: mA.id });
+  const rA = plan([n("CONTROLLOGIX", "plc"), n("DN4012", "psu"), mA, spA, Object.assign(n("PN2094", "sensor"), { viaId: spA.id }), Object.assign(dig("DO"), { viaId: spA.id })]);
+  const placedA = rA.nodes.find((x) => x.id === spA.id);
+  check("Directional EBC113(PN2094, DO) on AL1422 -> lands on X1 (Class B: pin 4 IOL, pin 2 DO)", placedA.portNo === 1 && rA.warnings.length === 0, `X${placedA.portNo} warns=${rA.warnings.join("|")}`);
+  const mB = n("AL1422", "master"), spB = n("EBC113", "sensor", { masterId: mB.id });
+  const rB = plan([n("CONTROLLOGIX", "plc"), n("DN4012", "psu"), mB, spB, Object.assign(dig("DO"), { viaId: spB.id }), Object.assign(n("IF6123", "sensor"), { viaId: spB.id })]);
+  const placedB = rB.nodes.find((x) => x.id === spB.id);
+  check("Directional EBC113(DO, IF6123) on AL1422 -> skips X1-X4 (pin 2 is DO only), lands on X5 (pin 4 DO, pin 2 DI)", placedB.portNo === 5 && rB.warnings.length === 0, `X${placedB.portNo} warns=${rB.warnings.join("|")}`);
+  const mC = n("AL1422", "master"), spC = n("EBC113", "sensor", { masterId: mC.id, portNo: 1 });
+  const rC = plan([n("CONTROLLOGIX", "plc"), n("DN4012", "psu"), mC, spC, Object.assign(dig("DO"), { viaId: spC.id }), Object.assign(n("IF6123", "sensor"), { viaId: spC.id })]);
+  check("Directional EBC113(DO, IF6123) forced onto AL1422 X1 -> warns & suggests swapping Leg A and Leg B", has(rC, /Swap Leg A and Leg B/), rC.warnings.join(" | "));
+}
 console.log(failed ? `\n${failed} failed` : "\nall passed");
 process.exit(failed ? 1 : 0);

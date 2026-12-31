@@ -1,0 +1,220 @@
+"""Purpose: Verify pin-level splitter & Y-cable recommendations, 4/5-pin trunk selection, Check Drawing pinout validation, and Inspect card splitter pinout/swap UX.
+Tested: desk
+On: Windows, Microsoft Edge via Playwright against live embed.diagrams.net, Python 3.11, 2026-12-30
+Tests: tools/scenarios/check_splitters_pins.py
+Source: own work (splitters-table.json, diagram-engine-v2.js / diagram-engine.js, quote-editor-beta.html / quote-editor.html)
+Limits: requires internet access for embed.diagrams.net iframe
+"""
+import sys
+from pathlib import Path
+from urllib.parse import unquote, urlparse
+
+from playwright.sync_api import sync_playwright
+
+REPO = Path(__file__).resolve().parents[2]
+PAGE = sys.argv[1] if len(sys.argv) > 1 else "quote-editor.html"
+HOST = "mandeepahuja.github.io"
+bad = 0
+
+
+def check(name, ok, info=""):
+    global bad
+    bad += not ok
+    print(("OK   " if ok else "FAIL ") + name + (f"   {info}" if info and not ok else ""))
+
+
+with sync_playwright() as pw:
+    br = pw.chromium.launch(channel="msedge", headless=False)
+    pg = br.new_page(viewport={"width": 1440, "height": 900})
+
+    def local(route):
+        u = urlparse(route.request.url)
+        n = Path(unquote(u.path)).name
+        if u.netloc == "media.ifm.com":
+            return route.abort()
+        if u.netloc == HOST and n == PAGE:
+            b = (REPO / n).read_text("utf-8")
+            b = b.replace("  function hideToast()",
+                          "  window.__post = function (m) { post(m); };\n  function hideToast()", 1)
+            b = b.replace("if (evt.origin !== editorOrigin) return;",
+                          "if (evt.origin !== editorOrigin) return; "
+                          "try { var __m = JSON.parse(evt.data); "
+                          "if (__m.event === 'load') window.__loads = (window.__loads || 0) + 1; "
+                          "if (window.__probe && __m.event === 'export' && __m.format === 'xml') { window.__exp = __m.xml; return; } } catch (e) {}", 1)
+            return route.fulfill(body=b, content_type="text/html")
+        if u.netloc == HOST and n and (REPO / n).is_file():
+            return route.fulfill(path=REPO / n, headers={"access-control-allow-origin": "*"})
+        route.continue_()
+
+    pg.route("**/*", local)
+    pg.add_init_script("try { localStorage.setItem('ifm_whatsnew_seen', 'x'); } catch (e) {}")
+    pg.goto(f"https://{HOST}/ifm-drawio-libraries/{PAGE}")
+    pg.wait_for_function("window.__loads >= 1", timeout=90000)
+    pg.wait_for_timeout(600)
+
+    def export_xml():
+        pg.evaluate("window.__probe = true; window.__exp = null; window.__post({ action: 'export', format: 'xml' })")
+        pg.wait_for_function("window.__exp", timeout=20000)
+        x = pg.evaluate("window.__exp")
+        pg.evaluate("window.__probe = false")
+        return x
+
+    def suggest_vals(master_txt, sensors_txt):
+        pg.fill("#qbMaster", master_txt)
+        pg.fill("#qbSensors", "")
+        pg.focus("#qbSensors")
+        pg.evaluate(
+            """(val) => {
+                const el = document.getElementById('qbSensors');
+                el.value = val;
+                el.selectionStart = el.selectionEnd = val.length;
+                el.dispatchEvent(new Event('input', { bubbles: true }));
+            }""",
+            sensors_txt,
+        )
+        pg.wait_for_timeout(450)
+        return pg.evaluate(
+            """() => ({
+                shown: document.getElementById('qbSuggest').style.display === 'block',
+                head: (document.querySelector('#qbSuggest .sh') || {}).textContent || '',
+                vals: Array.from(document.querySelectorAll('#qbSuggest .sp')).map(x => x.textContent.trim()),
+                descs: Array.from(document.querySelectorAll('#qbSuggest .sd')).map(x => x.textContent.trim())
+            })"""
+        )
+
+    # 1. Open Quick Build and wait for catalogs + splitters-table.json
+    pg.click("#btnQuickBuild")
+    pg.fill("#qbPlc", "CONTROLLOGIX")
+    pg.fill("#qbPsu", "DN4012")
+    pg.fill("#qbMaster", "AL1422")
+    pg.fill("#qbSensors", "PN2094")
+    pg.wait_for_timeout(900)
+
+    # 1a. M12 dual pair on hub: recommends pin-matched splitters/Y-cables with pinout tags, excludes 2-wire/OR/AND/M8/single cables
+    s1 = suggest_vals("AL1422", "AL2301(IF6123+IF6123 @ ")
+    check("IF6123+IF6123 @ suggests EBC113/EBC115 with pinout", s1["shown"] and "EBC113" in s1["vals"] and any("C4" in d for d in s1["descs"]), str(s1))
+    bad_skus = {"EBC162", "EBC116", "EBC118", "EVCA04", "EBC112", "EVC013", "EVC042"}
+    check("IF6123+IF6123 @ excludes 2-wire/OR/AND/M8/single patchcords", not (bad_skus & set(s1["vals"])), str(s1["vals"]))
+
+    # 1b. M8 sensor pair: recommends M12->2xM8 splitters (EBC112 / EBF012 / EVT338) and excludes M12-socket EBC113
+    s_m8 = suggest_vals("AL1422", "AL2301(IE5456+IE5456 @ ")
+    check("IE5456+IE5456 (M8) @ suggests EBC112/EBF012 and excludes M12 EBC113", "EBC112" in s_m8["vals"] and "EBC113" not in s_m8["vals"], str(s_m8["vals"]))
+
+    # 1c. 4-wire complementary sensor pair (O5D100): excludes bridged 2+4 splitters (EBC114, EBF007, EVC510)
+    s_comp = suggest_vals("AL1422", "AL2301(O5D100+O5D100 @ ")
+    check("O5D100+O5D100 (complementary) @ excludes bridged EBC114/EBF007",
+          "EBC113" in s_comp["vals"] and "EBC114" not in s_comp["vals"] and "EBF007" not in s_comp["vals"], str(s_comp["vals"]))
+
+    # 1d. NC-only pin-2 sensor pair (IFM215): ranks EBC117 / EBF010 / EBT010 at top
+    s_nc = suggest_vals("AL1422", "AL2301(IFM215+IFM215 @ ")
+    check("IFM215+IFM215 (NC pin 2) @ ranks EBC117 at top", len(s_nc["vals"]) > 0 and s_nc["vals"][0] in ("EBC117", "EBF010", "EBT010"), str(s_nc["vals"]))
+
+    # 1e. Washdown master (AL1423): ranks washdown EBF006 / EVF* first
+    s_wd = suggest_vals("AL1423", "IF6123+IF6123 @ ")
+    check("Washdown AL1423: IF6123+IF6123 @ ranks washdown EBF006/EVF first", len(s_wd["vals"]) > 0 and (s_wd["vals"][0].startswith("EBF") or s_wd["vals"][0].startswith("EVF")), str(s_wd["vals"]))
+
+    # 1f. Splitter trunk cable after '|': excludes 3-pin EVC042/EVC043, suggests 4/5-pin patchcords
+    s_trk = suggest_vals("AL1422", "AL2301(IF6123+IF6123 @ EBC113 | EVC0")
+    check("Splitter trunk '| EVC0' suggests 4-pin EVC013 and excludes 3-pin EVC042/EVC043",
+          "EVC013" in s_trk["vals"] and "EVC042" not in s_trk["vals"] and "EVC043" not in s_trk["vals"], str(s_trk["vals"]))
+    s_trk2 = suggest_vals("AL1422", "AL2301(IF6123+IF6123 @ EBC113 | ")
+    check("Splitter trunk '| ' suggests 4/5-pin EVC013", "EVC013" in s_trk2["vals"], str(s_trk2["vals"]))
+
+    # 2. Validation warnings in Quick Build preview
+    def preview_warns(sensors_txt):
+        pg.fill("#qbMaster", "AL1422")
+        pg.fill("#qbSensors", sensors_txt)
+        pg.wait_for_timeout(650)
+        return pg.evaluate("() => (document.getElementById('qbPreview') || {}).innerText || ''")
+
+    w_bridge = preview_warns("AL2301(O5D100+IF6123 @ EBC114)")
+    check("Preview warns on complementary O5D100 + bridged EBC114", "bridges pins 2 and 4" in w_bridge and "O5D100" in w_bridge, w_bridge[-300:])
+
+    w_nc = preview_warns("AL2301(IF6123+IF6123 @ EBC117)")
+    check("Preview warns on standard NO sensor + NC-only EBC117", "wires only pin 2" in w_nc, w_nc[-300:])
+
+    w_3p = preview_warns("AL2301(EBC113(IF6123, IF6123) @ EVC043)")
+    check("Preview warns on 3-pin trunk cable EVC043 feeding EBC113", "3-pin cable" in w_3p and "Socket B" in w_3p, w_3p[-300:])
+
+    # Scenario #7 must remain 100% clean (0 warnings)
+    w_sc7 = preview_warns("AL1422(AL2301(2x IF6123+IF6123 @ EBC113, IF6123+IF6123 @ EBF007, IF6123+IF6123 @ EVC682, EBT006(IF6123, IF6123) @ EVC108), PN2094)")
+    check("Scenario #7 splitters & Y-cables stay 100% warning-free", "bridges pins" not in w_sc7 and "cannot carry" not in w_sc7 and "PNP indicator" not in w_sc7, w_sc7[-300:])
+
+    # 3. Build a diagram with unlabelled EBC113(IF6123, IF6123) on AL2301, test Auto Pick Cables + Inspect Card (Part & Cable modes)
+    prev_l = pg.evaluate("window.__loads")
+    pg.fill("#qbPlc", "CONTROLLOGIX")
+    pg.fill("#qbPsu", "DN4012")
+    pg.fill("#qbMaster", "AL1422")
+    pg.fill("#qbSensors", "AL2301(EBC113(IF6123, IF6123))")
+    pg.wait_for_timeout(600)
+    pg.click("#qbBuild")
+    pg.wait_for_function("window.__loads > %d" % prev_l, timeout=60000)
+    pg.wait_for_timeout(900)
+
+    # Run Auto Pick Cables: trunk AL2301 <-> EBC113 must receive a 4/5-pin patchcord (never 3-pin EVC042/EVC043)
+    prev_l = pg.evaluate("window.__loads")
+    pg.click("#btnPickCables")
+    pg.wait_for_selector("#pcBackdrop[style*='flex']", timeout=10000)
+    trunk_title = pg.evaluate("() => (document.getElementById('pcList') || {}).innerText || ''")
+    check("Pick Cables labels AL2301 <-> EBC113 as 4/5-pin splitter trunk", "Splitter trunk cable" in trunk_title and "4/5-pin" in trunk_title, trunk_title[:300])
+    pg.click("#pcClose")
+    pg.click("#btnAutoPickCables")
+    pg.wait_for_function("window.__loads > %d" % prev_l, timeout=30000)
+    pg.wait_for_timeout(800)
+    xml_after = export_xml()
+    check("Auto Pick Cables stamps 4-pin EVC013 (not 3-pin EVC043)", "EVC013" in xml_after and "EVC043" not in xml_after, "")
+
+    # Check Drawing on clean auto-picked splitter diagram -> no problems found
+    pg.click("#btnCheck")
+    pg.wait_for_timeout(1200)
+    toast_txt = pg.inner_text("#toast")
+    check("Check Drawing passes cleanly on EBC113 + 4-pin trunk", "no problems found" in toast_txt, toast_txt)
+
+    # 4. Open draggable Inspect card on EBC113 -> verify Pinout badge, $32.80 price, and pin-compatible splitter Swap list
+    fr = next(f for f in pg.frames if "diagrams.net" in f.url)
+    fr.click("text=EBC113")
+    pg.wait_for_timeout(300)
+    fr.press("body", "Alt+e")
+    pg.wait_for_selector("#inspCard[style*='block']", timeout=10000)
+    pg.wait_for_timeout(400)
+    insp_pn = pg.inner_text("#inspPn").strip()
+    insp_spec = pg.inner_text("#inspSpec").strip()
+    insp_price = pg.inner_text("#inspPrice").strip()
+    swap_opts = pg.evaluate("() => Array.from(document.querySelectorAll('#inspSwapSel option')).map(o => o.value)")
+    check("Inspect Part on EBC113 shows Pinout badge + $32.80 price",
+          insp_pn == "EBC113" and "Pinout:" in insp_spec and "C4" in insp_spec and insp_price == "$32.80",
+          f"pn={insp_pn} spec={insp_spec} price={insp_price}")
+    check("Inspect Swap list includes EBF006/EBT006/EBC115 and excludes EBC162/EBC116/EBC118/EBC112",
+          "EBF006" in swap_opts and "EBC115" in swap_opts and not ({"EBC162", "EBC116", "EBC118", "EBC112"} & set(swap_opts)),
+          str(swap_opts))
+
+    # Swap EBC113 -> EBF006 in place via Inspect card
+    prev_l = pg.evaluate("window.__loads")
+    pg.select_option("#inspSwapSel", "EBF006")
+    pg.click("#inspSwapBtn")
+    pg.wait_for_function("window.__loads > %d" % prev_l, timeout=30000)
+    pg.wait_for_timeout(600)
+    check("Inspect Swap updates EBC113 -> EBF006 with Washdown + Pinout badges",
+          pg.inner_text("#inspPn").strip() == "EBF006" and "Washdown" in pg.inner_text("#inspSpec") and "Pinout:" in pg.inner_text("#inspSpec"),
+          pg.inner_text("#inspSpec"))
+
+    # Switch Inspect to the trunk cable by clicking its label on the canvas and cycle edges until the splitter trunk is active
+    fr.click("text=EVC013 >> nth=0")
+    pg.wait_for_selector("#inspCabBody[style*='flex']", timeout=10000)
+    for _ in range(8):
+        if "Splitter trunk cable" in pg.inner_text("#inspCabTitle"):
+            break
+        pg.click("#inspNext")
+        pg.wait_for_timeout(150)
+    check("Inspect Cable mode opens on AL2301 <-> EBF006 splitter trunk", "Splitter trunk cable" in pg.inner_text("#inspCabTitle"), pg.inner_text("#inspCabTitle"))
+    pg.fill("#inspCabInput", "EVC043")
+    pg.dispatch_event("#inspCabInput", "input")
+    pg.wait_for_timeout(200)
+    cab_hint = pg.inner_text("#inspCabHint")
+    check("Cable Inspector flags 3-pin EVC043 on splitter trunk (pin 2 unwired)",
+          "3-pin" in cab_hint and "Socket B" in cab_hint, cab_hint)
+
+    br.close()
+
+print(f"\n{'ALL PASSED' if not bad else f'{bad} FAILED'}")
+sys.exit(1 if bad else 0)

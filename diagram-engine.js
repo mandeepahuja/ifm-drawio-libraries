@@ -56,20 +56,23 @@
       .replace(/\r/g, "");
     var lines = s.split("\n").map(function (x) { return x.replace(/\s+/g, " ").trim(); }).filter(Boolean);
     if (!lines.length) return { pn: "", tag: "" };
-    var first = lines[0], rest = lines.slice(1).join(" Â· ");
-    var dm = first.match(/^([A-Za-z0-9!+\-]{2,20})\s+(?:[-â€“â€”:]\s+)(.+)$/);
+    var first = lines[0], rest = lines.slice(1).join(" · ");
+    var dm = first.match(/^([A-Za-z0-9!+\-]{2,20})\s+(?:[-–—:]\s+)(.+)$/);
     if (dm && !/^(CONTROLLOGIX|ROCKWELL|SIEMENS|MODICON|SCHNEIDER|EDGE)/i.test(dm[1])) {
       first = dm[1].trim();
-      rest = rest ? (dm[2].trim() + " Â· " + rest) : dm[2].trim();
+      rest = rest ? (dm[2].trim() + " · " + rest) : dm[2].trim();
     }
     return { pn: first, tag: rest };
   }
 
   var PT = {};
+  var ST = {};
   var CLASS_B = {};
   function setPortTable(t) { PT = t || {}; }
+  function setSplitterTable(t) { ST = t || {}; }
   function setClassB(m) { CLASS_B = m || {}; }
   function tableFor(label) { return PT[splitDevLabel(label).pn.toUpperCase().replace(/\s+/g, "")] || null; }
+  function splitterPinSpec(label) { return ST[splitDevLabel(label).pn.toUpperCase().replace(/\s+/g, "")] || null; }
   function needsClassB(label) {
     var u = splitDevLabel(label).pn.toUpperCase().replace(/\s+/g, "");
     var t = PT[u];
@@ -127,6 +130,176 @@
   }
   function sigSplitter(label) { var r = splitterInfo(label); return r && r.kind === "s" ? r : null; }
   function isYCable(label) { return !!YCABLE[String(label || "").toUpperCase().replace(/\s+/g, "")]; }
+
+  // Pin-level evaluation of a splitter or Y-cable against its upstream master/hub port and downstream devices [Leg A, Leg B].
+  function portPinMapAt(T, portIdx0) {
+    var G = T && T.io && T.io.g, c = 0;
+    if (!G) return null;
+    for (var g = 0; g < G.length; g++) {
+      c += G[g].n;
+      if (portIdx0 < c) return G[g].p || null;
+    }
+    return null;
+  }
+  function devSigOnLeg(lbl, onIolMaster, allowIol) {
+    var u = splitDevLabel(lbl).pn.toUpperCase().replace(/\s+/g, "");
+    if (!u) return "IN";
+    if (/^(DI|DO|AI|AO)$/.test(u)) return u;
+    if (/^(DI|DO|AI|AO)\+/.test(u)) return u.split("+")[0];
+    if (onIolMaster && allowIol && isIoLinkDevice(u)) return "IOL";
+    return "IN";
+  }
+  function evalSplitter(sku, parentLabel, portIdx0, devLabels, meta) {
+    var u = splitDevLabel(sku).pn.toUpperCase().replace(/\s+/g, "");
+    var sp = ST[u] || null;
+    var res = { ok: true, fatal: false, warnings: [], spec: sp, pinSummary: sp ? sp.d : "" };
+    if (!sp) return res;
+    meta = meta || {};
+    var devs = (devLabels || []).map(function (d) { return splitDevLabel(d).pn.toUpperCase().replace(/\s+/g, ""); }).filter(Boolean);
+    var pLbl = splitDevLabel(parentLabel || "").pn.toUpperCase().replace(/\s+/g, "");
+    var T = pLbl ? (PT[pLbl] || null) : null;
+    var portSz = (T && T.io && T.io.size) ? T.io.size : (T && (T.terminals || (T.io && T.io.c === "terminal")) ? "terminal" : "M12");
+    function fail(msg) { res.ok = false; res.fatal = true; if (res.warnings.indexOf(msg) < 0) res.warnings.push(msg); }
+    function warn(msg) { res.ok = false; if (res.warnings.indexOf(msg) < 0) res.warnings.push(msg); }
+
+    // 1. Electrical topology checks for 1-port-to-2-devices splitting
+    var top = sp.top;
+    if (top === "loop_2w") {
+      fail(u + " is a 2-wire loop splitter (only pins 1 & 3 are wired on sockets A and B; pin 4 is unconnected). 3-wire/4-wire sensors and outputs will not work — use EBC113 or EBC115.");
+      return res;
+    }
+    if (top === "or_parallel") {
+      fail(u + " is a 1:1 parallel (logic OR) splitter: Sockets A and B both tie onto pin 4 (1 shared input), not pin 4 + pin 2. For two independent channels, use EBC113 or EVC431.");
+      return res;
+    }
+    if (top === "and_series") {
+      fail(u + " is a series (logic AND) splitter: Sensor A powers Sensor B onto pin 4 only (1 combined input; pin 2 is open). For two independent channels, use EBC113 or EVC431.");
+      return res;
+    }
+    if (top === "safety_series") {
+      fail(u + " is a series cascade cable for fail-safe / OSSD safety sensors (pin 4 of A powers B), not a standard dual-channel splitter. Use EVC431 or EBC113.");
+      return res;
+    }
+    if (top === "power_inj") {
+      fail(u + " is an auxiliary power-injection / inline tap cable (2 plugs + 1 socket), not a 1-to-2 port splitter.");
+      return res;
+    }
+    if (top === "iol_tap" || top === "pni_tap") {
+      fail(u + " splits 1 sensor across 2 controller ports — it cannot connect 2 sensors onto 1 port.");
+      return res;
+    }
+    if (top === "hfm_rf") {
+      fail(u + " is an HFM coaxial splitter for O3R camera heads, not an M12 I/O splitter.");
+      return res;
+    }
+    if (top === "deutsch" || top === "amp_mobile") {
+      fail(u + " has a " + sp.pc[0] + " mobile harness connector, not an M12 plug for " + (pLbl || "the port") + ".");
+      return res;
+    }
+    if (top === "power_L" || top === "power_A") {
+      fail(u + " is a 24 V power splitter, not an I/O port signal splitter.");
+      return res;
+    }
+
+    // 2. Upstream plug vs port size & downstream sockets vs device connectors
+    if (portSz === "terminal") {
+      fail(u + " has an " + sp.pc[0] + " plug, but " + (pLbl || "the module") + " uses push-in/screw terminals.");
+      return res;
+    }
+    if (portSz === "M12" && sp.pc[0] === "M8") {
+      fail(u + " has an M8 upstream plug, but " + (pLbl || "the port") + " has M12 sockets. Use EBC112 or EVT338 (M12 plug to 2x M8 sockets).");
+      return res;
+    }
+    if (portSz === "M8" && sp.pc[0] !== "M8") {
+      fail(u + " has an " + sp.pc[0] + " plug, but " + (pLbl || "the hub") + " has M8 ports (1 DI per port on pin 4).");
+      return res;
+    }
+    var sockSz = sp.sc[0];
+    if (sockSz === "VALVE") {
+      var nonValve = devs.filter(function (d) { return d !== "DO"; });
+      if (nonValve.length) {
+        fail(u + " has DIN solenoid valve connectors on legs A & B, not M12 sensor sockets for " + nonValve.join(", ") + ".");
+        return res;
+      }
+    } else if (sockSz === "LEADS") {
+      var m12Devs = devs.filter(function (d) { return !/^(DI|DO|AI|AO)$/.test(d); });
+      if (m12Devs.length && meta.requireSocket) {
+        fail(u + " has open flying leads on legs A & B (no M12/M8 sockets for " + m12Devs.join(", ") + ").");
+        return res;
+      }
+    } else if (sockSz === "M8") {
+      devs.forEach(function (d) {
+        if (/^(DI|DO|AI|AO)$/.test(d)) return;
+        if (meta.isM8 && !meta.isM8(d)) {
+          fail(u + " has M8 sensor sockets, but " + d + " has an M12 connector — use EBC113 / EVC431 (M12 sockets) or M8 sensors.");
+        }
+      });
+      if (res.fatal) return res;
+    } else if (sockSz === "M12" && meta.isM8 && !meta.hasLegCables) {
+      devs.forEach(function (d) {
+        if (!/^(DI|DO|AI|AO)$/.test(d) && meta.isM8(d)) {
+          warn(d + " has an M8 connector, while " + u + " has M12 sockets — use EBC112 / EVT338 (M12 plug to 2x M8 sockets) or an M12-to-M8 leg cable.");
+        }
+      });
+    }
+
+    // 3. Pin-2 NC-only & Bridged Pin-2+4 short checks
+    if (top === "dual_nc") {
+      var badNo = devs.filter(function (d) { return !(meta.isNcOnly && meta.isNcOnly(d)); });
+      if (badNo.length) {
+        fail(u + " wires only pin 2 (NC) on sockets A & B — pin 4 (standard NO / IO-Link) is unconnected, so " + badNo.join(", ") + " will not work. Use EBC115 or EBC113.");
+        return res;
+      }
+    }
+    if (top === "dual_bridge" && meta.isDualOut) {
+      var dualDevs = devs.filter(function (d) { return meta.isDualOut(d); });
+      if (dualDevs.length) {
+        fail(u + " bridges pins 2 and 4 inside each socket, which shorts the dual/complementary outputs of " + dualDevs.join(", ") + ". Use an unbridged splitter (EBC115, EBC113 or EVC431).");
+        return res;
+      }
+    }
+
+    // 4. PNP LED & IO-Link / Upstream Pin-4 (Socket A) + Pin-2 (Socket B) checks
+    var onIolMaster = !!(T && T.t === "master" && !T.fbio);
+    if (top === "dual_led") {
+      var hasAn = devs.some(function (d) { return d === "AI" || d === "AO"; });
+      var hasIolOnM = onIolMaster && devs.length > 0 && isIoLinkDevice(devs[0]);
+      if (hasAn || hasIolOnM) {
+        warn(u + " has built-in 24 V PNP indicator LEDs (PNP DI/DO only) and blocks " + (hasAn ? "analog signals" : "IO-Link communication on " + devs[0]) + ". Use an unlit splitter/Y-cable (EBC113 or EVC431).");
+      }
+    }
+    if (onIolMaster && devs.length >= 2 && isIoLinkDevice(devs[1])) {
+      warn("On " + u + ", Socket B routes to pin 2 of " + pLbl + ", which has no IO-Link transceiver (IO-Link C/Q is on pin 4 / Socket A only) — " + devs[1] + " can only operate as a switching input (SIO), or use two separate master ports for IO-Link.");
+    }
+    if (T && T.io && T.io.g && devs.length >= 2) {
+      var allowIolA = onIolMaster && top !== "dual_led" && top !== "dual_nc";
+      var sigA = devSigOnLeg(devs[0], onIolMaster, allowIolA);
+      var sigB = devSigOnLeg(devs[1], false, false);
+      function pairFitsPinMap(pm) {
+        if (!pm) return true;
+        var p4 = pm["4"] || [], p2 = pm["2"] || [];
+        var aOk = pinTakes(sigA, p4) || (sigA === "IOL" && pinTakes("IN", p4));
+        var bOk = pinTakes(sigB, p2);
+        return aOk && bOk;
+      }
+      if (portIdx0 != null && portIdx0 >= 0) {
+        var pm0 = portPinMapAt(T, portIdx0);
+        if (pm0 && !pairFitsPinMap(pm0)) {
+          var p4s = (pm0["4"] || []).join("/") || "none", p2s = (pm0["2"] || []).join("/") || "none";
+          var swapHint = (pinTakes(sigB, pm0["4"] || []) && pinTakes(sigA === "IOL" ? "IN" : sigA, pm0["2"] || []))
+            ? " Swap Leg A and Leg B (" + devs[1] + "+" + devs[0] + ") so " + devs[1] + " uses pin 4 and " + devs[0] + " uses pin 2."
+            : (T.io.cls && T.io.cls[portIdx0] === "B" && sigB === "IN" ? " Move to a Class A port (X5–X8) where pin 2 is DI, or use an IO-Link hub (AL2301)." : "");
+          fail(pLbl + " X" + (portIdx0 + 1) + " cannot carry Socket A=" + devs[0] + " (pin 4: " + p4s + ") + Socket B=" + devs[1] + " (pin 2: " + p2s + ") through " + u + "." + swapHint);
+        }
+      } else {
+        var anyGroupOk = T.io.g.some(function (g) { return pairFitsPinMap(g.p); });
+        if (!anyGroupOk) {
+          fail(pLbl + " has no port whose pin 4 + pin 2 match Socket A (" + devs[0] + ") + Socket B (" + devs[1] + ") through " + u + ".");
+        }
+      }
+    }
+    return res;
+  }
 
   function classifyOne(s) {
     if (SPLIT[s] && SPLIT[s][0] === "p") return "pwrsplit";
@@ -728,7 +901,15 @@
           if (k.portNo || k.role === "hub") return;
           var sg = occSignals(k, kindFor(k, !!m.ports.fbio));
           if (sg.length < 2 && !mixed) return;
-          var pf = nextPort(function (i) { var pins = groupPins(T, i - 1); return !pins || fitSignals(sg, pins); });
+          var splitSku = k.splitInfo ? k.label : (k.yCable || "");
+          var legDevs = k.splitInfo ? (k.behind || []).map(function (b) { return b.label; }) : (k.riders && k.riders.length ? [k.label, k.riders[0].label] : []);
+          var pf = nextPort(function (i) {
+            if (splitSku && ST[splitDevLabel(splitSku).pn.toUpperCase()] && legDevs.length >= 2) {
+              return !evalSplitter(splitSku, m.label, i - 1, legDevs).fatal;
+            }
+            var pins = groupPins(T, i - 1);
+            return !pins || fitSignals(sg, pins);
+          });
           if (pf) k.portNo = pf;
         });
       }
@@ -1900,6 +2081,18 @@
         pinText = Object.keys(pp).sort().map(function (pk) { return "pin " + pk + " " + pp[pk].map(function (x) { return x === "IOL" ? "IO-Link" : x; }).join("/"); }).join(", ");
         warnings.push(P.label + " X" + (i + 1) + (cls ? " (" + cls + "port)" : "") + " cannot carry " + sigs.map(function (x) { return SIGNAME[x] || x; }).join(" + ") + " (" + who.join(" + ") + "): its pins are " + pinText + ".");
       });
+      // Pin-level check on any explicit splitter node (EBC113(A, B)) or Y-cable (k.yCable) attached to this port
+      Object.keys(P._use).forEach(function (key) {
+        var i = parseInt(key, 10);
+        P._use[key].forEach(function (u) {
+          var k = u.k;
+          var spSku = k.splitInfo ? k.label : (k.yCable || "");
+          if (!spSku || !ST[splitDevLabel(spSku).pn.toUpperCase()]) return;
+          var legDevs = k.splitInfo ? (k.behind || []).map(function (b) { return b.label; }) : (k.riders && k.riders.length ? [k.label, k.riders[0].label] : []);
+          var ev = evalSplitter(spSku, P.label, i, legDevs);
+          ev.warnings.forEach(function (w) { if (warnings.indexOf(w) < 0) warnings.push(w); });
+        });
+      });
     });
 
     // 4d. sensors behind an inline adapter: standard (blue) cable from the adapter's sensor-side connector
@@ -2617,5 +2810,5 @@
     return best;
   }
 
-  return { planAutoFlip: planAutoFlip, planWithFlips: planWithFlips, setTune: setTune, setPortTable: setPortTable, setClassB: setClassB, needsClassB: needsClassB, splitDevLabel: splitDevLabel, tableFor: tableFor, setNonIoLink: setNonIoLink, isNonIoLink: isNonIoLink, isStandardSensor: isStandardSensor, splitterInfo: splitterInfo, isYCable: isYCable, signalsPerPort: signalsPerPort, plan: plan, planOnce: planOnce, gridRoute: gridRoute, score: score, routes: routes, variantsFor: variantsFor, labelHits: labelHits, routeSegs: routeSegs, labelBox: labelBox, isIoLinkDevice: isIoLinkDevice, classifyLabel: classifyLabel, portsFor: portsFor, ioCapacity: ioCapacity, COLORS: COLORS };
+  return { planAutoFlip: planAutoFlip, planWithFlips: planWithFlips, setTune: setTune, setPortTable: setPortTable, setSplitterTable: setSplitterTable, splitterPinSpec: splitterPinSpec, evalSplitter: evalSplitter, setClassB: setClassB, needsClassB: needsClassB, splitDevLabel: splitDevLabel, tableFor: tableFor, setNonIoLink: setNonIoLink, isNonIoLink: isNonIoLink, isStandardSensor: isStandardSensor, splitterInfo: splitterInfo, isYCable: isYCable, signalsPerPort: signalsPerPort, plan: plan, planOnce: planOnce, gridRoute: gridRoute, score: score, routes: routes, variantsFor: variantsFor, labelHits: labelHits, routeSegs: routeSegs, labelBox: labelBox, isIoLinkDevice: isIoLinkDevice, classifyLabel: classifyLabel, portsFor: portsFor, ioCapacity: ioCapacity, COLORS: COLORS };
 });

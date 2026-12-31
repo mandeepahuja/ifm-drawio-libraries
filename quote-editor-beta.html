@@ -6,7 +6,7 @@
 <title>BETA - ifm Architecture &amp; Quote Generator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
-<script src="diagram-engine-v2.js?v=100"></script>
+<script src="diagram-engine-v2.js?v=101"></script>
 <style>
   :root {
     --ifm-orange: #F28C28;
@@ -1702,6 +1702,42 @@
     var s = specsCache && specsCache[String(pn || "").toUpperCase()];
     return !!(s && s.w && /^2x/i.test(s.w));
   }
+  function is3PinOnlyCable(desc) {
+    var d = String(desc || "");
+    return /\b3\s*p(?:\s*[A-Z])?\b/i.test(d) && !/\b[458]\s*p(?:\s*[A-Z])?\b/i.test(d);
+  }
+  function isM8Sensor(pn) {
+    var u = String(pn || "").toUpperCase().replace(/\s+/g, "");
+    var pRec = partsCache && partsCache.p && partsCache.p[u];
+    var d = pRec ? String(pRec[0] || "") : "";
+    return /\bM8\s+Connector\b|\bM8\s+\d+-pin\b/i.test(d);
+  }
+  function isDualOutputSensor(pn) {
+    var u = String(pn || "").toUpperCase().replace(/\s+/g, "");
+    var pRec = partsCache && partsCache.p && partsCache.p[u];
+    var d = pRec ? String(pRec[0] || "") : "";
+    return /\(complementary\)|\bcomplementary\b|\bantivalent\b|\b2\s*x\s*(?:normally|switching|output|OSSD)|\b1\s*x\s*switching\s*\+\s*1\s*x\s*analog/i.test(d);
+  }
+  function isNcOnlySensor(pn) {
+    var u = String(pn || "").toUpperCase().replace(/\s+/g, "");
+    var pRec = partsCache && partsCache.p && partsCache.p[u];
+    var d = pRec ? String(pRec[0] || "") : "";
+    return /\bnormally\s+closed\b/i.test(d) && !/\bnormally\s+open\b/i.test(d);
+  }
+  function splitterMetaHooks(opts) {
+    opts = opts || {};
+    return {
+      isM8: isM8Sensor,
+      isDualOut: isDualOutputSensor,
+      isNcOnly: isNcOnlySensor,
+      requireSocket: !!opts.requireSocket,
+      hasLegCables: !!opts.hasLegCables
+    };
+  }
+  function isSplitterOrYCableSku(pn) {
+    var u = String(pn || "").toUpperCase().replace(/\s+/g, "");
+    return !!(splittersCache[u] || (typeof Engine !== "undefined" && (Engine.isYCable(u) || Engine.splitterInfo(u))));
+  }
   function ethSocketOf(dev) {
     if (!dev || !dev.l) return null;
     if (dev.T && dev.T.pb) return "B";
@@ -1825,7 +1861,35 @@
       };
     }
 
-    // 4. IO-Link / hub / sensor / smart-PSU diagnostic link
+    // 4. IO-Link / hub / splitter / sensor / smart-PSU diagnostic link
+    var sp0 = splittersCache[a], sp1 = splittersCache[b];
+    var sigSplit = (sp0 && sp0.k === "s") ? { l: a, sp: sp0, other: pair[1] } : ((sp1 && sp1.k === "s") ? { l: b, sp: sp1, other: pair[0] } : null);
+    if (sigSplit) {
+      var oth = sigSplit.other, spS = sigSplit.sp;
+      var isUpstream = (oth.r === "master" || oth.r === "hub" || oth.r === "switch");
+      if (isUpstream) {
+        var upTerm = !!(oth.T && (oth.T.terminals || (oth.T.io && oth.T.io.c === "terminal")));
+        var pcSz = (spS.pc && spS.pc[0]) || "M12", pcCd = (spS.pc && spS.pc[1]) || "A";
+        var needMin4 = (spS.top !== "or_parallel" && spS.top !== "and_series" && spS.top !== "safety_series");
+        if (upTerm) {
+          return { kind: "c", coding: pcCd, endKind: "socket", m12Only: pcSz === "M12", minPins: needMin4 ? 4 : 0, rj45: false, washdown: wd, title: "Splitter trunk cordset (" + pcSz + " " + pcCd + "-coded female, 4/5-pin \u2192 terminals)" + wdTag };
+        }
+        return {
+          kind: "p", coding: pcCd, m12Only: pcSz === "M12", m8Only: pcSz === "M8", minPins: needMin4 ? 4 : 0, rj45: false, washdown: wd,
+          title: "Splitter trunk cable (" + pcSz + " " + pcCd + "-coded" + (needMin4 ? ", 4/5-pin \u2014 pins 2 & 4" : "") + ")" + wdTag
+        };
+      }
+      var sockSz = (spS.sc && spS.sc[0]) || "M12", sockCd = (spS.sc && spS.sc[1]) || "A";
+      var devM8 = isM8Sensor(oth.l);
+      var legMin = spS.top === "dual_nc" ? 4 : 0;
+      if (sockSz === "M8" && devM8) {
+        return { kind: "p", coding: sockCd, m8Only: true, minPins: legMin, rj45: false, washdown: wd, title: "Splitter sensor leg (M8 " + sockCd + "-coded patchcord)" + wdTag };
+      }
+      if ((sockSz === "M8" && !devM8) || (sockSz === "M12" && devM8)) {
+        return { kind: "p", coding: sockCd, m12ToM8: true, minPins: legMin, rj45: false, washdown: wd, title: "Splitter adapter leg (" + sockSz + " to " + (devM8 ? "M8" : "M12") + " patchcord)" + wdTag };
+      }
+      return { kind: "p", coding: sockCd, m12Only: true, minPins: legMin, rj45: false, washdown: wd, title: "Splitter sensor leg (M12 " + sockCd + "-coded" + (legMin ? ", 4/5-pin NC pin 2" : "") + " patchcord)" + wdTag };
+    }
     if (m && hub) {
       var hC = (hub.T && hub.T.inp && hub.T.inp.c) || "A";
       var hNeedB = needsClassB(hub.l);
@@ -1840,6 +1904,9 @@
       var isTerm = !!(m.T && m.T.terminals);
       var isSigTok = dev && /^(DI|DO|AI|AO)(\+(DI|DO|AI|AO))*$/.test(dev.l);
       if (isTerm && isSigTok) return { kind: "b", bulkWithLen: true, rj45: false, washdown: wd, title: "Signal hookup wire (terminals)" + wdTag };
+      if (dev && isM8Sensor(dev.l) && !isTerm) {
+        return { kind: "p", coding: "A", m12ToM8: true, rj45: false, washdown: wd, title: "Sensor adapter cable (M12 port to M8 sensor)" + wdTag };
+      }
       return {
         kind: isTerm ? "c" : "p", coding: "A", endKind: isTerm ? "socket" : "", m12Only: true, pins: dNeedB ? 5 : 0, rj45: false, washdown: wd,
         title: (isTerm ? "Sensor cordset (A-coded, terminals)" : "IO-Link / sensor patchcord (A-coded" + (dNeedB ? ", 5-pin Class B" : "") + ")") + wdTag
@@ -1853,7 +1920,11 @@
         if (sDev && /^(DI|DO|AI|AO)(\+(DI|DO|AI|AO))*$/.test(sDev.l)) return { kind: "b", bulkWithLen: true, rj45: false, washdown: wd, title: "Signal hookup wire (terminals)" + wdTag };
         return { kind: "c", coding: "A", endKind: "socket", m12Only: true, rj45: false, washdown: wd, title: "Sensor cordset (A-coded female, terminals)" + wdTag };
       }
-      if (hIoM8) return { kind: "p", coding: "A", m8Plug: true, rj45: false, washdown: wd, title: "Sensor patchcord (M8 A-coded hub port)" + wdTag };
+      if (hIoM8) {
+        var sIsM8 = sDev && isM8Sensor(sDev.l);
+        return { kind: "p", coding: "A", m8Only: !!sIsM8, m12ToM8: !sIsM8 && !!(sDev && !/^(DI|DO|AI|AO)/.test(sDev.l)), m8Plug: true, rj45: false, washdown: wd, title: "Sensor patchcord (M8 A-coded hub port)" + wdTag };
+      }
+      if (sDev && isM8Sensor(sDev.l)) return { kind: "p", coding: "A", m12ToM8: true, rj45: false, washdown: wd, title: "Sensor adapter cable (M12 hub port to M8 sensor)" + wdTag };
       return { kind: "p", coding: "A", m12Only: true, rj45: false, washdown: wd, title: "Sensor patchcord (A-coded)" + wdTag };
     }
     return { kind: "p", coding: "A", m12Only: true, rj45: false, washdown: wd, title: "M12 patchcord (A-coded)" + wdTag };
@@ -1976,9 +2047,14 @@
     for (var i = 0; i < cidx.list.length; i++) {
       var r = cidx.list[i];
       if (spec.kind && r[4] !== spec.kind) continue;
+      if (isSplitterOrYCableSku(r[0])) continue;
       var desc = r[1] || "";
       if (spec.rj45Only) {
         if (!isRj45OnlyItem(desc)) continue;
+      } else if (spec.m8Only) {
+        if (!isM8OnlyItem(desc)) continue;
+      } else if (spec.m12ToM8) {
+        if (!(/\bM12\b/i.test(desc) && /\bM8\b/i.test(desc))) continue;
       } else if (spec.m8Plug) {
         if (!/\bM8\b/i.test(desc)) continue;
       } else if (spec.m12Only) {
@@ -1988,6 +2064,7 @@
         if (spec.noRj45 && /rj45/i.test(desc)) continue;
       }
       if (spec.rj45 && !/rj45/i.test(desc)) continue;
+      if (spec.minPins && spec.minPins >= 4 && is3PinOnlyCable(desc)) continue;
       if (spec.endKind && spec.coding) {
         if (!cableHasEnd(desc, spec.endKind, spec.coding)) continue;
         if (spec.endKind === "plug" && is2WireOnlyCable(r[0])) continue;
@@ -2477,9 +2554,32 @@
     });
   }
 
-  function siblingSkusFor(pnU) {
+  function siblingSkusFor(pnU, splitCtx) {
     var idx = catalogIndexCache, pMap = (partsCache && partsCache.p) || {};
     if (!idx || !idx.skus || !pnU || /^(DI|DO|AI|AO)(\+(DI|DO|AI|AO))*$/.test(pnU)) return [];
+    var spCur = splittersCache[pnU];
+    if (spCur && spCur.k === "s") {
+      var spKeys = Object.keys(splittersCache).filter(function (k) {
+        if (!idx.skus[k] || !splittersCache[k] || splittersCache[k].k !== "s") return false;
+        if (k === pnU) return true;
+        if (splitCtx && Engine.evalSplitter) {
+          var ev = Engine.evalSplitter(k, splitCtx.parentPn || "", splitCtx.portIdx0, splitCtx.legDevs || [], splitterMetaHooks({ hasLegCables: !!splitCtx.hasLegCables }));
+          if (ev.fatal) return false;
+        } else {
+          var t = splittersCache[k].top;
+          if (t !== "dual" && t !== "dual_bridge" && t !== "dual_led") return false;
+        }
+        return true;
+      }).sort();
+      return spKeys.slice(0, 30).map(function (k) {
+        var sp = splittersCache[k], cRec = cablesCache && cablesCache.map && cablesCache.map[k], pr = cRec ? (cRec.price || 0) : 0;
+        var sBadge = specOf(k) && specOf(k).env === "w" ? "Washdown \u00B7 " : "";
+        var sockTag = sp && sp.sc ? ("2\u00D7" + sp.sc[0] + " " + sp.sc[2] + "p") : "";
+        var topTag = sp ? (sp.top === "dual_bridge" ? "bridged 2+4" : (sp.top === "dual_nc" ? "NC pin 2" : (sp.top === "dual_led" ? "PNP LED" : "C4\u2192A4, C2\u2192B4"))) : "";
+        var brief = [sBadge + topTag, sockTag].filter(Boolean).join(" \u00B7 ");
+        return { sku: k, text: k + (brief ? " \u2014 " + brief : "") + (pr ? " ($" + Number(pr).toFixed(2) + ")" : "") };
+      });
+    }
     var cabSet = {};
     if (cablesCache && cablesCache.map) cabSet = cablesCache.map;
     var p4 = pnU.slice(0, 4), p3 = pnU.slice(0, 3);
@@ -2694,6 +2794,8 @@
         coding: edge.spec.coding || null,
         endKind: edge.spec.endKind || "",
         m12Only: !!edge.spec.m12Only,
+        m8Only: !!edge.spec.m8Only,
+        m12ToM8: !!edge.spec.m12ToM8,
         m8Plug: !!edge.spec.m8Plug,
         noRj45: !!edge.spec.noRj45,
         rj45Only: !!edge.spec.rj45Only,
@@ -2703,6 +2805,7 @@
         srcDev: edge.spec.srcDev || "",
         tgtDev: edge.spec.tgtDev || "",
         pins: edge.spec.pins || 0,
+        minPins: edge.spec.minPins || 0,
         rj45: !!edge.spec.rj45,
         washdown: envVal === "auto" ? !!edge.spec.washdown : (envVal === "w"),
         filters: flt,
@@ -2721,7 +2824,7 @@
         hintEl.textContent = "Unlabelled \u2014 click 1/2/5/10 m or type a cable.";
         hintEl.style.display = "block";
       } else {
-        var parts = raw.split(/[\n+]+/).map(function (s) { return s.replace(/\(?[\d.,]+\s*m\)?/ig, "").trim().toUpperCase(); }).filter(Boolean);
+        var parts = raw.split(/[\n+]+/).map(function (s) { return s.replace(/\(\s*leg\s*[ab12]\s*\)/ig, "").replace(/\(?[\d.,]+\s*m\)?/ig, "").trim().toUpperCase(); }).filter(Boolean);
         var total = 0, ok = 0, firstSku = "";
         parts.forEach(function (pn) {
           var rec = cidx.map[pn];
@@ -2732,7 +2835,9 @@
         else docEl.style.display = "none";
 
         var warn = "";
-        if (edge.spec.m12Only && edge.spec.coding === "D" && parts.length === 1 && cidx.map[parts[0]] && isRj45OnlyItem(cidx.map[parts[0]].d)) {
+        if (edge.spec.minPins >= 4 && parts.length === 1 && cidx.map[parts[0]] && is3PinOnlyCable(cidx.map[parts[0]].d)) {
+          warn = "\u26A0 Mismatch: " + parts[0] + " is 3-pin (pin 2 is unwired \u2014 Socket B will not work; pick 4/5-pin e.g. EVC013).";
+        } else if (edge.spec.m12Only && edge.spec.coding === "D" && parts.length === 1 && cidx.map[parts[0]] && isRj45OnlyItem(cidx.map[parts[0]].d)) {
           warn = "\u26A0 Mismatch: " + parts[0] + " is RJ45-to-RJ45 (needs M12 D-coded).";
         } else if (edge.spec.m12Only && parts.length && parts.every(function (pn) { return cidx.map[pn] && isM8OnlyItem(cidx.map[pn].d); })) {
           warn = "\u26A0 Mismatch: " + parts.join(" + ") + " has M8 connectors, not M12.";
@@ -2743,9 +2848,12 @@
             warn = "\u26A0 Mismatch: " + parts.join(" + ") + " has only " + ac.join("/") + "-coded ends (click 1/2/5/10 m or Combo).";
           }
         }
+        var ySp = parts.length === 1 ? splittersCache[parts[0]] : null;
         if (warn) {
           hintEl.style.color = "#FCD34D";
           hintEl.textContent = warn;
+        } else if (ySp && ySp.d) {
+          hintEl.textContent = "Pinout: " + ySp.d + (cidx.map[parts[0]] && cidx.map[parts[0]].len ? " \u00B7 " + cidx.map[parts[0]].len + " m" : "");
         } else if (parts.length > 1 && ok) {
           hintEl.textContent = "Combo (" + ok + "/" + parts.length + " matched): " + parts.join(" + ");
         } else if (parts.length === 1 && cidx.map[parts[0]]) {
@@ -2902,9 +3010,12 @@
     var devIdx = inspDevs.indexOf(dev);
 
     var pMap = (partsCache && partsCache.p) || {}, pRec = pMap[dev.pnU];
-    var isIfmSku = !!(pRec || (catalogIndexCache && catalogIndexCache.skus && catalogIndexCache.skus[dev.pnU] && !/^(DI|DO|AI|AO)/.test(dev.pnU)));
+    var cRec = (cablesCache && cablesCache.map && cablesCache.map[dev.pnU]) || null;
+    var spSpec = splittersCache[dev.pnU] || null;
+    var isIfmSku = !!(pRec || cRec || (catalogIndexCache && catalogIndexCache.skus && catalogIndexCache.skus[dev.pnU] && !/^(DI|DO|AI|AO)/.test(dev.pnU)));
     document.getElementById("inspPn").textContent = dev.pn;
-    document.getElementById("inspPrice").textContent = (pRec && pRec[1]) ? ("$" + Number(pRec[1]).toFixed(2)) : "";
+    var dispPrice = (pRec && pRec[1]) ? pRec[1] : (cRec && cRec.price ? cRec.price : 0);
+    document.getElementById("inspPrice").textContent = dispPrice ? ("$" + Number(dispPrice).toFixed(2)) : "";
     var docEl = document.getElementById("inspDoc");
     if (isIfmSku && /^[A-Z0-9]{4,10}$/.test(dev.pnU)) {
       docEl.href = "https://www.ifm.com/us/en/product/" + encodeURIComponent(dev.pnU);
@@ -2916,12 +3027,46 @@
     document.getElementById("inspPrev").style.display = navShow ? "inline-block" : "none";
     document.getElementById("inspNext").style.display = navShow ? "inline-block" : "none";
 
-    var descTxt = pRec ? String(pRec[0] || "").split(";").slice(0, 2).join(";") : (/^(DI|DO|AI|AO)/.test(dev.pnU) ? "Discrete / analog field signal" : "Diagram component");
+    var descTxt = pRec ? String(pRec[0] || "").split(";").slice(0, 2).join(";")
+      : (cRec && cRec.d ? cRec.d : (/^(DI|DO|AI|AO)/.test(dev.pnU) ? "Discrete / analog field signal" : "Diagram component"));
     document.getElementById("inspDesc").textContent = descTxt;
     var bg = specBadges(dev.pnU);
+    var inspSplitCtx = null, splitWarnTxt = "";
+    if (spSpec && spSpec.k === "s") {
+      var hubTag = ((dev.st.match(/qbhub=([^;]+)/) || [])[1] || "").trim();
+      var mstTag = ((dev.st.match(/qbmaster=([^;]+)/) || [])[1] || "").trim();
+      var prtTag = ((dev.st.match(/qbport=(\d+)/) || [])[1] || "");
+      var parDev = parsed.devs.find(function (d) { return d.id === hubTag || d.id === mstTag; }) || null;
+      if (!parDev) {
+        parsed.edges.forEach(function (ed) {
+          if (parDev) return;
+          var othD = ed.fromDev.id === dev.id ? ed.toDev : (ed.toDev.id === dev.id ? ed.fromDev : null);
+          var rO = othD && Engine.classifyLabel(othD.pnU);
+          if (othD && (rO === "master" || rO === "hub")) parDev = othD;
+        });
+      }
+      var legIds = {}, legDevs = [], hasLegCab = false;
+      parsed.devs.forEach(function (d) { if (d.viaId === dev.id && !legIds[d.id]) { legIds[d.id] = 1; legDevs.push(d.pnU); } });
+      parsed.edges.forEach(function (ed) {
+        var othD = ed.fromDev.id === dev.id ? ed.toDev : (ed.toDev.id === dev.id ? ed.fromDev : null);
+        if (!othD || (parDev && othD.id === parDev.id)) return;
+        if (Engine.classifyLabel(othD.pnU) === "sensor") {
+          if (!legIds[othD.id]) { legIds[othD.id] = 1; legDevs.push(othD.pnU); }
+          if (ed.orig) hasLegCab = true;
+        }
+      });
+      inspSplitCtx = { parentPn: parDev ? parDev.pnU : "", portIdx0: prtTag ? (parseInt(prtTag, 10) - 1) : null, legDevs: legDevs, hasLegCables: hasLegCab };
+      if (Engine.evalSplitter && (inspSplitCtx.parentPn || legDevs.length)) {
+        var evSp = Engine.evalSplitter(dev.pnU, inspSplitCtx.parentPn, inspSplitCtx.portIdx0, legDevs, splitterMetaHooks({ hasLegCables: hasLegCab }));
+        if (evSp.warnings && evSp.warnings.length) splitWarnTxt = "\u26A0 " + evSp.warnings[0];
+      }
+      var pinBadge = "Pinout: " + spSpec.d;
+      bg = [pinBadge, bg].filter(Boolean).join(" \u00B7 ");
+    }
     var specEl = document.getElementById("inspSpec");
-    specEl.textContent = bg || "";
-    specEl.style.display = bg ? "block" : "none";
+    specEl.style.color = splitWarnTxt ? "#FCD34D" : "";
+    specEl.textContent = splitWarnTxt ? (bg ? bg + " \u2014 " + splitWarnTxt : splitWarnTxt) : (bg || "");
+    specEl.style.display = (bg || splitWarnTxt) ? "block" : "none";
 
     var tagIn = document.getElementById("inspTag");
     tagIn.value = dev.tag || "";
@@ -2984,8 +3129,8 @@
     }
     document.getElementById("inspAccWrap").style.display = (attached.length || ranked.length) ? "block" : "none";
 
-    // Sibling variant swap dropdown
-    var sibs = siblingSkusFor(dev.pnU);
+    // Sibling variant swap dropdown (for splitters, lists pin-compatible splitters matching parent port & sensor legs)
+    var sibs = siblingSkusFor(dev.pnU, inspSplitCtx);
     var swapWrap = document.getElementById("inspSwapWrap"), swapSel = document.getElementById("inspSwapSel");
     swapSel.innerHTML = "";
     if (sibs.length >= 2) {
@@ -5080,7 +5225,7 @@
   function autoWireCableChecks(plan) {
     var items = [], byId = {};
     plan.nodes.forEach(function (n) {
-      var it = { id: n.id, token: String(n.label || "").toUpperCase(), role: n.role, hubId: null, viaId: null, masterId: null, cables: [[], []] };
+      var it = { id: n.id, token: String(n.label || "").toUpperCase(), role: n.role, hubId: null, viaId: null, masterId: null, portNo: n.portNo || null, pairOf: n.pairOf || null, cables: [[], []] };
       items.push(it); byId[n.id] = it;
     });
     plan.cables.forEach(function (c) {
@@ -5323,6 +5468,15 @@
     // an accessory or a sensor behind an adapter that already had a cable to its parent keeps it (diagrams made before the qbacc tag existed)
     nodes.forEach(function (n) {
       if (n.viaId && !n.accCable && (toolLinks[n.viaId + "|" + n.id] || toolLinks[n.id + "|" + n.viaId])) n.accCable = true;
+      // detect Y-cable SKU on primary paired sensor so planOnce & Check Drawing validate its pinout
+      if (!n.pairOf && n.role === "sensor") {
+        var parId = n.hubId || n.masterId;
+        var yRaw = parId ? (cableLabels["sio:" + parId + "|" + n.id] || cableLabels["io:" + parId + "|" + n.id] || cableLabels[parId + "|" + n.id] || "") : "";
+        if (yRaw) {
+          var ym = stripHtmlText(yRaw).toUpperCase().match(/^([A-Z0-9-]{4,10})\b/);
+          if (ym && Engine.isYCable(ym[1])) n.yCable = ym[1];
+        }
+      }
     });
     // an accessory: two sensors cabled together by hand where only one of them is also cabled to a master or hub (that one is the parent)
     manualLinks.forEach(function (l) {
@@ -5467,10 +5621,22 @@
         }
         return idx;
       });
+    }).then(function (idx) {
+      // splitters-table.json: verified pin-level topologies & connector sizes for 161 ifm splitters & Y-cables
+      var spurl = (location.protocol === "http:" || location.protocol === "https:") ? "splitters-table.json" : (BASE_URL + "splitters-table.json");
+      return Promise.all([
+        fetch(spurl).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; }),
+        fetchPartsIndex().catch(function () { return null; })
+      ]).then(function (res) {
+        var st = res[0];
+        splittersCache = (st && st.p) || {};
+        if (typeof Engine !== "undefined" && Engine.setSplitterTable) Engine.setSplitterTable(splittersCache);
+        return idx;
+      });
     });
   }
 
-  var cablesCache = null, partsCache = null, portTableCache = {}, specsCache = {};
+  var cablesCache = null, partsCache = null, portTableCache = {}, specsCache = {}, splittersCache = {};
   function needsClassB(pn) {
     var u = String(pn || "").toUpperCase().replace(/\s+/g, "");
     if (typeof Engine !== "undefined" && Engine.needsClassB) return Engine.needsClassB(u);
@@ -6151,6 +6317,52 @@
         out[sLink.map(function (p) { return p.pn; }).join(" + ") + " has M8 connectors on both ends (no M12 plug for " + (par ? par.token : "the master/hub") + "). Use an M12 patchcord or an M12-to-M8 adapter cable."] = 1;
       }
     });
+    // Pin-level validation for splitters (EBC113(A, B), A+B @ EBC113) and Y-cables (A+B @ EVC431)
+    var defaultMaster = items.filter(function (it) { return it.role === "master"; })[0] || null;
+    items.forEach(function (it) {
+      if (it.acc || it.libAcc) return;
+      var uTok = String(it.token || "").toUpperCase().replace(/\s+/g, "");
+      var spS = splittersCache[uTok];
+      if (spS && (spS.k === "s" || spS.k === "t")) {
+        var parNode = (it.hubId && itemById[it.hubId]) || (it.masterId && itemById[it.masterId]) || defaultMaster;
+        var kids = items.filter(function (k) { return k.viaId === it.id; });
+        var hasLegCab = kids.some(function (k) { return !!(k.cables && k.cables[0] && k.cables[0].length); });
+        if (Engine.evalSplitter) {
+          var evS = Engine.evalSplitter(uTok, parNode ? parNode.token : "", it.portNo ? it.portNo - 1 : null, kids.map(function (k) { return k.token; }), splitterMetaHooks({ hasLegCables: hasLegCab }));
+          evS.warnings.forEach(function (w) { out[w] = 1; });
+        }
+        // Check trunk cable between master/hub port and splitter: a 3-pin cable omits pin 2, disconnecting Socket B
+        if (it.cables && it.cables[0] && it.cables[0].length && spS.top !== "or_parallel" && spS.top !== "and_series" && spS.top !== "safety_series") {
+          it.cables[0].forEach(function (p) {
+            if (p.rec && is3PinOnlyCable(p.rec.d)) {
+              out[p.pn + " is a 3-pin cable (pins 1, 3, 4 only \u2014 pin 2 is unwired), so Socket B of " + uTok + " is disconnected. Use a 4-pin or 5-pin patchcord (e.g. EVC013 or EVF062)."] = 1;
+            }
+          });
+        }
+        // On NC-only splitters (EBC117 / EBF010 / EBT010), sensor leg output is on pin 2, so leg cables cannot be 3-pin either
+        if (spS.top === "dual_nc") {
+          kids.forEach(function (k) {
+            if (!k.cables || !k.cables[0]) return;
+            k.cables[0].forEach(function (p) {
+              if (p.rec && is3PinOnlyCable(p.rec.d)) {
+                out[p.pn + " is a 3-pin cable (pin 2 unwired), so it cannot carry the pin-2 NC signal from " + uTok + " to " + k.token + ". Use a 4-pin patchcord (e.g. EVC013)."] = 1;
+              }
+            });
+          });
+        }
+      }
+      // Y-cable on a paired sensor (A+B @ EVC431)
+      if (!it.pairOf && it.cables && it.cables[0] && it.cables[0][0] && Engine.isYCable(it.cables[0][0].pn)) {
+        var ySku = it.cables[0][0].pn.toUpperCase();
+        var riders = items.filter(function (r) { return r.pairOf === it.id; });
+        var parY = (it.hubId && itemById[it.hubId]) || (it.masterId && itemById[it.masterId]) || defaultMaster;
+        var yDevs = [it.token].concat(riders.map(function (r) { return r.token; }));
+        if (Engine.evalSplitter && yDevs.length >= 2) {
+          var evY = Engine.evalSplitter(ySku, parY ? parY.token : "", it.portNo ? it.portNo - 1 : null, yDevs, splitterMetaHooks({ requireSocket: true }));
+          evY.warnings.forEach(function (w) { out[w] = 1; });
+        }
+      }
+    });
     // supply against power sockets: a supply with A-coded outputs cannot feed an L-coded input without a cable that converts
     var psus = items.filter(function (it) { return it.role === "psu"; }), codes = [], unknown = false;
     psus.forEach(function (it) {
@@ -6394,8 +6606,9 @@
       var npts = meta ? meta.points : (it.role === "sensor" ? [[0.5, 0.0]] : []);
       if (meta && it.role === "sensor" && !it.acc && !it.libAcc && npts.length === 1 && npts[0][1] > 0.7) eligible[it.id] = true;
       if (meta && !it.acc && !it.libAcc && isOrientable(it.role, meta.w, meta.h, npts.length)) orient[it.id] = true;
+      var yCab = (!it.pairOf && it.cables && it.cables[0] && it.cables[0][0] && Engine.isYCable(it.cables[0][0].pn)) ? it.cables[0][0].pn.toUpperCase() : null;
       return {
-        id: it.id, label: it.token, tag: it.tag || "", role: it.role, loose: !!((it.acc || it.libAcc) && !it.viaId), hubId: it.hubId, viaId: it.viaId, accCable: !!(it.viaId && it.cables), masterId: it.masterId, portNo: it.portNo, pairOf: it.pairOf || null, pwrVia: it.pwrVia || null, iol: !!it.iol,
+        id: it.id, label: it.token, tag: it.tag || "", role: it.role, loose: !!((it.acc || it.libAcc) && !it.viaId), hubId: it.hubId, viaId: it.viaId, accCable: !!(it.viaId && it.cables), masterId: it.masterId, portNo: it.portNo, pairOf: it.pairOf || null, yCable: yCab, pwrVia: it.pwrVia || null, iol: !!it.iol,
         w: meta ? meta.w : (it.generic && it.tag ? Math.min(180, Math.max(90, it.tag.length * 6.8 + 20)) : 90),
         h: meta ? meta.h : (it.generic && it.tag ? 52 : 64),
         points: npts,
@@ -6412,7 +6625,7 @@
   var draftToken = 0, draftWorker = null, draftTimer = null, draftNoWorker = false, draftLast = "";
   function draftWorkerSource(engineUrl) {
     return "importScripts(" + JSON.stringify(engineUrl) + ");" +
-      "self.onmessage=function(e){var m=e.data;try{var E=self.IfmEngine;if(m.portTable)E.setPortTable(m.portTable);if(m.nio&&E.setNonIoLink)E.setNonIoLink(m.nio);" +
+      "self.onmessage=function(e){var m=e.data;try{var E=self.IfmEngine;if(m.portTable)E.setPortTable(m.portTable);if(m.splitterTable&&E.setSplitterTable)E.setSplitterTable(m.splitterTable);if(m.nio&&E.setNonIoLink)E.setNonIoLink(m.nio);" +
       "var r=E.planAutoFlip(m.nodes,m.eligible,{},{sequential:true,orient:m.orient,flip:m.flip,orientForce:m.orientForce,flipBudget:m.budget});var p=r.plan;" +
       "self.postMessage({id:m.id,nodes:p.nodes.map(function(n){return{id:n.id,label:n.label,role:n.role,x:n.x,y:n.y,w:n.w,h:n.h,labelSide:n.labelSide||null}}),cables:p.cables.map(function(c){return{kind:c.kind,color:c.color,src:c.src,tgt:c.tgt}}),routes:E.routes(p),flipped:r.flipped});}" +
       "catch(err){self.postMessage({id:m.id,error:String(err&&err.message||err)});}};";
@@ -6442,7 +6655,7 @@
       draftWorker = w;
       w.onmessage = function (e) { if (draftWorker === w) draftWorker = null; w.terminate(); if (e.data && e.data.error) reject(new Error(e.data.error)); else resolve(e.data); };
       w.onerror = function () { if (draftWorker === w) draftWorker = null; w.terminate(); draftNoWorker = true; onPage().then(resolve, reject); };
-      w.postMessage(Object.assign({ portTable: portTableCache }, payload));
+      w.postMessage(Object.assign({ portTable: portTableCache, splitterTable: splittersCache }, payload));
     });
   }
 
@@ -6769,8 +6982,8 @@
     id: ((document.getElementById("appVersion") || {}).textContent || "").trim() || "v0",
     anchor: "btnQuickBuild",
     html: "<b>What's new (" + (((document.getElementById("appVersion") || {}).textContent || "").trim() || "latest") + "):</b> " +
-      "<b>Inspect Part corner card (Alt+E)</b> — select any part on the canvas to edit its P&amp;ID tag, attach compatible mounts in 1 click, swap family variants in place, or open its ifm.com datasheet; " +
-      "plus <b>16:9 PowerPoint setup on every added page</b> and <b>OMH550&ndash;OMH555</b>."
+      "<b>Pin-level Splitter &amp; Y-Cable Intelligence</b> — type <code>IF6123+IF6123 @ </code> in Quick Build for pin-matched splitters/Y-cables (Socket A = pin 4, Socket B = pin 2, M8 vs M12, 4-wire complementary bridge-short guard &amp; 4/5-pin trunk checks); " +
+      "plus the <b>draggable Part &amp; Cable Inspector (Alt+E)</b> with live pinout badges &amp; 1-click variant/env swaps."
   };
   (function () {
     var tip = document.getElementById("qbTip"), btn = document.getElementById(WHATS_NEW.anchor || "btnQuickBuild"), seen = "";
@@ -6910,9 +7123,33 @@
     });
   }
 
+  function enclosingParentOf(before) {
+    var depth = 0;
+    for (var i = before.length - 1; i >= 0; i--) {
+      var ch = before[i];
+      if (ch === ")") depth++;
+      else if (ch === "(") {
+        if (depth > 0) { depth--; continue; }
+        var pre = before.slice(0, i);
+        var m = pre.match(/([A-Za-z0-9-]{4,12})\s*(?:@[^,;\n()]*)?$/);
+        if (m) {
+          var cand = m[1].toUpperCase();
+          var r = Engine.classifyLabel(cand);
+          if (r === "master" || r === "hub") return cand;
+        }
+      }
+    }
+    var mv = (document.getElementById("qbMaster") || {}).value || "";
+    var mt = mv.toUpperCase().split(/[,;\n(@]+/).map(function (s) { return s.replace(/^\s*\d+\s*[xX\u00D7]\s*/, "").trim(); }).filter(Boolean);
+    for (var j = 0; j < mt.length; j++) {
+      if (Engine.classifyLabel(mt[j]) === "master") return mt[j];
+    }
+    return "";
+  }
+
   function cableContext(el, frag) {
     if (el._pcSpec) return mixedSegmentCtx(el._pcSpec, el, frag);
-    var v = el.value, before = v.slice(0, frag.end), idx = 0, part = "";
+    var v = el.value, before = v.slice(0, frag.end), idx = 0, part = "", cardParent = "";
     var rowM = el.id && /^qbp(\d+)_(\d+)c$/.exec(el.id);
     var headM = el.id && /^qbp(\d+)hc$/.exec(el.id);
     var isCableBox = el.dataset && el.dataset.mode === "cable";
@@ -6921,9 +7158,17 @@
       if (rowM) {
         var card = portCards[parseInt(rowM[1], 10)], rr = card && card.rows[parseInt(rowM[2], 10)];
         part = rr && rr.part || "";
-        var Trm = card && portTableCache[String(card.token || "").toUpperCase().trim()];
+        cardParent = card ? String(card.token || "").toUpperCase().trim() : "";
+        var rowPair = String(part).toUpperCase().replace(/\s*\(.*$/, "").split("+").map(function (s) { return s.trim(); }).filter(Boolean);
+        if (rowPair.length >= 2) {
+          var rWd = rowPair.some(isWashdownDev) || isWashdownDev(cardParent);
+          if (idx === 0) return { splitterPair: rowPair, parentDev: cardParent, washdown: rWd, label: "Pin-matched splitter / Y-cable for " + rowPair.join(" + ") + (cardParent ? " on " + cardParent : "") };
+          return { kinds: ["p"], coding: "A", m12Only: true, minPins: 4, rj45: false, washdown: rWd, label: "Splitter trunk patchcord (M12 A-coded, 4/5-pin \u2014 pins 2 & 4)" };
+        }
+        var Trm = card && portTableCache[cardParent];
         if (Trm && (Trm.terminals || (Trm.io && Trm.io.c === "terminal"))) return { kinds: ["c"], coding: "A", endKind: "socket", m12Only: true, rj45: false, label: "A-coded cordset (push-in terminals)" };
         if (Trm && Trm.io && Trm.io.size === "M8") return { kinds: ["p"], coding: "A", m8Plug: true, rj45: false, label: "M8 A-coded patchcord" };
+        if (isM8Sensor(part)) return { kinds: ["p"], coding: "A", m12ToM8: true, rj45: false, label: "M12-to-M8 sensor patchcord" };
         return { kinds: ["p"], coding: "A", m12Only: true, pins: needsClassB(part) ? 5 : 0, rj45: false, label: needsClassB(part) ? "A-coded 5-pin patchcord (Class B)" : "A-coded patchcord" };
       } else if (headM) {
         var hc = portCards[parseInt(headM[1], 10)];
@@ -6936,7 +7181,26 @@
       part = seg.slice(0, at).replace(/^\s*(?:\d+\s*[xX\u00D7]\s*)?/, "").trim();
       idx = seg.slice(at + 1).split("|").length - 1;
     }
-    var pn = String(part).toUpperCase().replace(/\s*\(.*$/, "").trim();
+    var pn = String(part).toUpperCase().replace(/\s*\(.*$/, "").replace(/\s+"[^"]*"\s*$/, "").trim();
+    var pairParts = pn.split("+").map(function (s) { return s.trim(); }).filter(Boolean);
+    if (pairParts.length >= 2) {
+      var encPar = cardParent || enclosingParentOf(before);
+      var pWd = pairParts.some(isWashdownDev) || (encPar ? isWashdownDev(encPar) : false);
+      if (idx === 0) {
+        return {
+          splitterPair: pairParts,
+          parentDev: encPar,
+          washdown: pWd,
+          label: "Pin-matched splitter / Y-cable for " + pairParts.join(" + ") + (encPar ? " on " + encPar : "") + (pWd ? " \u00B7 Washdown/316L" : "")
+        };
+      }
+      return { kinds: ["p"], coding: "A", m12Only: true, minPins: 4, rj45: false, washdown: pWd, label: "Splitter trunk patchcord (M12 A-coded, 4/5-pin \u2014 pins 2 & 4)" };
+    }
+    var spEntry = splittersCache[pn];
+    if (spEntry && spEntry.k === "s") {
+      var spPcSz = (spEntry.pc && spEntry.pc[0]) || "M12", spPcCd = (spEntry.pc && spEntry.pc[1]) || "A";
+      return { kinds: ["p"], coding: spPcCd, m12Only: spPcSz === "M12", m8Only: spPcSz === "M8", minPins: 4, rj45: false, washdown: isWashdownDev(pn), label: "Splitter trunk patchcord (" + spPcSz + " " + spPcCd + "-coded, 4/5-pin \u2014 pins 2 & 4)" };
+    }
     var T = portTableCache[pn] || null;
     // check whether the power supply box uses M12 outputs (DN42xx) or screw terminals (DN4012)
     function psuOutKind() {
@@ -7000,6 +7264,12 @@
       return idx === 0 ? { kinds: ["p"], coding: "D", m12Only: true, rj45: false, label: "Ethernet (D-coded)" } : { kinds: ["p", "c"], coding: null, rj45: false, label: "24 V power cable" };
     }
     if (el.id === "qbSensors" || el.id === "qbOthers" || /^qbp\d+_\d+p$/.test(el.id || "")) {
+      var encP = enclosingParentOf(before), Tenc = encP ? portTableCache[encP] : null;
+      if (Tenc && Tenc.io && Tenc.io.size === "M8") {
+        var m8s = isM8Sensor(pn);
+        return { kinds: ["p"], coding: "A", m8Only: m8s, m12ToM8: !m8s && !/^(DI|DO|AI|AO)/.test(pn), m8Plug: true, rj45: false, label: "M8 hub sensor patchcord" };
+      }
+      if (isM8Sensor(pn)) return { kinds: ["p"], coding: "A", m12ToM8: true, rj45: false, label: "M12-to-M8 sensor patchcord" };
       var nb = needsClassB(pn);
       return { kinds: ["p"], coding: "A", m12Only: true, pins: nb ? 5 : 0, rj45: false, label: nb ? "A-coded 5-pin patchcord (Class B)" : "A-coded patchcord" };
     }
@@ -7012,10 +7282,54 @@
     var lm = q.match(/(?:^|\s)(\d+(?:\.\d+)?) m(?:\s|$)/);
     if (lm) { len = parseFloat(lm[1]); q = q.replace(lm[0], " "); }
     var words = q.split(/\s+/).filter(Boolean);
+
+    // Pin-level splitter & Y-cable recommender for "DevA+DevB @ <here>"
+    if (ctx && ctx.splitterPair && Object.keys(splittersCache).length) {
+      var sPair = ctx.splitterPair, sPar = ctx.parentDev || "";
+      var wantM8 = sPair.some(isM8Sensor);
+      var wantNc = sPair.every(isNcOnlySensor);
+      var wantDualSafe = sPair.some(isDualOutputSensor);
+      var wantValves = sPair.every(function (d) { return d === "DO"; });
+      var sOut = [];
+      for (var si = 0; si < cidx.list.length; si++) {
+        var sr = cidx.list[si], sSku = sr[0];
+        var sp = splittersCache[sSku];
+        if (!sp || (sp.k !== "s" && sp.k !== "y")) continue;
+        if (len !== null && sr[2] !== len) continue;
+        var spnL = sSku.toLowerCase(), shay = spnL + " " + (sr[1] || "").toLowerCase() + " " + (sp.d || "").toLowerCase();
+        var sIsPn = words.length === 1 && spnL.indexOf(words[0]) === 0;
+        var sMatch = sIsPn || words.every(function (w) { return shay.indexOf(w) >= 0; });
+        if (!sMatch) continue;
+        var ev = Engine.evalSplitter ? Engine.evalSplitter(sSku, sPar, null, sPair, splitterMetaHooks({ requireSocket: true })) : { ok: true, fatal: false, warnings: [] };
+        if (ev.fatal) continue;
+        if (wantM8 && sp.sc && sp.sc[0] !== "M8") continue;
+        if (!wantM8 && sp.sc && sp.sc[0] === "M8") continue;
+        var sc = (sIsPn ? 1000 : 0) + (ev.ok ? 300 : 0) + specEnvScore(sSku, !!ctx.washdown) * 4;
+        if (wantNc && sp.top === "dual_nc") sc += 600;
+        if (wantDualSafe && sp.top === "dual") sc += 150;
+        if (!wantValves && sp.sc && sp.sc[0] === "VALVE") continue;
+        if (sp.k === "s") sc += 25; // compact M12 T-splitters (EBC113, EBC115, EBF006, EBC112) first, followed by Y-cables (EVC431...)
+        sOut.push({ r: sr, sp: sp, ev: ev, sc: sc, idx: si });
+      }
+      sOut.sort(function (a, b) { return (b.sc - a.sc) || (a.idx - b.idx); });
+      var sItems = sOut.slice(0, 8).map(function (x) {
+        var bg = specBadges(x.r[0]);
+        var pinTag = x.sp.d || "";
+        var sioNote = (!x.ev.ok && x.ev.warnings && x.ev.warnings.length) ? " \u00B7 Socket B SIO" : "";
+        return {
+          val: x.r[0],
+          desc: x.r[1] + " [" + pinTag + sioNote + (bg ? " \u00B7 " + bg : "") + "]" + (x.r[3] ? " - $" + x.r[3].toFixed(2) : "")
+        };
+      });
+      sItems._filterLabel = sItems.length ? ctx.label : (sPar ? "No single port on " + sPar + " fits " + sPair.join(" + ") + " (check port pins)" : ctx.label);
+      return sItems;
+    }
+
     var fitPn = [], fitFirst = [], pnFirst = [], rest = [];
     var fitsCtx = function (r) {
       if (!ctx) return false;
       if (ctx.exactSkus && ctx.exactSkus.length) return ctx.exactSkus.indexOf(r[0]) >= 0;
+      if (isSplitterOrYCableSku(r[0])) return false;
       if (ctx.kinds && ctx.kinds.indexOf(r[4]) < 0) return false;
       var desc = (r[1] || "");
       if (ctx.bulkOrTargetCord) {
@@ -7023,6 +7337,8 @@
         return r[4] === "c" && isM12ConnectorItem(r) && cableHasEnd(desc, "socket", ctx.bulkOrTargetCord);
       }
       if (ctx.rj45Only) { if (!isRj45OnlyItem(desc)) return false; }
+      else if (ctx.m8Only) { if (!isM8OnlyItem(desc)) return false; }
+      else if (ctx.m12ToM8) { if (!(/\bM12\b/i.test(desc) && /\bM8\b/i.test(desc))) return false; }
       else if (ctx.m8Plug) { if (!/\bM8\b/i.test(desc)) return false; }
       else if (ctx.m12Only) {
         if (!isM12ConnectorItem(r)) return false;
@@ -7030,6 +7346,7 @@
         if (ctx.noRj45 && /rj45/i.test(desc)) return false;
       }
       if (ctx.rj45 && !/rj45/i.test(desc)) return false;
+      if (ctx.minPins && ctx.minPins >= 4 && is3PinOnlyCable(desc)) return false;
       if (ctx.endKind && ctx.coding) {
         if (!cableHasEnd(desc, ctx.endKind, ctx.coding)) return false;
         if (ctx.endKind === "plug" && is2WireOnlyCable(r[0])) return false;
