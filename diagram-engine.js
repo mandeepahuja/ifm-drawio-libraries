@@ -113,7 +113,7 @@
     // plain digital inputs / outputs (DI, DO, DI+DO) are standard devices, not the DI5xxx IO-Link family
     if (/^(DI|DO|AI|AO)(\+(DI|DO|AI|AO))*$/.test(s.replace(/\s+/g, ""))) return false;
     if (NOIOL[s.replace(/\s+/g, "")]) return false;
-    return /^(PN|PQ|SM|SA|SB|SD|SF|SI|SU|SV|SL|SP|TW|TN|TA|TV|TM|TD|TT|TP|LR|LMT|LMC|LDL|LDH|LK|LT|VVB|VVQ|VSA|VSE|VSP|O6D|O5D|O3D|O2D|O1D|OGD|OID|OPD|OMH|R1D|JN|DI|DP|AL534)\w*/.test(s) || /IO-LINK/.test(s);
+    return /^(PN|PQ|PI|PM|PG|PL|PV|PE|PP|PY|SM|SA|SB|SD|SF|SI|SU|SV|SL|SP|TW|TN|TA|TV|TM|TD|TT|TP|TCC|TC1|TR[27]|LR|LMT|LMC|LMH|LW2|LI[25]|LDL|LDH|LK|LT|KQ|VVB|VVQ|VSA|VSE|VSP|O6D|O5D|O3D|O2D|O1D|O2[IU]|OGD|OID|OPD|OMH|OPU|OPL|UGT|UIT|UGR|R1D|R2D|RO3|RA3|RB3|RU3|RV3|ROP|RM[ABOUV]|DTI|DV[12]|MVQ|JN|DI|DP|AL534|E30(391|430|443|444)|EIO104)\w*/.test(s) || /IO-LINK/.test(s);
   }
 
   // Splitters and Y cables of the ifm US connection-technology catalog (categories 280_030_020_010 and 280_010_020_030, 2026-12).
@@ -310,9 +310,9 @@
     if (/^CR1\d{3}$|^E2M\w{3}$/.test(s)) return "cr";
     if (/CONTROLLOGIX|ROCKWELL|SIEMENS|S7-1[25]00|LOGO!|SINUMERIK|EDGE PC|\bPLC\b|SCHNEIDER|MODICON|\bM580\b|^BMEP58\w+$/.test(s) ||
         /^CR(7\d\d|4\d\d|0\d{3}|25\d\d)S?$/.test(s) || /^AE(31|34)\w\w$|^QHA2\w\w$/.test(s)) return "plc";
-    // AE21xx / AE24xx are IoT gateways: they connect to the IoT port of an IO-Link master, not to the fieldbus
-    if (/^AE(21|24)\w\w$/.test(s)) return "gateway";
-    if (/^AL(10[0-3]|11|13|14|15|16|19|4[0-3])\w\w$/.test(s)) return "master";
+    // AE21xx / AE24xx / AE9001 / RUT240 / RUT955 / AIK050 are IoT / cellular gateways
+    if (/^AE(21|24|90)\w\w$|^RUT(240|955)$|^AIK05\d$/.test(s)) return "gateway";
+    if (/^AL(10[0-3]\w|1060|11\w\w|13\w\w|14\w\w|15\w\w|16\w\w|19\w\w|4[0-3]\w\w)$/.test(s)) return "master";
     if (/^AL(2\d|5\d)\w\w$/.test(s)) return "hub";
     if (/^(DN4\w{3}|DN1\w{3}|DF[123]\d{3}|E84\w{3}|E801\w\w)$/.test(s) || /POWER SUPPLY/.test(s)) return "psu";
     return null;

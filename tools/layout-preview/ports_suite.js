@@ -409,6 +409,15 @@ const has = (r, re) => r.warnings.some((w) => re.test(w));
   const mC = n("AL1422", "master"), spC = n("EBC113", "sensor", { masterId: mC.id, portNo: 1 });
   const rC = plan([n("CONTROLLOGIX", "plc"), n("DN4012", "psu"), mC, spC, Object.assign(dig("DO"), { viaId: spC.id }), Object.assign(n("IF6123", "sensor"), { viaId: spC.id })]);
   check("Directional EBC113(DO, IF6123) forced onto AL1422 X1 -> warns & suggests swapping Leg A and Leg B", has(rC, /Swap Leg A and Leg B/), rC.warnings.join(" | "));
+  // 9. Whole-catalog master/gateway classification & IO-Link device detection
+  check("AL1000 / AL1010 / AL1020 / AL1030 / AL1060 classified as masters", ["AL1000", "AL1010", "AL1020", "AL1030", "AL1060"].every((k) => E.classifyLabel(k) === "master"));
+  check("AE9001 / RUT240 / RUT955 / AIK050 classified as gateways", ["AE9001", "RUT240", "RUT955", "AIK050"].every((k) => E.classifyLabel(k) === "gateway"));
+  const catNio = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "..", "catalog-index.json"), "utf8")).nio || [];
+  E.setNonIoLink(catNio);
+  check("Process/RFID/ultrasonic/actuator/light-tower IO-Link families recognized by isIoLinkDevice",
+    ["PI1704", "PM1704", "MVQ301", "UGT594", "DTI410", "DV2300", "LW2720", "RO3100", "E30444", "EIO104"].every((k) => E.isIoLinkDevice(k)));
+  check("Non-IO-Link 4-20mA TA3105 excluded via nio", !E.isIoLinkDevice("TA3105"));
+  E.setNonIoLink([]);
 }
 console.log(failed ? `\n${failed} failed` : "\nall passed");
 process.exit(failed ? 1 : 0);

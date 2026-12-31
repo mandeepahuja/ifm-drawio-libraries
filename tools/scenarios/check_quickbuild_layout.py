@@ -34,6 +34,8 @@ def load_scen(pg, idx):
     pg.click("#qbMenu summary")
     pg.wait_for_function("document.querySelectorAll('[data-scen]').length > 0 || document.querySelectorAll('#qbScenario option').length > 1")
     if pg.locator("[data-scen='%d']" % idx).count():
+        if not pg.evaluate("document.querySelector('#qbMenu').open"):
+            pg.click("#qbMenu summary")
         pg.click("[data-scen='%d']" % idx)
     else:
         pg.select_option("#qbScenario", str(idx))

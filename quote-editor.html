@@ -5,7 +5,7 @@
 <title>ifm Architecture &amp; Quote Generator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
-<script src="diagram-engine.js?v=98"></script>
+<script src="diagram-engine.js?v=99"></script>
 <style>
   :root {
     --ifm-orange: #F28C28;
@@ -1084,7 +1084,17 @@
         var li = document.createElement("li"); li.textContent = t;
         // a line that points at a place on the drawing: click it and the editor shows that place
         var at = p.links && p.links[i];
-        if (at) { li.className = "tLink"; li.title = "Show it on the drawing"; li.addEventListener("click", function () { showRegion(at); }); }
+        if (at) {
+          li.className = "tLink";
+          li.title = at.inspId ? "Show on drawing & open in Inspect to fix" : "Show it on the drawing";
+          li.addEventListener("click", function () {
+            showRegion(at);
+            if (at.inspId && at.inspXml) {
+              inspSelectedId = at.inspId;
+              openPartInspector(at.inspXml);
+            }
+          });
+        }
         ul.appendChild(li);
       });
       box.appendChild(ul);
@@ -1723,6 +1733,18 @@
     var d = pRec ? String(pRec[0] || "") : "";
     return /\bnormally\s+closed\b/i.test(d) && !/\bnormally\s+open\b/i.test(d);
   }
+  function isRtdProbeSku(pn) {
+    var u = String(pn || "").toUpperCase().replace(/\s+/g, "");
+    if (/^(?:TSM|TT|TM)\d/.test(u)) return true;
+    var pRec = partsCache && partsCache.p && partsCache.p[u];
+    var d = pRec ? String(pRec[0] || "") : "";
+    return /\bPt\s*1000?\b|\bconnection to evaluation units\b/i.test(d);
+  }
+  function isTempModule(T) {
+    return !!(T && T.io && T.io.g && T.io.g.some(function (g) {
+      return g.p && Object.keys(g.p).some(function (k) { return (g.p[k] || []).indexOf("TEMP") >= 0; });
+    }));
+  }
   function splitterMetaHooks(opts) {
     opts = opts || {};
     return {
@@ -1812,7 +1834,7 @@
     if (!spec || !partsList || !partsList.length || !cidx || !cidx.map) return "";
     var r0 = partsList.length === 1 ? cidx.map[partsList[0]] : null;
     if (spec.minPins >= 4 && r0 && is3PinOnlyCable(r0.d)) {
-      return "\u26A0 Mismatch: " + partsList[0] + " is 3-pin (pin 2 is unwired \u2014 Socket B will not work; pick 4/5-pin e.g. EVC013).";
+      return "\u26A0 Mismatch: " + partsList[0] + " is 3-pin (pin 2 is unwired \u2014 " + (spec.rtd4w ? "4-wire Pt100/Pt1000 RTD requires 4-pin" : "Socket B will not work; pick 4/5-pin") + " e.g. EVC013).";
     }
     if (spec.m12Only && spec.coding === "D" && r0 && isRj45OnlyItem(r0.d)) {
       return "\u26A0 Mismatch: " + partsList[0] + " is RJ45-to-RJ45 (no M12 end) \u2014 this link needs M12 D-coded.";
@@ -2041,8 +2063,14 @@
         var sIsM8 = sDev && isM8Sensor(sDev.l);
         return { kind: "p", coding: "A", m8Only: !!sIsM8, m12ToM8: !sIsM8 && !!(sDev && !/^(DI|DO|AI|AO)/.test(sDev.l)), m8Plug: true, rj45: false, washdown: wd, title: "Sensor patchcord (M8 A-coded hub port)" + wdTag };
       }
+      if (isTempModule(hub.T) || (sDev && isRtdProbeSku(sDev.l))) {
+        return { kind: "p", coding: "A", m12Only: true, minPins: 4, rtd4w: true, rj45: false, washdown: wd, title: "RTD sensor cable (M12 A-coded, 4-pin Pt100/Pt1000)" + wdTag };
+      }
       if (sDev && isM8Sensor(sDev.l)) return { kind: "p", coding: "A", m12ToM8: true, rj45: false, washdown: wd, title: "Sensor adapter cable (M12 hub port to M8 sensor)" + wdTag };
       return { kind: "p", coding: "A", m12Only: true, rj45: false, washdown: wd, title: "Sensor patchcord (A-coded)" + wdTag };
+    }
+    if (/^TP\d{4}$/.test(a) || /^TP\d{4}$/.test(b) || isRtdProbeSku(a) || isRtdProbeSku(b)) {
+      return { kind: "p", coding: "A", m12Only: true, minPins: 4, rtd4w: true, rj45: false, washdown: wd, title: "RTD sensor cable (M12 A-coded, 4-pin Pt100/Pt1000)" + wdTag };
     }
     return { kind: "p", coding: "A", m12Only: true, rj45: false, washdown: wd, title: "M12 patchcord (A-coded)" + wdTag };
   }
@@ -3185,6 +3213,54 @@
       }
       var pinBadge = "Pinout: " + spSpec.d;
       bg = [pinBadge, bg].filter(Boolean).join(" \u00B7 ");
+    }
+    var mTbl = portTableCache[dev.pnU];
+    if (mTbl && (mTbl.t === "master" || mTbl.t === "fbio" || mTbl.t === "hub") && mTbl.io && mTbl.io.n) {
+      var portSeen = {}, usedP = 0, estMa = 0;
+      parsed.edges.forEach(function (ed) {
+        var isFrom = ed.fromDev.id === dev.id, isTo = ed.toDev.id === dev.id;
+        if (!isFrom && !isTo) return;
+        var oth = isFrom ? ed.toDev : ed.fromDev;
+        var oRole = Engine.classifyLabel(oth.pnU) || "sensor";
+        var colE = ((ed.cell.getAttribute("style") || "").match(/strokeColor=(#[0-9A-Fa-f]{6})/i) || [])[1] || "";
+        if (/^#(?:5FB98E|FF0000)$/i.test(colE)) return;
+        if (mTbl.t === "hub" && oRole === "master") return;
+        if ((mTbl.t === "master" || mTbl.t === "fbio") && (oRole === "plc" || oRole === "switch" || oRole === "cr" || oRole === "gateway" || oRole === "pwrsplit")) return;
+        var stE = ed.cell.getAttribute("style") || "";
+        var pxM = stE.match(new RegExp((isFrom ? "exit" : "entry") + "X=([\\d.]+);" + (isFrom ? "exit" : "entry") + "Y=([\\d.]+)"));
+        var pKey = pxM ? (pxM[1] + "," + pxM[2]) : ed.id;
+        if (!portSeen[pKey]) { portSeen[pKey] = true; usedP++; }
+        var oSpec = specOf(oth.pnU);
+        if (oSpec && oSpec.ma) estMa += Number(oSpec.ma);
+        // If a Class-A hub (no AUX power) hangs off this master, include the mA draw of sensors connected to that hub
+        var othTbl = portTableCache[oth.pnU];
+        if (oRole === "hub" && !(othTbl && othTbl.aux)) {
+          parsed.edges.forEach(function (he) {
+            var hs = he.fromDev.id === oth.id ? he.toDev : (he.toDev.id === oth.id ? he.fromDev : null);
+            if (!hs || hs.id === dev.id) return;
+            var hsSp = specOf(hs.pnU);
+            if (hsSp && hsSp.ma) estMa += Number(hsSp.ma);
+          });
+        }
+        // If a splitter or inline converter hangs off this port, include the mA draw of its downstream sensors
+        var dnSp = splittersCache[oth.pnU];
+        if ((dnSp && dnSp.k === "s") || /^(?:DP|TP)\d/.test(oth.pnU)) {
+          parsed.edges.forEach(function (se) {
+            var ss = se.fromDev.id === oth.id ? se.toDev : (se.toDev.id === oth.id ? se.fromDev : null);
+            if (!ss || ss.id === dev.id) return;
+            var ssSp = specOf(ss.pnU);
+            if (ssSp && ssSp.ma) estMa += Number(ssSp.ma);
+          });
+        }
+      });
+      usedP = Math.min(usedP, mTbl.io.n);
+      var usLim = (mTbl.t === "master" || mTbl.t === "fbio") ? 3600 : 0;
+      var loadBadge = "Ports: " + usedP + "/" + mTbl.io.n + " used" +
+        (estMa > 0 ? " \u00B7 Est. sensor load: ~" + Math.round(estMa) + " mA" + (usLim ? " / " + usLim + " mA US" : "") : "");
+      if (usLim && estMa > usLim && !splitWarnTxt) {
+        splitWarnTxt = "\u26A0 Est. US sensor draw (~" + Math.round(estMa) + " mA) exceeds 3,600 mA budget";
+      }
+      bg = [loadBadge, bg].filter(Boolean).join(" \u00B7 ");
     }
     var specEl = document.getElementById("inspSpec");
     specEl.style.color = splitWarnTxt ? "#FCD34D" : "";
@@ -4687,7 +4763,28 @@
         if (!sp.pn) return;
         var role = Engine.classifyLabel(sp.pn) || (/^(DI|DO|AI|AO)(\+(DI|DO|AI|AO))*$/i.test(sp.pn) ? "signal" : "device");
         var pts = parseStylePoints(st);
-        devs[id] = { id: id, pn: sp.pn, tag: sp.tag, role: role, st: st, pts: pts };
+        var g = c.querySelector("mxGeometry");
+        devs[id] = { id: id, pn: sp.pn, pnU: sp.pn.toUpperCase().replace(/\s+/g, ""), tag: sp.tag, role: role, st: st, pts: pts, x: g ? parseFloat(g.getAttribute("x") || "0") : 0 };
+      });
+      // Map downstream edges behind splitters (EBC*) and inline converters (DP*/TP*/E30444) so IO List includes all leaf sensors & P&ID tags
+      var subKids = {};
+      cells.forEach(function (c) {
+        if (c.getAttribute("edge") !== "1") return;
+        var s = devs[c.getAttribute("source")], t = devs[c.getAttribute("target")];
+        if (!s || !t) return;
+        if (s.role === "master" || s.role === "hub" || t.role === "master" || t.role === "hub") return;
+        var stE = c.getAttribute("style") || "";
+        if (/strokeColor=#(?:5FB98E|FF0000|7C3AED|0D9488)/i.test(stE)) return;
+        var sIsSplitOrConv = !!(splittersCache[s.pnU] || /^(?:DP|TP)\d|^E30(?:406|444)$|^EIO104$/.test(s.pnU) || s.pts.length >= 2);
+        var tIsSplitOrConv = !!(splittersCache[t.pnU] || /^(?:DP|TP)\d|^E30(?:406|444)$|^EIO104$/.test(t.pnU) || t.pts.length >= 2);
+        var par = sIsSplitOrConv && !tIsSplitOrConv ? s : (tIsSplitOrConv && !sIsSplitOrConv ? t : s);
+        var kid = par === s ? t : s;
+        if (isMechAccessorySku(kid.pnU)) return;
+        var cabL = edgeRawLabel(c).replace(/<br\s*\/?>/gi, " + ").replace(/<[^>]+>/g, "").trim();
+        (subKids[par.id] = subKids[par.id] || []).push({ dev: kid, cab: cabL });
+      });
+      Object.keys(subKids).forEach(function (pid) {
+        subKids[pid].sort(function (a, b) { return a.dev.x - b.dev.x; });
       });
       var pageOut = [];
       cells.forEach(function (c) {
@@ -4697,7 +4794,7 @@
         var up = null, dn = null, upOnSrc = true;
         if (src.role === "master" || src.role === "hub") { up = src; dn = tgt; upOnSrc = true; }
         else if (tgt.role === "master" || tgt.role === "hub") { up = tgt; dn = src; upOnSrc = false; }
-        if (!up || dn.role === "plc" || dn.role === "switch" || dn.role === "psu" || dn.role === "cr" || dn.role === "gateway") return;
+        if (!up || dn.role === "plc" || dn.role === "switch" || dn.role === "psu" || dn.role === "cr" || dn.role === "gateway" || dn.role === "pwrsplit") return;
         var st = c.getAttribute("style") || "";
         var pNo = 0;
         var ex = parseFloat((st.match(new RegExp((upOnSrc ? "exit" : "entry") + "X=([\\d.]+)")) || [])[1]);
@@ -4710,7 +4807,20 @@
         var T = Engine.tableFor ? Engine.tableFor(up.pn) : null;
         var cls = (pNo && T && T.io && T.io.cls) ? (T.io.cls[pNo - 1] || "") : (needsClassB(dn.pn) ? "B" : "");
         var cab = edgeRawLabel(c).replace(/<br\s*\/?>/gi, " + ").replace(/<[^>]+>/g, "").trim();
-        pageOut.push([pageName, up.pn, pNo ? "X" + pNo : "", cls, dn.pn, dn.tag || "", cab]);
+        var kidsBehind = subKids[dn.id] || [];
+        var spInfo = splittersCache[dn.pnU];
+        if (spInfo && spInfo.k === "s" && kidsBehind.length) {
+          kidsBehind.forEach(function (kd, ki) {
+            var legPort = (pNo ? "X" + pNo : "Port") + "." + (ki + 1);
+            var fullCab = [cab, kd.cab].filter(Boolean).join(" -> ");
+            pageOut.push([pageName, up.pn + " / " + dn.pn, legPort, cls, kd.dev.pn, kd.dev.tag || dn.tag || "", fullCab]);
+          });
+        } else {
+          pageOut.push([pageName, up.pn, pNo ? "X" + pNo : "", cls, dn.pn, dn.tag || "", cab]);
+          kidsBehind.forEach(function (kd) {
+            pageOut.push([pageName, dn.pn + (pNo ? " (" + up.pn + " X" + pNo + ")" : ""), "In", "", kd.dev.pn, kd.dev.tag || "", kd.cab]);
+          });
+        }
       });
       // Also walk RS-485 (daisy-chained) and RS-232 (point-to-point) serial devices under any RTU-GW
       var serAdj = {}, serEdges = [];
@@ -5225,8 +5335,21 @@
     (dry && dry.warnings || []).forEach(function (w) {
       // Auto-Wire's own decisions ("... is powered from the supply on its own cable instead", "placed on a free port instead") describe a rewiring, not this drawing
       if (/\binstead\b|powered straight from|is placed on a free port/.test(w)) return;
-      var at = null;
+      var at = null, matchEdge = null;
+      edges.some(function (e) {
+        if (!e.label) return false;
+        var aD = devById[e.s], bD = devById[e.t];
+        if (!aD || !bD) return false;
+        var cPns = cablesFromLabel(e.label, cablesCache).map(function (p) { return p.pn; });
+        var hasCab = cPns.some(function (cp) { return w.indexOf(cp) >= 0; });
+        var hasDev = (aD.label && w.indexOf(aD.label) >= 0) || (bD.label && w.indexOf(bD.label) >= 0);
+        if (hasCab && hasDev) { matchEdge = e; return true; }
+        return false;
+      });
       devs.some(function (d) { if (d.label && new RegExp("(^|[^A-Z0-9])" + d.label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "([^A-Z0-9]|$)").test(w)) { at = d.b; return true; } return false; });
+      if (matchEdge && at) {
+        at = { x: at.x, y: at.y, w: at.w, h: at.h, inspId: edgeIdOf(matchEdge.c), inspXml: xml };
+      }
       add(w, at);
     });
     var nDev = devs.filter(function (d) { return d.pts.length; }).length, nCab = edges.length;
@@ -6536,6 +6659,11 @@
       if (parentIsM12 && !it.viaId && sLink.every(function (p) { return p.rec && isM8OnlyItem(p.rec.d); })) {
         out[sLink.map(function (p) { return p.pn; }).join(" + ") + " has M8 connectors on both ends (no M12 plug for " + (par ? par.token : "the master/hub") + "). Use an M12 patchcord or an M12-to-M8 adapter cable."] = 1;
       }
+      var viaPar = it.viaId && itemById[it.viaId];
+      if ((isRtdProbeSku(it.token) || isTempModule(Tp) || (viaPar && /^TP\d{4}$/.test(viaPar.token))) && sLink.some(function (p) { return p.rec && is3PinOnlyCable(p.rec.d); })) {
+        var bad3p = sLink.filter(function (p) { return p.rec && is3PinOnlyCable(p.rec.d); })[0].pn;
+        out[bad3p + " is a 3-pin cable (pin 2 unwired), but 4-wire Pt100/Pt1000 RTD sensor " + it.token + " requires all 4 M12 pins (use a 4-pin patchcord, e.g. EVC013 or EVF043)."] = 1;
+      }
     });
     // Quick Build preview check on 24 V cordset vs patchcord + Ethernet M12-D vs RJ45 before canvas plan is built
     var qbMasters = items.filter(function (x) { return x.role === "master"; });
@@ -7592,6 +7720,9 @@
       if (Tenc && Tenc.io && Tenc.io.size === "M8") {
         var m8s = isM8Sensor(pn);
         return { kinds: ["p"], coding: "A", m8Only: m8s, m12ToM8: !m8s && !/^(DI|DO|AI|AO)/.test(pn), m8Plug: true, rj45: false, label: "M8 hub sensor patchcord" };
+      }
+      if (isRtdProbeSku(pn) || isTempModule(Tenc)) {
+        return { kinds: ["p"], coding: "A", m12Only: true, minPins: 4, rtd4w: true, rj45: false, label: "4-wire RTD patchcord (M12 A-coded, 4/5-pin)" };
       }
       if (isM8Sensor(pn)) return { kinds: ["p"], coding: "A", m12ToM8: true, rj45: false, label: "M12-to-M8 sensor patchcord" };
       var nb = needsClassB(pn);

@@ -286,6 +286,64 @@ with sync_playwright() as pw:
     check("Check Drawing reports 0 problems on Auto-Picked DN4012 + E12788 + AL3150 + AL1422",
           "no problems found" in ck_toast, ck_toast)
 
+    # 6. 4-wire RTD temperature probe check (AL2384 / TP3237 + TSM701), splitter/DP* IO List export, Master port/mA load in Inspect, & Check Drawing -> Inspect focus
+    pg.click("#btnQuickBuild")
+    pg.fill("#qbPlc", "CONTROLLOGIX")
+    pg.fill("#qbPsu", "DN4012")
+    pg.fill("#qbMaster", "AL1422")
+    pg.fill("#qbSensors", "AL2384(TSM701 @ EVC043)")
+    pg.wait_for_timeout(600)
+    w_rtd = pg.inner_text("#qbPreview")
+    check("Preview flags 3-pin EVC043 on 4-wire Pt100/Pt1000 RTD probe TSM701", "4-wire Pt100/Pt1000 RTD" in w_rtd, w_rtd[-300:])
+
+    # Build a diagram with a splitter (tagged legs), DP2200(PA3509 "PT-105"), and an intentional 24V patchcord-on-terminals mistake to test IO List + Inspect load + Check->Inspect focus
+    prev_l = pg.evaluate("window.__loads")
+    pg.fill("#qbMaster", "AL1422 @ E12283 | EVCA42")
+    pg.fill("#qbSensors", 'EBC113(IF6123 "Prox A", IF6123 "Prox B") @ EVC013, DP2200(PA3509 "PT-105"), PN2094 "PT-101"')
+    pg.wait_for_timeout(600)
+    pg.click("#qbBuild")
+    pg.wait_for_function("window.__loads > %d" % prev_l, timeout=60000)
+    pg.wait_for_timeout(900)
+
+    # Verify Inspect on AL1422 shows port utilization & estimated sensor mA load
+    fr = next(f for f in pg.frames if "diagrams.net" in f.url)
+    fr.click('.geDiagramContainer :text-is("AL1422")')
+    pg.wait_for_timeout(300)
+    pg.click("#btnInspectPart")
+    pg.wait_for_selector("#inspCard[style*='block']", timeout=10000)
+    m_spec = pg.inner_text("#inspSpec")
+    check("Inspect on AL1422 shows Ports: 3/8 used + Est. sensor load in mA", "Ports: 3/8 used" in m_spec and "mA" in m_spec, m_spec)
+    pg.click("#inspClose")
+
+    # Verify Check Drawing -> clicking EVCA42 toast warning opens Inspect directly on the offending DN4012 <-> AL1422 cable!
+    pg.click("#btnCheck")
+    pg.wait_for_timeout(1200)
+    pg.click("#toast li.tLink:has-text('EVCA42')")
+    pg.wait_for_function("document.getElementById('inspCard').style.display === 'block' && document.getElementById('inspCabBody').style.display === 'flex'", timeout=10000)
+    check("Clicking Check Drawing EVCA42 warning opens Cable Inspector on DN4012 <-> AL1422",
+          "DN4012" in pg.inner_text("#inspPn") and "AL1422" in pg.inner_text("#inspPn") and pg.input_value("#inspCabInput") == "EVCA42",
+          (pg.inner_text("#inspPn"), pg.input_value("#inspCabInput")))
+    pg.click("#inspClose")
+
+    # Verify Excel IO List includes downstream sensors & P&ID tags behind EBC113 and DP2200!
+    wb_rows = pg.evaluate(
+        """async () => {
+            let captured = null;
+            const origWrite = XLSX.write;
+            XLSX.write = function (wb, opts) { captured = wb; return origWrite.call(this, wb, opts); };
+            window.showSaveFilePicker = async () => ({ name: 'test.xlsx', createWritable: async () => ({ write: async () => {}, close: async () => {} }) });
+            document.getElementById('btnQuote').click();
+            for (let i = 0; i < 40 && !captured; i++) await new Promise(r => setTimeout(r, 100));
+            XLSX.write = origWrite;
+            if (!captured || !captured.Sheets['IO List']) return [];
+            return XLSX.utils.sheet_to_json(captured.Sheets['IO List'], { header: 1, defval: '' });
+        }"""
+    )
+    io_flat = str(wb_rows)
+    check("Excel IO List includes both splitter legs (Prox A, Prox B) and converter sensor (PA3509 PT-105)",
+          "Prox A" in io_flat and "Prox B" in io_flat and "PA3509" in io_flat and "PT-105" in io_flat,
+          io_flat[:400])
+
     br.close()
 
 print(f"\n{'ALL PASSED' if not bad else f'{bad} FAILED'}")
