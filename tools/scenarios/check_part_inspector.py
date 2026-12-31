@@ -301,6 +301,71 @@ with sync_playwright() as pw:
           (len(pc_e1_opts), pc_e1_sel, pc_e2_sel))
     pg.click("#pcCancel")
 
+    # 12. Regression: accessories attached to non-sensor devices (switch AL3150 + E78000 + E12839 via Inspect, and master/hub brackets AL1422(E78002))
+    # must stay below their parent on Auto-Wire and NEVER get wired into an IO-Link master port!
+    prev_l8 = pg.evaluate("window.__loads")
+    pg.click("#btnQuickBuild")
+    pg.fill("#qbPlc", "CONTROLLOGIX, AL3150")
+    pg.fill("#qbPsu", "DN4012, E12788")
+    pg.fill("#qbMaster", "AL1422(E78002)")
+    pg.fill("#qbSensors", "AL2301(E12839, 2x IF6123), PN2094")
+    pg.wait_for_timeout(700)
+    qb_prev_warns = pg.evaluate("Array.from(document.querySelectorAll('#qbPreview .qbWarn')).map(w => w.innerText.trim())")
+    check("Quick Build AL1422(E78002) and AL2301(E12839, 2x IF6123) produce 0 warnings", len(qb_prev_warns) == 0, qb_prev_warns)
+    pg.click("#qbBuild")
+    pg.wait_for_function("window.__loads > %d" % prev_l8, timeout=60000)
+    pg.wait_for_timeout(800)
+
+    fr = next(f for f in pg.frames if "diagrams.net" in f.url)
+    fr.click('.geDiagramContainer :text-is("AL3150")')
+    pg.wait_for_timeout(300)
+    pg.click("#btnInspectPart")
+    pg.wait_for_function("document.getElementById('inspCard').style.display === 'block' && document.getElementById('inspPn').textContent.trim() === 'AL3150'", timeout=15000)
+
+    # Attach 2 accessories (e.g. E78000 + E12839) onto AL3150 via Inspect
+    acc_btns = pg.evaluate("Array.from(document.querySelectorAll('#inspAccChips .iChip:not(.more)')).slice(0, 2).map(b => b.textContent)")
+    for _ in range(min(2, len(acc_btns))):
+        prev_la = pg.evaluate("window.__loads")
+        pg.click("#inspAccChips .iChip:not(.attached):not(.more) >> nth=0")
+        pg.wait_for_function("window.__loads > %d" % prev_la, timeout=30000)
+        pg.wait_for_timeout(450)
+    attached_chips = pg.evaluate("Array.from(document.querySelectorAll('#inspAccChips .iChip.attached')).map(b => b.textContent)")
+    check("Inspect attaches 2 accessories onto switch AL3150", len(attached_chips) == 2, attached_chips)
+    pg.click("#inspClose")
+
+    # Now click Auto-Wire and verify ZERO cables connect to any accessory (E78000, E78002, E12839, etc.) and they remain below AL3150/AL1422/AL2301!
+    prev_law = pg.evaluate("window.__loads")
+    pg.click("#btnAutoWire")
+    pg.wait_for_function("window.__loads > %d" % prev_law, timeout=45000)
+    pg.wait_for_timeout(800)
+    aw_toast = pg.inner_text("#toast")
+    aw_xml = export_xml()
+    wired_acc = pg.evaluate(
+        """(xml) => {
+            const doc = new DOMParser().parseFromString(xml, 'text/xml');
+            const byId = {};
+            doc.querySelectorAll("mxCell[vertex='1']").forEach(c => {
+                byId[c.getAttribute('id')] = { val: (c.getAttribute('value') || '').trim(), st: c.getAttribute('style') || '',
+                    x: parseFloat((c.querySelector('mxGeometry') || {}).getAttribute?.('x') || '0'),
+                    y: parseFloat((c.querySelector('mxGeometry') || {}).getAttribute?.('y') || '0') };
+            });
+            const accWired = [];
+            doc.querySelectorAll("mxCell[edge='1']").forEach(e => {
+                const s = byId[e.getAttribute('source')], t = byId[e.getAttribute('target')];
+                [s, t].forEach(d => {
+                    if (d && /^E(780|128|304|100)/.test(d.val)) accWired.push(d.val);
+                });
+            });
+            const sw = Object.values(byId).find(v => v.val === 'AL3150');
+            const swAccs = Object.values(byId).filter(v => /qbvia=/.test(v.st) && sw && v.y > sw.y);
+            return { accWired, swAccCount: swAccs.length };
+        }""",
+        aw_xml,
+    )
+    check("Auto-Wire keeps AL3150/AL1422/AL2301 accessories unwired (0 port cables) and below parent with 0 warnings",
+          len(wired_acc["accWired"]) == 0 and wired_acc["swAccCount"] >= 2 and "specified behind" not in aw_toast,
+          (wired_acc, aw_toast))
+
     br.close()
 
 print(f"\n{bad} problems")

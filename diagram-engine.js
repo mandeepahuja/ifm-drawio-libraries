@@ -661,7 +661,7 @@
       }
       // a sensor behind an adapter (e.g. an analog sensor behind a DP2200) hangs off the adapter, not off a master
       var ad = s.viaId && byId[s.viaId];
-      if (ad && ad !== s && ad.role === "sensor" && ad.ports.behind && ad.ports.behind.length) {
+      if (ad && ad !== s && ad.role === "sensor" && !s.loose && ad.ports.behind && ad.ports.behind.length) {
         if (ad.splitInfo && ad.behind.length >= ad.ports.behind.length) {
           warnings.push(ad.label + " has only " + ad.ports.behind.length + " sockets (A and B). " + s.label + " is wired to a port of its own instead.");
           ad = null;
@@ -670,13 +670,12 @@
           return;
         }
       }
-      // anything else typed in brackets after a sensor is an accessory (bracket, cover, display ...): it hangs below the
-      // sensor, takes no port, and is only joined by a cable when it was given one
-      if (ad && ad !== s && ad.role === "sensor") {
+      // anything else attached via viaId (mounting clip, DIN-rail adapter, protective caps, bracket, gasket, display ...) on ANY device role
+      // (sensor, switch, master, hub, PSU, power splitter, controller, gateway) is an accessory: it hangs below its parent, takes no port, and gets no cable unless given one
+      if (ad && ad !== s) {
         ad.acc.push(s); s._acc = true;
         return;
       }
-      if (ad && ad !== s) warnings.push(s.label + " is specified behind " + ad.label + ", but that device cannot carry it. It is wired to a master instead.");
       if (s._fixed) return;
       var h = s.hubId && byId[s.hubId];
       if (h && h.role === "hub" && (h.parent || h._solo) && free(h) > 0) { h.kids.push(s); s.parent = h; }
@@ -917,11 +916,22 @@
     });
 
     // 3. layout -----------------------------------------------------
+    function accDrop(n) {
+      if (!n || !n.acc || !n.acc.length) return 0;
+      var ah = 0; n.acc.forEach(function (k) { ah = Math.max(ah, k.h); });
+      return 46 + ah + 20;
+    }
+    function accSpanW(n) {
+      if (!n || !n.acc || !n.acc.length) return 0;
+      var tw = 16 * (n.acc.length - 1);
+      n.acc.forEach(function (k) { tw += Math.max(k.w, String(k.label || "").length * 9.5 + 16); });
+      return tw;
+    }
     var y = L.plcY;
-    plcs.forEach(function (n) { n.x = L.leftX; n.y = y; y += n.h + 70; });
+    plcs.forEach(function (n) { n.x = L.leftX; n.y = y; y += n.h + accDrop(n) + 70; });
     var psuY = Math.max(400, y);
-    psus.forEach(function (n) { n.x = L.leftX + 14; n.y = psuY; psuY += n.h + 60; });
-    displays.forEach(function (n) { n.x = L.leftX; n.y = psuY; psuY += n.h + 60; });
+    psus.forEach(function (n) { n.x = L.leftX + 14; n.y = psuY; psuY += n.h + accDrop(n) + 60; });
+    displays.forEach(function (n) { n.x = L.leftX; n.y = psuY; psuY += n.h + accDrop(n) + 60; });
     // source order follows port order: with a switch, the PSU goes above the controller when the
     // switch's power port is above its Ethernet port (the scorer decides)
     if (V.srcOrder === "psu-first" && plcs.length && psus.length) {
@@ -965,16 +975,17 @@
     if (V.srcOrder === "tiers" && plcs.length && !plcs.some(function (p) { return p.isCr; }) && masters.length) {
       tierApplied = true;
       var rx1 = L.leftX, r1b = 0;
-      plcs.forEach(function (n) { n.x = rx1; n.y = L.plcY; rx1 += n.w + 70; r1b = Math.max(r1b, n.y + n.h); });
+      plcs.forEach(function (n) { var sw = Math.max(n.w, accSpanW(n)); n.x = rx1 + Math.round((sw - n.w) / 2); n.y = L.plcY; rx1 += sw + 70; r1b = Math.max(r1b, n.y + n.h + accDrop(n)); });
       var p0 = plcs[0], ethY = p0.ports.eth ? p0.y + p0.h * p0.ports.eth.y : p0.y + p0.h / 2;
       switches.forEach(function (n) {
         var wp = (n.ports.eth || []).filter(function (p) { return p.dir === "west"; })[0];
-        n.x = rx1; n.y = Math.max(L.plcY - 20, Math.round(ethY - (wp ? n.h * wp.y : n.h / 2)));
-        rx1 += n.w + 70; r1b = Math.max(r1b, n.y + n.h);
+        var sw2 = Math.max(n.w, accSpanW(n));
+        n.x = rx1 + Math.round((sw2 - n.w) / 2); n.y = Math.max(L.plcY - 20, Math.round(ethY - (wp ? n.h * wp.y : n.h / 2)));
+        rx1 += sw2 + 70; r1b = Math.max(r1b, n.y + n.h + accDrop(n));
       });
       var r2y = r1b + 60, r2x = L.leftX + 14, r2b = r1b, hasRow2 = false;
-      psus.forEach(function (n) { n.x = r2x; n.y = r2y; r2x += n.w + 60; r2b = Math.max(r2b, n.y + n.h); hasRow2 = true; });
-      pwrsplits.forEach(function (n) { n._tx = r2x; n._ty = r2y; r2x += n.w + 60; r2b = Math.max(r2b, r2y + n.h); hasRow2 = true; });
+      psus.forEach(function (n) { var pw2 = Math.max(n.w, accSpanW(n)); n.x = r2x + Math.round((pw2 - n.w) / 2); n.y = r2y; r2x += pw2 + 60; r2b = Math.max(r2b, n.y + n.h + accDrop(n)); hasRow2 = true; });
+      pwrsplits.forEach(function (n) { var spw = Math.max(n.w, accSpanW(n)); n._tx = r2x + Math.round((spw - n.w) / 2); n._ty = r2y; r2x += spw + 60; r2b = Math.max(r2b, r2y + n.h + accDrop(n)); hasRow2 = true; });
       tierOff = Math.max(0, r2b + 70 - L.masterY);
       cursor = hasRow2 ? r2x - 20 : L.leftX;
     }
@@ -1167,7 +1178,7 @@
     }
 
     function putHubKids(h) {
-      var kidY = h.y + h.h + L.kidGap, hp = h._part;
+      var kidY = h.y + h.h + Math.max(L.kidGap, accDrop(h)), hp = h._part;
       function putCluster(list, start, cl) {
         list.forEach(function (k, i) {
           var cy = kidY + (cl.tier[i] ? cl.tierH : 0), kwid = Math.max(k.w, labelW(k)), x0 = start + cl.c[i] - groupW(k) / 2;
@@ -1210,14 +1221,14 @@
       // v2: a hub that is the last item left of the master sits right under the master, the master centred over the hub, instead of the master standing to the
       // right of the hub's whole width, sensors and all. Anything on the master's right side then starts beyond the hub's right cluster, so it cannot collide.
       var overHub = null;
-      if (lastL && lastL.role === "hub" && lastL._part && !V.side && !shareHub) {
+      if (lastL && lastL.role === "hub" && lastL._part && !V.side && !shareHub && !(m.acc && m.acc.length)) {
         var hcR = hubCluster(lastL._part.right, lastL).width;
         overHub = lastL;
         overL = Math.round(m.w / 2 + lastL.w / 2 + 76 + hcR);
       }
       m.x = cursor + leftW + 70 - overL;
       m.y = L.masterY + rowOff;
-      var rowY = m.y + m.h + L.rowGap;
+      var rowY = m.y + m.h + Math.max(L.rowGap, accDrop(m));
       sideY = null;
       if (V.side && !V.stagger) {
         sideY = {};
@@ -1293,9 +1304,8 @@
       });
     });
 
-    // accessories hang just below their sensor (below its label)
-    nodes.forEach(function (a) {
-      if (!a.acc || !a.acc.length) return;
+    function placeAccOf(a) {
+      if (!a.acc || !a.acc.length || a.x == null || a.y == null) return;
       var total = 0;
       a.acc.forEach(function (k) { total += Math.max(k.w, labelW(k)); });
       total += 16 * (a.acc.length - 1);
@@ -1305,7 +1315,9 @@
         k.x = Math.round(ax + (cw - k.w) / 2); k.y = Math.round(a.y + a.h + 46);
         ax += cw + 16;
       });
-    });
+    }
+    // initial placement for sensor/master/hub accessories (re-run after source/gateway/pwrsplit shifts so non-sensor accessories track their parent)
+    nodes.forEach(placeAccOf);
 
     // IoT gateways (AE21xx / AE24xx) sit to the right of the IO-Link masters and connect to a master's IoT port.
     // A master without an IoT port takes the gateway on its right-hand fieldbus Ethernet port instead.
@@ -1453,6 +1465,9 @@
       return { cost: cost + r.cost, map: map };
     }
 
+    // Sync accessories on shifted PLCs, switches, PSUs, displays and gateways BEFORE power splitters pick a free spot so accessories act as obstacles
+    plcs.concat(psus, switches, displays, gateways).forEach(placeAccOf);
+
     // power splitters sit where the cable from the supply and the cables to the devices it will feed are shortest
     pwrsplits.forEach(function (sp, si) {
       if (tierApplied && sp._tx != null) { sp.x = sp._tx; sp.y = sp._ty; return; }
@@ -1513,6 +1528,9 @@
       best = picks[Math.min(V.pm || 0, picks.length - 1)] ? [picks[Math.min(V.pm || 0, picks.length - 1)].x, picks[Math.min(V.pm || 0, picks.length - 1)].y] : null;
       sp.x = best ? best[0] : 40; sp.y = best ? best[1] : 40;
     });
+
+    // Re-sync accessories onto final parent coordinates (switches, PLCs, PSUs, gateways, and power splitters move in 3b / pwrsplit search)
+    nodes.forEach(placeAccOf);
 
     nodes.forEach(function (n) {
       if (n.x == null) n.x = 0;

@@ -6,7 +6,7 @@
 <title>BETA - ifm Architecture &amp; Quote Generator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
-<script src="diagram-engine-v2.js?v=102"></script>
+<script src="diagram-engine-v2.js?v=103"></script>
 <style>
   :root {
     --ifm-orange: #F28C28;
@@ -2600,6 +2600,16 @@
     }
   }
 
+  function isMechAccessorySku(pn) {
+    var u = String(pn || "").toUpperCase().replace(/\s+/g, "");
+    if (!u || !catalogIndexCache) return false;
+    var skus = catalogIndexCache.skus || {}, accMap = catalogIndexCache.acc || {}, aliases = catalogIndexCache.aliases || {};
+    if (accMap[u] && !skus[u] && !aliases[u]) return true;
+    var hit = skus[u];
+    if (hit && /\b(magnetic mount|mounting (adapter|bracket|clamp)|protective cap|sealing)\b/i.test(titleOfHit(catalogIndexCache, hit))) return true;
+    return false;
+  }
+
   function parseInspectorPage(xml) {
     var doc = new DOMParser().parseFromString(xml, "text/xml");
     var model = pageModelOf(doc, lastExportPage || 0), root = model && model.querySelector("root");
@@ -2623,7 +2633,10 @@
     });
     var devs = [];
     rawCells.forEach(function (r) {
-      if (r.viaId && byId[r.viaId] && accMap[r.pnU] && !(catalogIndexCache && catalogIndexCache.skus && catalogIndexCache.skus[r.pnU] && Engine.classifyLabel(r.pnU))) {
+      var parRec = r.viaId ? byId[r.viaId] : null;
+      var parRole = parRec ? (Engine.classifyLabel(parRec.pnU) || "sensor") : "";
+      var isAdapterKid = !!(parRec && parRole === "sensor" && (splittersCache[parRec.pnU] || parseStylePoints(parRec.st).length >= 2) && !isMechAccessorySku(r.pnU));
+      if (parRec && (isMechAccessorySku(r.pnU) || (!isAdapterKid && parRole !== "rtugw"))) {
         (accByParent[r.viaId] = accByParent[r.viaId] || []).push(r);
         parentOfAcc[r.id] = r.viaId;
       } else {
@@ -3285,8 +3298,10 @@
     var devId = inspCurDev.id, devPn = inspCurDev.pn;
     var accMap = (catalogIndexCache && catalogIndexCache.acc) || {}, am = accMap[accSku];
     var picId = am ? (am[0] || "") : "";
+    var libHit = catalogIndexCache && catalogIndexCache.skus && catalogIndexCache.skus[accSku];
     inspBusy = true;
-    var p = picId ? loadAccessoryPicture(accSku, picId) : Promise.resolve(null);
+    var p = picId ? loadAccessoryPicture(accSku, picId)
+      : (libHit ? fetchLibraryItems(catalogIndexCache.libs[libHit[0]]).then(function (items) { return items && items[libHit[1]] ? extractShapeMeta(items[libHit[1]]) : null; }) : Promise.resolve(null));
     p.catch(function () { return null; }).then(function (meta) {
       inspBusy = false;
       if (!meta) meta = { style: "rounded=1;whiteSpace=wrap;html=1;fillColor=#FFE0B2;strokeColor=#F28C28;fontColor=#1A1A1A;", w: 68, h: 36 };
@@ -3294,12 +3309,26 @@
       var rec = parsed.devs.find(function (d) { return d.id === devId; });
       if (!rec || !parsed.root) return;
       var stack = parsed.accByParent[devId] || [];
-      var lowY = rec.y + rec.h + (rec.tag ? 34 : 22);
-      stack.forEach(function (a) { lowY = Math.max(lowY, a.y + a.h + 20); });
       var aw = Math.round(meta.w || 60), ah = Math.round(meta.h || 50);
-      var ax = Math.round(rec.x + (rec.w - aw) / 2), ay = Math.round(lowY);
+      var ay = Math.round(rec.y + rec.h + (rec.tag ? 38 : 26));
       var aid = "acc_" + Date.now().toString(36) + "_" + (++addPartSeq);
       var ast = makeDevStyle(meta.style, "bottom", "qbvia=" + devId + ";");
+      // Place multiple accessories side by side centered below the parent device (matching Quick Build / Auto-Wire layout)
+      var allAcc = stack.map(function (a) { return { cell: a.cell, w: a.w, lbl: a.pn }; }).concat([{ cell: null, w: aw, lbl: accSku }]);
+      var totW = 16 * (allAcc.length - 1);
+      allAcc.forEach(function (x) { totW += Math.max(x.w, String(x.lbl || "").length * 9.5 + 16); });
+      var curX = rec.x + rec.w / 2 - totW / 2, ax = Math.round(rec.x + (rec.w - aw) / 2);
+      allAcc.forEach(function (x) {
+        var cw = Math.max(x.w, String(x.lbl || "").length * 9.5 + 16);
+        var xPos = Math.round(curX + (cw - x.w) / 2);
+        if (x.cell) {
+          var xg = x.cell.querySelector("mxGeometry");
+          if (xg) { xg.setAttribute("x", String(xPos)); xg.setAttribute("y", String(ay)); }
+        } else {
+          ax = xPos;
+        }
+        curX += cw + 16;
+      });
       var f = new DOMParser().parseFromString('<wrap><mxCell id="' + aid + '" value="' + escapeXmlAttr(accSku) + '" style="' + escapeXmlAttr(ast) + '" vertex="1" parent="1"><mxGeometry x="' + ax + '" y="' + ay + '" width="' + aw + '" height="' + ah + '" as="geometry"/></mxCell></wrap>', "text/xml");
       parsed.root.appendChild(parsed.doc.importNode(f.documentElement.firstChild, true));
       var slideW = parseFloat(parsed.model.getAttribute("pageWidth") || String(SLIDE_W));
@@ -5535,14 +5564,17 @@
     manualLinks.forEach(function (l) { manualIds[l[0]] = true; manualIds[l[1]] = true; });
     items.forEach(function (it) {
       var tag = function (k) { var m = it.style.match(new RegExp("qb" + k + "=([^;]+)")); return m ? m[1] : null; };
-      // a picture without snap points (an accessory such as a bracket) counts as a sensor when it is tagged or cabled by hand
-      var role = it.role || Engine.classifyLabel(it.val) || (it.points.length >= 10 ? "master" : (it.points.length ? "sensor" : ((tag("via") || manualIds[it.id]) ? "sensor" : null)));
+      var mechAcc = isMechAccessorySku(it.val);
+      // a mechanical accessory (bracket, DIN-rail clip, protective caps, clamp, gasket) is always handled via R.sensor (attached via qbvia=, or loose=true when unattached so it is never wired to a port)
+      var role = mechAcc ? "sensor" : (it.role || Engine.classifyLabel(it.val) || (it.points.length >= 10 ? "master" : (it.points.length ? "sensor" : ((tag("via") || manualIds[it.id]) ? "sensor" : null))));
       if (!role) return;
-      nodes.push({ id: it.id, label: it.val, tag: it.tag || "", role: role, w: it.w, h: it.h, x: it.x, y: it.y, points: it.points, hubId: tag("hub"), viaId: tag("via"),
-        accCable: tag("acc") === "1", masterId: tag("master"), portNo: tag("port") ? parseInt(tag("port"), 10) : null, pairOf: tag("pair"), pwrVia: tag("pwr"),
+      var viaTag = tag("via");
+      nodes.push({ id: it.id, label: it.val, tag: it.tag || "", role: role, loose: !!(mechAcc && !viaTag), _mechAcc: mechAcc, w: it.w, h: it.h, x: it.x, y: it.y, points: it.points,
+        hubId: mechAcc ? null : tag("hub"), viaId: viaTag,
+        accCable: tag("acc") === "1", masterId: mechAcc ? null : tag("master"), portNo: (!mechAcc && tag("port")) ? parseInt(tag("port"), 10) : null, pairOf: mechAcc ? null : tag("pair"), pwrVia: mechAcc ? null : tag("pwr"),
         iol: !!tag("iol"), iolMaster: tag("iolm"), iolPort: tag("iolp") ? parseInt(tag("iolp"), 10) : null, _it: it,
         // a hub or master remembered from an earlier build: Wire in Place follows it only while the device still sits nearest to it
-        softRel: !!(tag("hub") || tag("master")) });
+        softRel: !!(!mechAcc && (tag("hub") || tag("master"))) });
     });
     // relations the user drew by hand (cables not made by this tool): hub membership, adapter / accessory on a sensor, and the master port
     var nodeById = {};
@@ -5640,7 +5672,7 @@
       // Wire in Place turns nothing round either: every picture keeps the way it is drawn
       if (keep) { if (held) fixed[n.id] = held; return; }
       if (isOrientable(n.role, it.w, it.h, it.points.length)) orient[n.id] = true;
-      else if (n.role === "sensor" && !n.viaId && !n.accCable && it.points.length === 1 && it.points[0][1] > 0.7) eligible[n.id] = true;
+      else if (n.role === "sensor" && !n._mechAcc && !n.viaId && !n.accCable && it.points.length === 1 && it.points[0][1] > 0.7) eligible[n.id] = true;
       else if (held) fixed[n.id] = held;
     });
     var choice = planWithFlipChoice(nodes, eligible, fixed, { sequential: false, orient: orient, keep: !!keep });
@@ -6074,9 +6106,25 @@
       it.via = r.via || "";
       it.hit = (r.status === "exact" || r.status === "family" || (r.status === "guess" && allowGuess)) ? r.hit : null;
       // library parts that are accessories (magnetic mounts, mounting adapters): like the ifm.com accessories, never wired when typed on their own
-      it.libAcc = !!(it.hit && /\b(magnetic mount|mounting (adapter|bracket|clamp))\b/i.test(titleOfHit(idx, it.hit)));
+      it.libAcc = !!(it.hit && /\b(magnetic mount|mounting (adapter|bracket|clamp)|protective cap|sealing)\b/i.test(titleOfHit(idx, it.hit)));
       it.guessHit = r.status === "guess" ? r.hit : null;
       it.matched = titleOfHit(idx, r.hit);
+    });
+    // Mechanical accessories typed inside brackets of a master, hub, or power module (e.g. AL1422(E78002, PN2094) or AL2301(E12839, 4x IF6123))
+    // hang below that parent device via viaId instead of occupying an IO-Link/sensor/power port
+    items.forEach(function (it) {
+      if (!(it.acc || it.libAcc) || it.viaId) return;
+      var parId = it.masterId || it.hubId || it.pwrVia;
+      if (!parId) return;
+      if (it.masterId && it.portNo) {
+        var oldMaster = it.masterId, oldPort = it.portNo;
+        items.forEach(function (sib) {
+          if (sib !== it && sib.masterId === oldMaster && sib.portNo && sib.portNo > oldPort) sib.portNo--;
+        });
+      }
+      it.viaId = parId;
+      it.role = "sensor";
+      it.masterId = null; it.portNo = null; it.hubId = null; it.pwrVia = null;
     });
   }
 
