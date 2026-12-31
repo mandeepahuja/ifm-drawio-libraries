@@ -1,0 +1,571 @@
+{
+  "E12787": {
+    "t": "pdm",
+    "title": "Y/T power splitter, M12 L-coded (UA branching)",
+    "pin": {
+      "c": "L",
+      "k": 5
+    },
+    "outs": {
+      "n": 2,
+      "c": "L",
+      "k": 5
+    },
+    "cap": {
+      "di": 0,
+      "do": 0,
+      "ai": 0,
+      "ao": 0
+    },
+    "src": "ifm.com datasheet E12787"
+  },
+  "E12788": {
+    "t": "pdm",
+    "title": "Y/T power splitter, M12 L-coded",
+    "pin": {
+      "c": "L",
+      "k": 5
+    },
+    "outs": {
+      "n": 2,
+      "c": "L",
+      "k": 5
+    },
+    "cap": {
+      "di": 0,
+      "do": 0,
+      "ai": 0,
+      "ao": 0
+    },
+    "src": "ifm.com datasheet E12788"
+  },
+  "E12789": {
+    "t": "pdm",
+    "title": "Power H-splitter, M12 L-coded (1 in, 3 out)",
+    "pin": {
+      "c": "L",
+      "k": 5
+    },
+    "outs": {
+      "n": 3,
+      "c": "L",
+      "k": 5
+    },
+    "cap": {
+      "di": 0,
+      "do": 0,
+      "ai": 0,
+      "ao": 0
+    },
+    "src": "ifm.com datasheet E12789"
+  },
+  "AE2400": {
+    "t": "gateway",
+    "title": "EdgeGateway for moneo (IP67)",
+    "pin": {
+      "c": "A",
+      "k": 5
+    },
+    "eth": {
+      "fb": 0,
+      "iot": 4,
+      "c": "D"
+    },
+    "cap": {
+      "di": 0,
+      "do": 0,
+      "ai": 0,
+      "ao": 0
+    },
+    "src": "ifm.com datasheet AE2400"
+  },
+  "AE2100": {
+    "t": "gateway",
+    "title": "EdgeGateway for moneo (IP20)",
+    "terminals": true,
+    "pin": {
+      "c": "terminal",
+      "k": 2
+    },
+    "eth": {
+      "fb": 0,
+      "iot": 4,
+      "c": "RJ45"
+    },
+    "cap": {
+      "di": 0,
+      "do": 0,
+      "ai": 0,
+      "ao": 0
+    },
+    "src": "ifm.com datasheet AE2100"
+  },
+  "AE3400": {
+    "t": "plc",
+    "title": "IIoT controller (IP67)",
+    "pin": {
+      "c": "A",
+      "k": 5
+    },
+    "eth": {
+      "fb": 4,
+      "iot": 0,
+      "c": "D"
+    },
+    "cap": {
+      "di": 0,
+      "do": 0,
+      "ai": 0,
+      "ao": 0
+    },
+    "src": "ifm.com datasheet AE3400"
+  },
+  "AE3100": {
+    "t": "plc",
+    "title": "IIoT controller (IP20)",
+    "terminals": true,
+    "pin": {
+      "c": "terminal",
+      "k": 2
+    },
+    "eth": {
+      "fb": 4,
+      "iot": 0,
+      "c": "RJ45"
+    },
+    "cap": {
+      "di": 0,
+      "do": 0,
+      "ai": 0,
+      "ao": 0
+    },
+    "src": "ifm.com datasheet AE3100"
+  },
+  "AE9001": {
+    "t": "gateway",
+    "title": "Industrial 4G LTE router",
+    "terminals": true,
+    "pin": {
+      "c": "terminal",
+      "k": 2
+    },
+    "eth": {
+      "fb": 0,
+      "iot": 1,
+      "c": "RJ45"
+    },
+    "cap": {
+      "di": 0,
+      "do": 0,
+      "ai": 0,
+      "ao": 0
+    },
+    "src": "ifm.com datasheet AE9001"
+  },
+  "AIK050": {
+    "t": "gateway",
+    "title": "Wireless IoT gateway (io-key)",
+    "pin": {
+      "c": "A",
+      "k": 5
+    },
+    "io": {
+      "n": 2,
+      "c": "A",
+      "spp": 1,
+      "g": [
+        {
+          "n": 2,
+          "p": {
+            "4": [
+              "IOL",
+              "DI",
+              "DO"
+            ]
+          },
+          "f": "B"
+        }
+      ]
+    },
+    "cap": {
+      "di": 2,
+      "do": 2,
+      "ai": 0,
+      "ao": 0
+    },
+    "src": "ifm.com datasheet AIK050"
+  },
+  "AL200S": {
+    "t": "hub",
+    "title": "PROFIsafe IO-Link module",
+    "inp": {
+      "c": "A",
+      "k": 5
+    },
+    "aux": {
+      "c": "L",
+      "k": 5
+    },
+    "io": {
+      "n": 8,
+      "c": "A",
+      "spp": 2,
+      "fn": "IIIIOOOO",
+      "g": [
+        {
+          "n": 4,
+          "p": {
+            "2": [
+              "DI"
+            ],
+            "4": [
+              "DI"
+            ]
+          },
+          "f": "I"
+        },
+        {
+          "n": 4,
+          "p": {
+            "2": [
+              "DO"
+            ],
+            "4": [
+              "DO"
+            ]
+          },
+          "f": "O"
+        }
+      ]
+    },
+    "cap": {
+      "di": 8,
+      "do": 8,
+      "ai": 0,
+      "ao": 0
+    },
+    "src": "ifm.com datasheet AL200S"
+  },
+  "AL1304": {
+    "t": "master",
+    "title": "IO-Link master with Profinet interface",
+    "pin": {
+      "c": "A",
+      "k": 4,
+      "n": "X31"
+    },
+    "eth": {
+      "fb": 2,
+      "iot": 1,
+      "c": "D"
+    },
+    "io": {
+      "n": 4,
+      "c": "A",
+      "spp": 2,
+      "g": [
+        {
+          "n": 4,
+          "p": {
+            "2": [
+              "DI"
+            ],
+            "4": [
+              "IOL",
+              "DI",
+              "DO"
+            ]
+          },
+          "f": "B"
+        }
+      ],
+      "cls": "AAAA"
+    },
+    "cap": {
+      "di": 8,
+      "do": 4,
+      "ai": 0,
+      "ao": 0
+    }
+  },
+  "AL1340": {
+    "t": "master",
+    "title": "IO-Link master with Modbus TCP interface",
+    "pin": {
+      "c": "A",
+      "k": 4,
+      "n": "X31"
+    },
+    "eth": {
+      "fb": 2,
+      "iot": 1,
+      "c": "D"
+    },
+    "io": {
+      "n": 4,
+      "c": "A",
+      "spp": 2,
+      "g": [
+        {
+          "n": 4,
+          "p": {
+            "2": [
+              "DI"
+            ],
+            "4": [
+              "IOL",
+              "DI",
+              "DO"
+            ]
+          },
+          "f": "B"
+        }
+      ],
+      "cls": "AAAA"
+    },
+    "cap": {
+      "di": 8,
+      "do": 4,
+      "ai": 0,
+      "ao": 0
+    }
+  },
+  "AL1372": {
+    "t": "master",
+    "title": "IO-Link master with POWERLINK interface",
+    "pin": {
+      "c": "A",
+      "k": 4,
+      "n": "X31"
+    },
+    "eth": {
+      "fb": 2,
+      "iot": 1,
+      "c": "D"
+    },
+    "io": {
+      "n": 8,
+      "c": "A",
+      "spp": 2,
+      "g": [
+        {
+          "n": 8,
+          "p": {
+            "2": [
+              "DI"
+            ],
+            "4": [
+              "IOL",
+              "DI",
+              "DO"
+            ]
+          },
+          "f": "B"
+        }
+      ],
+      "cls": "AAAAAAAA"
+    },
+    "cap": {
+      "di": 16,
+      "do": 8,
+      "ai": 0,
+      "ao": 0
+    }
+  },
+  "AL2410": {
+    "t": "hub",
+    "title": "IO-Link CompactLine module",
+    "inp": {
+      "c": "A",
+      "k": 4
+    },
+    "io": {
+      "n": 4,
+      "c": "A",
+      "spp": 1,
+      "g": [
+        {
+          "n": 4,
+          "p": {
+            "4": [
+              "DI"
+            ]
+          },
+          "f": "I"
+        }
+      ],
+      "fn": "IIII",
+      "size": "M8"
+    },
+    "cap": {
+      "di": 4,
+      "do": 0,
+      "ai": 0,
+      "ao": 0
+    }
+  },
+  "AL2411": {
+    "t": "hub",
+    "title": "IO-Link CompactLine module",
+    "inp": {
+      "c": "A",
+      "k": 4
+    },
+    "io": {
+      "n": 8,
+      "c": "A",
+      "spp": 1,
+      "g": [
+        {
+          "n": 8,
+          "p": {
+            "4": [
+              "DI"
+            ]
+          },
+          "f": "I"
+        }
+      ],
+      "fn": "IIIIIIII",
+      "size": "M8"
+    },
+    "cap": {
+      "di": 8,
+      "do": 0,
+      "ai": 0,
+      "ao": 0
+    }
+  },
+  "AL5020": {
+    "t": "hub",
+    "title": "IO-Link input/output module",
+    "inp": {
+      "c": "A",
+      "k": 3
+    },
+    "io": {
+      "n": 16,
+      "c": "terminal",
+      "spp": 1,
+      "g": [
+        {
+          "n": 16,
+          "p": {
+            "1": [
+              "DI",
+              "DO"
+            ]
+          },
+          "f": "B"
+        }
+      ],
+      "fn": "BBBBBBBBBBBBBBBB"
+    },
+    "cap": {
+      "di": 16,
+      "do": 16,
+      "ai": 0,
+      "ao": 0
+    },
+    "need": "A"
+  },
+  "AL5021": {
+    "t": "hub",
+    "title": "IO-Link input/output module",
+    "inp": {
+      "c": "A",
+      "k": 3
+    },
+    "io": {
+      "n": 16,
+      "c": "terminal",
+      "spp": 1,
+      "g": [
+        {
+          "n": 16,
+          "p": {
+            "1": [
+              "DI",
+              "DO"
+            ]
+          },
+          "f": "B"
+        }
+      ],
+      "fn": "BBBBBBBBBBBBBBBB"
+    },
+    "cap": {
+      "di": 16,
+      "do": 16,
+      "ai": 0,
+      "ao": 0
+    },
+    "need": "A"
+  },
+  "AL5121": {
+    "t": "hub",
+    "title": "IO-Link input/output module",
+    "terminals": true,
+    "inp": {
+      "c": "terminal",
+      "k": 3
+    },
+    "io": {
+      "n": 16,
+      "c": "terminal",
+      "spp": 1,
+      "g": [
+        {
+          "n": 16,
+          "p": {
+            "1": [
+              "DI",
+              "DO"
+            ]
+          },
+          "f": "B"
+        }
+      ],
+      "fn": "BBBBBBBBBBBBBBBB"
+    },
+    "cap": {
+      "di": 16,
+      "do": 16,
+      "ai": 0,
+      "ao": 0
+    },
+    "need": "A"
+  },
+  "AL5141": {
+    "t": "hub",
+    "title": "IO-Link input module",
+    "terminals": true,
+    "inp": {
+      "c": "terminal",
+      "k": 3
+    },
+    "io": {
+      "n": 16,
+      "c": "terminal",
+      "spp": 1,
+      "g": [
+        {
+          "n": 16,
+          "p": {
+            "1": [
+              "DI"
+            ]
+          },
+          "f": "I"
+        }
+      ],
+      "fn": "IIIIIIIIIIIIIIII"
+    },
+    "cap": {
+      "di": 0,
+      "do": 0,
+      "ai": 0,
+      "ao": 0
+    }
+  }
+}

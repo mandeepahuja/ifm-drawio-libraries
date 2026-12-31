@@ -230,7 +230,7 @@ By default the sensors are spread over the masters automatically. To choose, put
 | `AL1422(PN2094, SM6020, -, O6D100, DI, DO)` | PN2094 on X1, SM6020 on X2, X3 left free (`-`), O6D100 on X4, a plain digital input on X5, a plain digital output on X6 |
 | `AL1422(PN2094, X5: SM6020)` | `X5:` jumps to port 5 |
 | `AL1422(PN2094, SM6020), AL1422(O6D100, TW2000)` | Two masters, each with its own sensors |
-| `AL1422(PN2094) @ E12283 \| EVCA21, AL1422(TW2000) @ E12283 \| EVCA21` | The same, with the Ethernet and 24 V cable part numbers of each master |
+| `AL1422(PN2094) @ E12283 \| EVCA21, AL1422(TW2000) @ EVC905 \| EVCA42` | The same, with the Ethernet and 24 V cable part numbers of each master (first from PLC/supply, second chained M12-to-M12) |
 | `AL1422(DP2200(PN2094), AL2301(4x IF6123), 2x SM6020)` | Adapters, hubs and quantities all work inside the brackets |
 | `AL5121(16x IFS213)` | An AL5121 hub with 16 inductive sensors, one per pin |
 

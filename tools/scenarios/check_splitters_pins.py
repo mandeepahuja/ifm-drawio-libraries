@@ -213,6 +213,78 @@ with sync_playwright() as pw:
     cab_hint = pg.inner_text("#inspCabHint")
     check("Cable Inspector flags 3-pin EVC043 on splitter trunk (pin 2 unwired)",
           "3-pin" in cab_hint and "Socket B" in cab_hint, cab_hint)
+    pg.click("#inspClose")
+
+    # 5. Power splitter E12788 end-to-end check (user screenshot case: DN4012 -> E12788 -> AL3150 + AL1422)
+    prev_l = pg.evaluate("window.__loads")
+    pg.click("#btnQuickBuild")
+    pg.fill("#qbPlc", "CONTROLLOGIX, AL3150")
+    pg.fill("#qbPsu", "DN4012, E12788")
+    pg.fill("#qbMaster", "AL1422")
+    pg.fill("#qbSensors", "PN2094")
+    pg.wait_for_timeout(650)
+
+    # Check Quick Build '@' type-ahead when E12788 is in #qbPsu: AL1422 24V must suggest patchcord EVCA42 (NOT cordset EVCA20/EVCA21)
+    pg.evaluate(
+        """() => {
+            const el = document.getElementById('qbMaster');
+            el.focus();
+            el.value = 'AL1422 @ EVC905 | ';
+            el.selectionStart = el.selectionEnd = el.value.length;
+            el.dispatchEvent(new Event('input', { bubbles: true }));
+        }"""
+    )
+    pg.wait_for_timeout(450)
+    m_pwr_sug = pg.evaluate("() => Array.from(document.querySelectorAll('#qbSuggest .sp')).map(x => x.textContent.trim())")
+    check("With E12788 in PSU box, AL1422 24V '@' suggests L-patchcord EVCA42 (not cordset EVCA20)",
+          "EVCA42" in m_pwr_sug and "EVCA20" not in m_pwr_sug and "EVCA21" not in m_pwr_sug, str(m_pwr_sug))
+    pg.fill("#qbMaster", "AL1422")
+    pg.wait_for_timeout(300)
+
+    # Check Quick Build preview catches cordset EVCA20 on M12-to-M12 (E12788 -> AL1422) and patchcord EVCA42 on terminals (DN4012 -> AL1422)
+    pg.fill("#qbMaster", "AL1422 @ EVC905 | EVCA20")
+    pg.wait_for_timeout(600)
+    w_cord = pg.inner_text("#qbPreview")
+    check("Preview flags EVCA20 cordset on M12-to-M12 E12788 -> AL1422", "EVCA20 is a cordset" in w_cord, w_cord[-300:])
+
+    pg.fill("#qbPsu", "DN4012")
+    pg.fill("#qbMaster", "AL1422 @ E12283 | EVCA42")
+    pg.wait_for_timeout(600)
+    w_pat = pg.inner_text("#qbPreview")
+    check("Preview flags EVCA42 patchcord on screw-terminal DN4012 -> AL1422", "EVCA42 is a double-ended M12 patchcord" in w_pat, w_pat[-300:])
+
+    # Check Quick Build preview catches RJ45 cable E12283 on M12-D <-> M12-D (AL1422 <-> AE2400)
+    pg.fill("#qbMaster", "AL1422")
+    pg.fill("#qbSensors", "PN2094, AE2400 @ E12283")
+    pg.wait_for_timeout(600)
+    w_ae = pg.inner_text("#qbPreview")
+    check("Preview flags E12283 (RJ45) between M12-D AL1422 and M12-D AE2400", "AE2400 use M12 D-coded" in w_ae, w_ae[-300:])
+
+    # Now build clean DN4012 + E12788 + AL3150 + AL1422 and run Auto Pick Cables!
+    pg.fill("#qbPlc", "CONTROLLOGIX, AL3150")
+    pg.fill("#qbPsu", "DN4012, E12788")
+    pg.fill("#qbMaster", "AL1422")
+    pg.fill("#qbSensors", "PN2094")
+    pg.wait_for_timeout(500)
+    pg.click("#qbBuild")
+    pg.wait_for_function("window.__loads > %d" % prev_l, timeout=60000)
+    pg.wait_for_timeout(900)
+
+    prev_l = pg.evaluate("window.__loads")
+    pg.click("#btnAutoPickCables")
+    pg.wait_for_function("window.__loads > %d" % prev_l, timeout=30000)
+    pg.wait_for_timeout(800)
+    ap_toast = pg.inner_text("#toast")
+    check("Auto Pick Cables: DN4012 <-> E12788 gets L-coded female cordset EVCA20 (not A-coded EVC551)",
+          "EVCA20" in ap_toast and "EVC551" not in ap_toast, ap_toast)
+    check("Auto Pick Cables: E12788 <-> AL3150 and E12788 <-> AL1422 get L-coded patchcord EVCA42 (not cordset)",
+          ap_toast.count("EVCA42") >= 2, ap_toast)
+
+    pg.click("#btnCheck")
+    pg.wait_for_timeout(1200)
+    ck_toast = pg.inner_text("#toast")
+    check("Check Drawing reports 0 problems on Auto-Picked DN4012 + E12788 + AL3150 + AL1422",
+          "no problems found" in ck_toast, ck_toast)
 
     br.close()
 

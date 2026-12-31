@@ -18,7 +18,7 @@
       "plc": "CONTROLLOGIX",
       "psu": "DN4012",
       "master": "AL1422 @ E12283 | EVCA21, AL1422 @ EVC905 | EVCA42",
-      "sensors": "AL1422(PN2094 @ EVC108, DP2200(PA3509), -, O6D100 @ EVC810 + E11686 12 m + EVC812, DI, DO, AL2301(4x IF6123)), AL1422(TW2000, VVB306, X4: R1D102, 2x SM6020), AE2400 @ E12283",
+      "sensors": "AL1422(PN2094 @ EVC108, DP2200(PA3509), -, O6D100 @ EVC810 + E11686 12 m + EVC812, DI, DO, AL2301(4x IF6123)), AL1422(TW2000, VVB306, X4: R1D102, 2x SM6020), AE2400 @ EVC905",
       "title": "Two-master architecture"
     },
     {
@@ -65,7 +65,7 @@
       "group": "Machine & Monitoring",
       "name": "Y cables & splitters on a hub",
       "description": "Three splitter styles (orange M12, white washdown, and explicit device cables), a Y cable, and an L-coded power splitter between the supply and devices.",
-      "plc": "CONTROLLOGIX, AL3050",
+      "plc": "CONTROLLOGIX, AL3150",
       "psu": "DN4012, E12788",
       "master": "AL1422",
       "sensors": "AL1422(AL2301(2x IF6123+IF6123 @ EBC113, IF6123+IF6123 @ EBF007, IF6123+IF6123 @ EVC682, EBT006(IF6123, IF6123) @ EVC108), PN2094)",
@@ -105,7 +105,7 @@
       "group": "Cabinet & Gateways",
       "name": "Control cabinet: CR1204 display, switch & 2 masters",
       "description": "A CR1204 display (its power cable E70450 is added automatically) and an AL3150 switch with two AL1602 masters, an L-to-A power splitter (818405) on the supply, and cable part numbers on the other links.",
-      "plc": "CR1204 @ EVC904, AL3150 @ EVC925",
+      "plc": "CR1204 @ EVC904, AL3150 @ EVC905",
       "psu": "DN4237, 818405 @ EVCA40",
       "master": "AL1602 @ EVC904 | EVCA40, AL1602 @ EVC904 | EVCA40",
       "sensors": "AL1602(4x PN2515, LDH292, AL2384(4x TSM701), DO+DO), AL1602(UGT594, TP3237(TSM701), SUC301, SBY257, LDH292, PN2515, DO+DO, AL2350)",

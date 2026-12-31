@@ -6,7 +6,7 @@
 <title>BETA - ifm Architecture &amp; Quote Generator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
-<script src="diagram-engine-v2.js?v=101"></script>
+<script src="diagram-engine-v2.js?v=102"></script>
 <style>
   :root {
     --ifm-orange: #F28C28;
@@ -1742,7 +1742,7 @@
     if (!dev || !dev.l) return null;
     if (dev.T && dev.T.pb) return "B";
     if (dev.T && dev.T.eth && dev.T.eth.c) return dev.T.eth.c;
-    if (dev.r === "cr") return "D";
+    if (dev.r === "cr" || /^CR1\d{3}$|^E2M\w{3}$/.test(dev.l)) return "D";
     if (dev.r === "gateway" || dev.r === "rtugw" || dev.r === "plc") return "RJ45";
     if (dev.r === "master" || dev.r === "switch") return "D";
     return null;
@@ -1750,6 +1750,118 @@
   function isAmpDisplay(pn) {
     var list = catalogIndexCache && catalogIndexCache.pwr && catalogIndexCache.pwr.E70450;
     return !!(list && list.indexOf(String(pn || "").toUpperCase()) >= 0);
+  }
+  function powerOutCodesOf(dev) {
+    var out = [];
+    if (!dev || !dev.l) return out;
+    if (dev.r === "psu") {
+      if (dev.T && dev.T.outs && dev.T.outs.c && dev.T.outs.c !== "?" && dev.T.outs.c !== "terminal") out.push(dev.T.outs.c);
+      return out;
+    }
+    if (dev.r === "pwrsplit") {
+      if (dev.T && dev.T.outs && dev.T.outs.c && dev.T.outs.c !== "?" && dev.T.outs.c !== "terminal") out.push(dev.T.outs.c);
+      if (dev.T && dev.T.thru && dev.T.thru.c && dev.T.thru.c !== "?" && dev.T.thru.c !== "terminal" && out.indexOf(dev.T.thru.c) < 0) out.push(dev.T.thru.c);
+      if (!out.length) {
+        var sp = splittersCache[dev.l];
+        if (sp && sp.sc && sp.sc[0] === "M12" && sp.sc[1]) out.push(sp.sc[1]);
+        else if (typeof Engine !== "undefined" && Engine.splitterInfo) {
+          var si = Engine.splitterInfo(dev.l), m = si && /socket\s*\d*\s*p\s*([A-Z])\b/i.exec(si.info || "");
+          if (m) out.push(m[1].toUpperCase());
+        }
+      }
+      return out;
+    }
+    if (dev.T && dev.T.pout && dev.T.pout.c && dev.T.pout.c !== "?" && dev.T.pout.c !== "terminal") out.push(dev.T.pout.c);
+    return out;
+  }
+  function powerInCodeOf(dev) {
+    if (!dev || !dev.l) return null;
+    if (isAmpDisplay(dev.l)) return "AMP";
+    var sock = dev.T && (dev.r === "hub" ? dev.T.aux : dev.T.pin);
+    if (sock && sock.c && sock.c !== "?") return sock.c;
+    var sp = splittersCache[dev.l];
+    if (sp && sp.pc && sp.pc[0] === "M12" && sp.pc[1]) return sp.pc[1];
+    if (dev.r === "pwrsplit" && typeof Engine !== "undefined" && Engine.splitterInfo) {
+      var si = Engine.splitterInfo(dev.l), m = si && /plug\s*\d*\s*p\s*([A-Z])\b/i.exec(si.info || "");
+      if (m) return m[1].toUpperCase();
+    }
+    if (/^AE(24|34)\d\d$/.test(dev.l)) return "A";
+    if (dev.T && dev.T.terminals) return "terminal";
+    if (dev.r === "rtugw") return "terminal";
+    return null;
+  }
+  function isPowerTerminalEnd(dev, asSource) {
+    if (!dev || !dev.l) return false;
+    if (asSource) {
+      if (dev.r === "psu") return powerOutCodesOf(dev).length === 0;
+      return !!(dev.T && dev.T.terminals && powerOutCodesOf(dev).length === 0);
+    }
+    var ic = powerInCodeOf(dev);
+    return ic === "terminal" || !!(dev.T && dev.T.terminals && !ic);
+  }
+  function resolvePowerEnds(pair) {
+    var psu = pair[0].r === "psu" ? pair[0] : (pair[1].r === "psu" ? pair[1] : null);
+    var pdm = pair[0].r === "pwrsplit" ? pair[0] : (pair[1].r === "pwrsplit" ? pair[1] : null);
+    var src = (psu && pdm) ? psu : (psu || pdm || null);
+    if (!src) {
+      var o0 = powerOutCodesOf(pair[0]), o1 = powerOutCodesOf(pair[1]);
+      src = (o0.length === 0 && o1.length > 0) ? pair[1] : pair[0];
+    }
+    return { src: src, tgt: src === pair[0] ? pair[1] : pair[0] };
+  }
+  function cableSpecMismatchWarn(spec, partsList, cidx) {
+    if (!spec || !partsList || !partsList.length || !cidx || !cidx.map) return "";
+    var r0 = partsList.length === 1 ? cidx.map[partsList[0]] : null;
+    if (spec.minPins >= 4 && r0 && is3PinOnlyCable(r0.d)) {
+      return "\u26A0 Mismatch: " + partsList[0] + " is 3-pin (pin 2 is unwired \u2014 Socket B will not work; pick 4/5-pin e.g. EVC013).";
+    }
+    if (spec.m12Only && spec.coding === "D" && r0 && isRj45OnlyItem(r0.d)) {
+      return "\u26A0 Mismatch: " + partsList[0] + " is RJ45-to-RJ45 (no M12 end) \u2014 this link needs M12 D-coded.";
+    }
+    if (spec.m12Only && spec.noRj45 && r0 && /rj45/i.test(r0.d)) {
+      return "\u26A0 Mismatch: " + partsList[0] + " has an RJ45 end, but both devices use M12 D-coded sockets (pick M12-to-M12 e.g. EVC905 / EVC913).";
+    }
+    if (spec.rj45 && spec.m12Only && r0 && !/rj45/i.test(r0.d)) {
+      return "\u26A0 Mismatch: " + partsList[0] + " has no RJ45 connector \u2014 this link needs M12 D-coded to RJ45 (e.g. EVC932 / E12283).";
+    }
+    if (spec.m12Only && partsList.every(function (pn) { var r = cidx.map[pn]; return r && isM8OnlyItem(r.d); })) {
+      return "\u26A0 Mismatch: " + partsList.join(" + ") + " has M8 connectors, not M12.";
+    }
+    // Cordset vs Patchcord enforcement: never allow flying leads on a connector-to-connector link or a double-ended patchcord on screw terminals
+    if (spec.kind === "p" && r0 && r0.kind === "c") {
+      return "\u26A0 Mismatch: " + partsList[0] + " is a single-ended cordset (flying leads on one end) \u2014 both ends here are M12 connectors (pick a patchcord).";
+    }
+    if (spec.kind === "c" && r0 && r0.kind === "p") {
+      return "\u26A0 Mismatch: " + partsList[0] + " is a double-ended M12 patchcord, but one end here uses terminals (pick a cordset).";
+    }
+    if (spec.kind === "c" && spec.endKind && spec.coding && r0 && r0.kind === "c") {
+      var ccs = cableCodings(r0);
+      if (ccs.length && ccs.indexOf(spec.coding) < 0) {
+        return "\u26A0 Mismatch: " + partsList[0] + " is " + ccs.join("/") + "-coded (needs " + spec.coding + "-coded " + (spec.endKind === "plug" ? "male plug" : "female socket") + " cordset).";
+      }
+      var otherEnd = spec.endKind === "plug" ? "socket" : "plug";
+      if (!cableHasEnd(r0.d, spec.endKind, spec.coding) && cableHasEnd(r0.d, otherEnd, spec.coding)) {
+        return "\u26A0 Mismatch: " + partsList[0] + " has a " + (otherEnd === "plug" ? "male M12 plug" : "female M12 socket") + " (needs " + (spec.endKind === "plug" ? "male M12 plug" : "female M12 socket") + " cordset).";
+      }
+    }
+    if (spec.kind === "p" && spec.coding && r0 && r0.kind === "p") {
+      var pcs = cableCodings(r0);
+      if (pcs.length && pcs.indexOf(spec.coding) < 0) {
+        return "\u26A0 Mismatch: " + partsList[0] + " is " + pcs.join("/") + "-coded (needs " + spec.coding + "-coded patchcord).";
+      }
+    }
+    if (spec.srcCoding && spec.tgtCoding && spec.tgtCoding !== "terminal" && spec.tgtCoding !== "AMP" && spec.srcCoding !== spec.tgtCoding) {
+      var allCodes = [];
+      partsList.forEach(function (pn) {
+        var r = cidx.map[pn];
+        if (r) cableCodings(r).forEach(function (c) { if (allCodes.indexOf(c) < 0) allCodes.push(c); });
+      });
+      if (allCodes.length && (allCodes.indexOf(spec.srcCoding) < 0 || allCodes.indexOf(spec.tgtCoding) < 0)) {
+        return "\u26A0 Mismatch: " + partsList.join(" + ") + " has only " + allCodes.join("/") + "-coded ends \u2014 " +
+          (spec.srcDev || "supply") + " needs " + spec.srcCoding + "-coded male plug/cordset + " + spec.tgtCoding + "-coded female socket on " + (spec.tgtDev || "device") + " (click 1/2/5/10 m or Combo).";
+      }
+    }
+    return "";
   }
 
   // Decide link kind, connector size, gender, coding and patchcord vs cordset vs combo from BOTH endpoints of an edge
@@ -1794,24 +1906,20 @@
     }
 
     // 3. 24 V DC power link (note: a black #2E2E2E wire between a master and DN42xx PSU is the IO-Link Com diagnostic port, NOT 24 V power!)
+    // Physical law: a cordset ("c", bare flying leads on one end) is ONLY valid when one endpoint physically has screw/push-in terminals.
+    // Whenever BOTH endpoints are connectorized (M12 PSU, M12 power splitter/PDM, master/switch pout -> M12 device), it MUST be a patchcord ("p") or 2-end M12 combo.
     if (col === "#FF0000" || ((psu || pdm) && !isIoColor)) {
-      var src = (psu && pdm) ? psu : (psu || pdm || pair[0]);
-      var tgt = other(src);
-      var srcAllowed = [];
-      if (src.r === "psu") {
-        if (src.T && src.T.outs && src.T.outs.c && src.T.outs.c !== "?") srcAllowed.push(src.T.outs.c);
-        else srcAllowed.push("terminal");
-      } else if (src.r === "pwrsplit" && src.T) {
-        if (src.T.outs && src.T.outs.c && src.T.outs.c !== "?") srcAllowed.push(src.T.outs.c);
-        if (src.T.thru && src.T.thru.c && src.T.thru.c !== "?" && srcAllowed.indexOf(src.T.thru.c) < 0) srcAllowed.push(src.T.thru.c);
-      } else if (src.T && src.T.pout && src.T.pout.c && src.T.pout.c !== "?") srcAllowed.push(src.T.pout.c);
-      var srcM12Codes = srcAllowed.filter(function (x) { return x !== "terminal"; });
+      var pEnds = resolvePowerEnds(pair), src = pEnds.src, tgt = pEnds.tgt;
+      var srcM12Codes = powerOutCodesOf(src);
+      var tgtC = powerInCodeOf(tgt);
+      var srcTerm = isPowerTerminalEnd(src, true);
+      var tgtTerm = isPowerTerminalEnd(tgt, false);
       // ecomatDisplay AMP power connector (CR1074..CR1213 in catalog-index.json "pwr")
-      if (isAmpDisplay(tgt.l)) {
-        if (srcM12Codes.indexOf("A") >= 0) {
+      if (tgtC === "AMP") {
+        if (!srcTerm && srcM12Codes.indexOf("A") >= 0) {
           return { exactSkus: ["E70450"], rj45: false, washdown: wd, title: "24 V display cable (M12 A-coded plug \u2192 AMP on " + tgt.l + ")" };
         }
-        if (srcM12Codes.length) {
+        if (!srcTerm && srcM12Codes.length) {
           var sDispC = srcM12Codes[0];
           return {
             kind: "combo", srcCoding: sDispC, tgtCoding: "AMP", srcDev: src.l, tgtDev: tgt.l,
@@ -1825,16 +1933,26 @@
         }
         return { exactSkus: ["E70451", "EC0705"], rj45: false, washdown: wd, title: "24 V display cordset (terminals \u2192 AMP on " + tgt.l + ")" };
       }
-      var tgtSock = tgt.T && (tgt.r === "hub" ? tgt.T.aux : tgt.T.pin);
-      var tgtC = (tgtSock && tgtSock.c && tgtSock.c !== "?") ? tgtSock.c : (/^AE(24|34)\d\d$/.test(tgt.l) ? "A" : null);
-      if (tgtC === "terminal" && !srcM12Codes.length) {
+      if (srcTerm && tgtTerm) {
         return { kind: "b", bulkWithLen: true, rj45: false, washdown: wd, title: "24 V hookup cable (terminals on both ends)" + wdTag };
       }
-      if (tgtC === "terminal") {
-        var sOnly = srcM12Codes[0];
+      if (!srcTerm && tgtTerm) {
+        var sOnly = srcM12Codes[0] || "A";
         return { kind: "c", coding: sOnly, endKind: "plug", m12Only: true, srcCoding: sOnly, tgtCoding: "terminal", srcDev: src.l, tgtDev: tgt.l, rj45: false, washdown: wd, title: "24 V cable (" + sOnly + "-coded male cordset for terminals)" + wdTag };
       }
-      var srcM12 = srcM12Codes.length > 0 || (!psu && pair[0].r === "master" && pair[1].r === "master");
+      if (srcTerm && !tgtTerm) {
+        var cCord = tgtC || "A";
+        return {
+          kind: "c",
+          coding: cCord,
+          endKind: "socket",
+          m12Only: true,
+          rj45: false,
+          washdown: wd,
+          title: "24 V cable (" + cCord + "-coded female cordset for terminals)" + wdTag
+        };
+      }
+      // Both ends are M12 connectors (!srcTerm && !tgtTerm): patchcord when codings match, 2-end M12 combo when codings differ
       if (srcM12Codes.length && tgtC && srcM12Codes.indexOf(tgtC) < 0) {
         var srcC = srcM12Codes[0];
         return {
@@ -1849,15 +1967,15 @@
           title: "24 V adapter combo (" + srcC + "-coded male plug on " + src.l + " \u2192 " + tgtC + "-coded female socket on " + tgt.l + ")" + wdTag
         };
       }
-      var c = tgtC || srcM12Codes[0] || null;
+      var cPatch = tgtC || srcM12Codes[0] || "L";
       return {
-        kind: srcM12 ? "p" : "c",
-        coding: c,
-        endKind: srcM12 ? "" : "socket",
-        m12Only: !!c,
+        kind: "p",
+        coding: cPatch,
+        endKind: "",
+        m12Only: true,
         rj45: false,
         washdown: wd,
-        title: "24 V cable (" + (c ? c + "-coded " : "") + (srcM12 ? "patchcord)" : "cordset)") + wdTag
+        title: "24 V cable (" + cPatch + "-coded patchcord)" + wdTag
       };
     }
 
@@ -2834,20 +2952,7 @@
         if (firstSku) { docEl.href = "https://www.ifm.com/us/en/product/" + encodeURIComponent(firstSku); docEl.style.display = "inline"; }
         else docEl.style.display = "none";
 
-        var warn = "";
-        if (edge.spec.minPins >= 4 && parts.length === 1 && cidx.map[parts[0]] && is3PinOnlyCable(cidx.map[parts[0]].d)) {
-          warn = "\u26A0 Mismatch: " + parts[0] + " is 3-pin (pin 2 is unwired \u2014 Socket B will not work; pick 4/5-pin e.g. EVC013).";
-        } else if (edge.spec.m12Only && edge.spec.coding === "D" && parts.length === 1 && cidx.map[parts[0]] && isRj45OnlyItem(cidx.map[parts[0]].d)) {
-          warn = "\u26A0 Mismatch: " + parts[0] + " is RJ45-to-RJ45 (needs M12 D-coded).";
-        } else if (edge.spec.m12Only && parts.length && parts.every(function (pn) { return cidx.map[pn] && isM8OnlyItem(cidx.map[pn].d); })) {
-          warn = "\u26A0 Mismatch: " + parts.join(" + ") + " has M8 connectors, not M12.";
-        } else if (edge.spec.srcCoding && edge.spec.tgtCoding && edge.spec.tgtCoding !== "terminal" && edge.spec.tgtCoding !== "AMP" && edge.spec.srcCoding !== edge.spec.tgtCoding && ok) {
-          var ac = [];
-          parts.forEach(function (pn) { if (cidx.map[pn]) cableCodings(cidx.map[pn]).forEach(function (x) { if (ac.indexOf(x) < 0) ac.push(x); }); });
-          if (ac.length && (ac.indexOf(edge.spec.srcCoding) < 0 || ac.indexOf(edge.spec.tgtCoding) < 0)) {
-            warn = "\u26A0 Mismatch: " + parts.join(" + ") + " has only " + ac.join("/") + "-coded ends (click 1/2/5/10 m or Combo).";
-          }
-        }
+        var warn = cableSpecMismatchWarn(edge.spec, parts, cidx);
         var ySp = parts.length === 1 ? splittersCache[parts[0]] : null;
         if (warn) {
           hintEl.style.color = "#FCD34D";
@@ -3397,6 +3502,8 @@
         coding: row.spec.coding || null,
         endKind: row.spec.endKind || "",
         m12Only: !!row.spec.m12Only,
+        m8Only: !!row.spec.m8Only,
+        m12ToM8: !!row.spec.m12ToM8,
         m8Plug: !!row.spec.m8Plug,
         noRj45: !!row.spec.noRj45,
         rj45Only: !!row.spec.rj45Only,
@@ -3406,6 +3513,7 @@
         srcDev: row.spec.srcDev || "",
         tgtDev: row.spec.tgtDev || "",
         pins: row.spec.pins || 0,
+        minPins: row.spec.minPins || 0,
         rj45: !!row.spec.rj45,
         washdown: flt.env === "auto" ? !!row.spec.washdown : (flt.env === "w"),
         filters: flt,
@@ -3431,30 +3539,7 @@
         else { moreSel.value = ""; moreSel.classList.remove("on"); }
       }
       function checkMixedWarn(partsList) {
-        if (!partsList.length) return "";
-        // RJ45-only cable (e.g. EC2080) on a link that requires M12 D-coded on at least one end
-        if (row.spec.m12Only && row.spec.coding === "D" && partsList.length === 1) {
-          var r0 = cidx.map[partsList[0]];
-          if (r0 && isRj45OnlyItem(r0.d)) {
-            return "\u26A0 Mismatch: " + partsList[0] + " is RJ45-to-RJ45 (no M12 end) \u2014 this link needs an M12 D-coded connector (click 1/2/5/10 m).";
-          }
-        }
-        // M8-only cable on an M12 link
-        if (row.spec.m12Only && partsList.every(function (pn) { var r = cidx.map[pn]; return r && isM8OnlyItem(r.d); })) {
-          return "\u26A0 Mismatch: " + partsList.join(" + ") + " has M8 connectors, not M12.";
-        }
-        if (!row.spec.srcCoding || !row.spec.tgtCoding || row.spec.tgtCoding === "terminal" || row.spec.tgtCoding === "AMP" || row.spec.srcCoding === row.spec.tgtCoding) return "";
-        var allCodes = [];
-        partsList.forEach(function (pn) {
-          var r = cidx.map[pn];
-          if (r) cableCodings(r).forEach(function (c) { if (allCodes.indexOf(c) < 0) allCodes.push(c); });
-        });
-        if (!allCodes.length) return "";
-        if (allCodes.indexOf(row.spec.srcCoding) < 0 || allCodes.indexOf(row.spec.tgtCoding) < 0) {
-          return "\u26A0 Mismatch: " + partsList.join(" + ") + " has only " + allCodes.join("/") + "-coded ends \u2014 " +
-            (row.spec.srcDev || "supply") + " needs " + row.spec.srcCoding + "-coded male plug/cordset + " + row.spec.tgtCoding + "-coded female socket on " + (row.spec.tgtDev || "device") + " (click 1/2/5/10 m or Combo).";
-        }
-        return "";
+        return cableSpecMismatchWarn(row.spec, partsList, cidx);
       }
       function syncHint() {
         var raw = inp.value.trim();
@@ -5237,29 +5322,84 @@
         else if (parent.role === "sensor" && child.role === "sensor") child.viaId = parent.id;
       }
       var link = cablesFromLabel(c.label, cablesCache);
-      if (link.length) child.cables[c.kind === "pwr" ? 1 : 0] = child.cables[c.kind === "pwr" ? 1 : 0].concat(link);
+      if (link.length) {
+        var owner = (c.kind === "eth" && parent && parent.role === "gateway") ? parent : child;
+        var slot = (c.kind === "pwr" && owner.role !== "pwrsplit") ? 1 : 0;
+        owner.cables[slot] = owner.cables[slot].concat(link);
+      }
     });
     items.forEach(function (it) { if (!it.cables[0].length && !it.cables[1].length) it.cables = null; });
     var warns = wiringWarnings(items);
-    // Also check 24 V cable coding against the SOURCE socket (PSU outputs, PDM input/outputs), so cables to devices without a port table (e.g. CR1204 + E70450) are caught
+    // Endpoint-to-endpoint check on every labelled cable in plan.cables (catches cordset-on-M12-patchcord-link, patchcord-on-terminals,
+    // wrong cordset gender, M12-D-to-RJ45 on M12-D-to-M12-D links, and source-side 24 V coding mismatches)
+    var nodeMap = {};
+    plan.nodes.forEach(function (n) { nodeMap[n.id] = n; });
     plan.cables.forEach(function (c) {
-      if (c.kind !== "pwr" || !c.label || !cablesCache) return;
-      var src = plan.nodes.filter(function (n) { return n.id === c.src; })[0];
-      var Ts = src && Engine.tableFor ? Engine.tableFor(String(src.label || "").toUpperCase()) : null;
-      if (!Ts) return;
-      var allowed = [];
-      if (Ts.t === "psu" && Ts.outs && Ts.outs.c && Ts.outs.c !== "?" && Ts.outs.c !== "terminal") allowed = [Ts.outs.c];
-      else if (Ts.t === "pdm") {
-        if (Ts.outs && Ts.outs.c && Ts.outs.c !== "?" && Ts.outs.c !== "terminal") allowed.push(Ts.outs.c);
-        if (Ts.thru && Ts.thru.c && Ts.thru.c !== "?" && Ts.thru.c !== "terminal" && allowed.indexOf(Ts.thru.c) < 0) allowed.push(Ts.thru.c);
-      } else if (Ts.pout && Ts.pout.c && Ts.pout.c !== "?" && Ts.pout.c !== "terminal") allowed = [Ts.pout.c];
-      if (!allowed.length) return;
-      var sLinks = cablesFromLabel(c.label, cablesCache), sCod = [];
-      sLinks.forEach(function (p) { cableCodings(p.rec).forEach(function (x) { if (sCod.indexOf(x) < 0) sCod.push(x); }); });
-      if (sCod.length && !sCod.some(function (x) { return allowed.indexOf(x) >= 0; })) {
-        var w = sLinks.map(function (p) { return p.pn; }).join(" + ") + " has " + sCod.join("/") + "-coded connectors, but the 24 V outputs of " + src.label + " are " + allowed.join("/") + "-coded." +
-          (allowed.indexOf("L") >= 0 && sCod.indexOf("A") >= 0 ? " Use an L-coded to A-coded power splitter (e.g. 818405 or 818182), or an A-coded supply (e.g. DN4218)." : " Use a cable with " + allowed.join("/") + "-coded connectors.");
-        if (warns.indexOf(w) < 0) warns.push(w);
+      if (!c.label || !cablesCache) return;
+      var src = nodeMap[c.src], tgt = nodeMap[c.tgt];
+      if (!src || !tgt) return;
+      var sLinks = cablesFromLabel(c.label, cablesCache);
+      if (!sLinks.length) return;
+      // 1. Check 24 V cordset vs patchcord, gender, and source socket coding
+      if (c.kind === "pwr") {
+        var Ts = Engine.tableFor ? Engine.tableFor(String(src.label || "").toUpperCase()) : null;
+        var Tt = Engine.tableFor ? Engine.tableFor(String(tgt.label || "").toUpperCase()) : null;
+        var dSrc = { l: String(src.label || "").toUpperCase(), r: src.role, T: Ts };
+        var dTgt = { l: String(tgt.label || "").toUpperCase(), r: tgt.role, T: Tt };
+        var srcTerm = isPowerTerminalEnd(dSrc, true), tgtTerm = isPowerTerminalEnd(dTgt, false);
+        var tgtCode = powerInCodeOf(dTgt);
+        var allowed = powerOutCodesOf(dSrc);
+        if (!srcTerm && !tgtTerm && tgtCode !== "AMP") {
+          var pEnd = cableEnds(sLinks);
+          if (pEnd === "cordset") {
+            var cPn = sLinks.filter(function (p) { return p.rec && p.rec.kind === "c"; })[0].pn;
+            var pEx = (tgtCode || allowed[0]) === "L" ? "e.g. EVCA42 (2 m) or EVCA40 (0.5 m)" : "e.g. EVC013 (2 m) or EVC014 (5 m)";
+            var wCord = cPn + " is a cordset (M12 connector on one end and bare flying leads on the other), so it cannot connect " + src.label + " to " + tgt.label + " (both have M12 connectors). Use a patchcord with M12 connectors on both ends, " + pEx + ".";
+            if (warns.indexOf(wCord) < 0) warns.push(wCord);
+          } else if (pEnd === "wirable") {
+            var wWir = "The 24 V cable between " + src.label + " and " + tgt.label + " has a wirable M12 connector on one end only; add the second wirable M12 connector or use a molded patchcord.";
+            if (warns.indexOf(wWir) < 0) warns.push(wWir);
+          }
+        } else if (srcTerm && !tgtTerm && tgtCode && tgtCode !== "AMP") {
+          if (sLinks.length === 1 && sLinks[0].rec && sLinks[0].rec.kind === "p") {
+            var cEx = tgtCode === "L" ? "e.g. EVCA20 (2 m) or EVCA21 (5 m)" : "e.g. EVC001 (2 m) or EVC002 (5 m)";
+            var wPat = sLinks[0].pn + " is a double-ended M12 patchcord, but " + src.label + " uses screw/push-in terminals (no M12 socket). Use a female M12 cordset with flying leads on the supply end, " + cEx + ".";
+            if (warns.indexOf(wPat) < 0) warns.push(wPat);
+          } else if (sLinks.length === 1 && sLinks[0].rec && sLinks[0].rec.kind === "c" && cableHasEnd(sLinks[0].rec.d, "plug", tgtCode) && !cableHasEnd(sLinks[0].rec.d, "socket", tgtCode)) {
+            var wGen = sLinks[0].pn + " has a male M12 plug, but the 24 V input of " + tgt.label + " is also a male M12 plug. Use a female M12 socket cordset.";
+            if (warns.indexOf(wGen) < 0) warns.push(wGen);
+          }
+        } else if (!srcTerm && tgtTerm) {
+          if (sLinks.length === 1 && sLinks[0].rec && sLinks[0].rec.kind === "p") {
+            var wTerm = sLinks[0].pn + " has M12 connectors on both ends, but " + tgt.label + " uses terminals. Use a male M12 cordset or wirable plug + bulk cable.";
+            if (warns.indexOf(wTerm) < 0) warns.push(wTerm);
+          } else if (sLinks.length === 1 && sLinks[0].rec && sLinks[0].rec.kind === "c" && allowed[0] && cableHasEnd(sLinks[0].rec.d, "socket", allowed[0]) && !cableHasEnd(sLinks[0].rec.d, "plug", allowed[0])) {
+            var wGen2 = sLinks[0].pn + " has a female M12 socket, but the 24 V output of " + src.label + " is also a female M12 socket. Use a male M12 plug cordset.";
+            if (warns.indexOf(wGen2) < 0) warns.push(wGen2);
+          }
+        }
+        if (allowed.length) {
+          var sCod = [];
+          sLinks.forEach(function (p) { cableCodings(p.rec).forEach(function (x) { if (sCod.indexOf(x) < 0) sCod.push(x); }); });
+          if (sCod.length && !sCod.some(function (x) { return allowed.indexOf(x) >= 0; })) {
+            var w = sLinks.map(function (p) { return p.pn; }).join(" + ") + " has " + sCod.join("/") + "-coded connectors, but the 24 V outputs of " + src.label + " are " + allowed.join("/") + "-coded." +
+              (allowed.indexOf("L") >= 0 && sCod.indexOf("A") >= 0 ? " Use an L-coded to A-coded power splitter (e.g. 818405 or 818182), or an A-coded supply (e.g. DN4218)." : " Use a cable with " + allowed.join("/") + "-coded connectors.");
+            if (warns.indexOf(w) < 0) warns.push(w);
+          }
+        }
+      }
+      // 2. Check Ethernet endpoint connectors (M12 D <-> M12 D vs M12 D <-> RJ45)
+      if (c.kind === "eth") {
+        var eSrc = ethSocketOf({ l: String(src.label || "").toUpperCase(), r: src.role, T: portTableCache[String(src.label || "").toUpperCase()] || null });
+        var eTgt = ethSocketOf({ l: String(tgt.label || "").toUpperCase(), r: tgt.role, T: portTableCache[String(tgt.label || "").toUpperCase()] || null });
+        if (eSrc === "D" && eTgt === "D" && sLinks.length === 1 && sLinks[0].rec && /rj45/i.test(sLinks[0].rec.d)) {
+          var wEthDD = sLinks[0].pn + " has an RJ45 connector on one end, but both " + src.label + " and " + tgt.label + " use M12 D-coded Ethernet sockets. Use an M12 D-coded to M12 D-coded cable (e.g. EVC905 or EVC913).";
+          if (warns.indexOf(wEthDD) < 0) warns.push(wEthDD);
+        } else if (((eSrc === "RJ45" && eTgt === "D") || (eSrc === "D" && eTgt === "RJ45")) && sLinks.length === 1 && sLinks[0].rec && !/rj45/i.test(sLinks[0].rec.d)) {
+          var rjDev = eSrc === "RJ45" ? src.label : tgt.label;
+          var wEthRj = sLinks[0].pn + " has M12 connectors on both ends (no RJ45 plug for " + rjDev + "). Use an M12 D-coded to RJ45 cable (e.g. EVC932 or E12283).";
+          if (warns.indexOf(wEthRj) < 0) warns.push(wEthRj);
+        }
       }
     });
     return warns;
@@ -6000,17 +6140,17 @@
     });
   }
 
-  // masters and switches have two incoming cables (Ethernet, then 24 V); everything else has one
-  function linkNames(role) { return (role === "master" || role === "switch" || role === "cr") ? ["Ethernet cable", "24 V cable"] : (role === "hub" ? ["IO-Link cable", "24 V cable (AUX socket)"] : ["Cable"]); }
+  // masters, switches, controllers and gateways have two incoming cables (Ethernet, then 24 V); everything else has one
+  function linkNames(role) { return (role === "master" || role === "switch" || role === "cr" || role === "gateway" || role === "plc") ? ["Ethernet cable", "24 V cable"] : (role === "hub" ? ["IO-Link cable", "24 V cable (AUX socket)"] : ["Cable"]); }
 
-  // masters, switches and controllers: first cable of the item labels the Ethernet link, second the 24 V link
+  // masters, switches, gateways and controllers: first cable of the item labels the Ethernet link, second the 24 V link
   function quickCableLabel(itemById, c) {
     var s = itemById[c.src];
-    if (s && s.role === "gateway" && s.cables && s.cables[0]) return cableLabelHtml(s.cables[0]);
+    if (s && s.role === "gateway" && c.kind === "eth" && s.cables && s.cables[0]) return cableLabelHtml(s.cables[0]);
     var t = itemById[c.tgt];
     if (!t || !t.cables) return "";
     // the first cable labels the Ethernet link (the IO-Link link of a hub), the second the 24 V link; any other cable into it (the IO-Link cable of a supply) has none
-    var trunk = t.role === "master" || t.role === "switch" || t.role === "cr";
+    var trunk = t.role === "master" || t.role === "switch" || t.role === "cr" || t.role === "gateway" || t.role === "plc";
     var li = c.kind === "pwr" && (trunk || t.role === "hub") ? 1 : (trunk ? (c.kind === "eth" ? 0 : -1) : (t.role === "hub" ? (c.kind === "io" || c.kind === "sio" ? 0 : -1) : 0));
     var link = li >= 0 ? t.cables[li] : null;
     return link ? cableLabelHtml(link) : "";
@@ -6270,7 +6410,8 @@
     function sockets(T) {
       if (!T) return [];
       if (T.t === "hub") return [{ name: "IO-Link cable", c: T.inp && T.inp.c, sock: "IO-Link socket" }, { name: "24 V cable", c: T.aux && T.aux.c, sock: "AUX socket" }];
-      if (T.t === "master" || T.t === "fbio" || T.t === "switch") return [{ name: "Ethernet cable", c: T.eth && T.eth.c, sock: "Ethernet sockets" }, { name: "24 V cable", c: T.pin && T.pin.c, sock: "24 V input" }];
+      if (T.t === "pdm") return [{ name: "24 V cable", c: T.pin && T.pin.c, sock: "24 V input" }];
+      if (T.t === "master" || T.t === "fbio" || T.t === "switch" || T.t === "gateway" || T.t === "plc") return [{ name: "Ethernet cable", c: T.eth && T.eth.c, sock: "Ethernet sockets" }, { name: "24 V cable", c: T.pin && T.pin.c, sock: "24 V input" }];
       return [];
     }
     items.forEach(function (it) {
@@ -6315,6 +6456,77 @@
       var parentIsM12 = Tp ? (Tp.io && Tp.io.c === "A" && Tp.io.size !== "M8" && !Tp.terminals) : (!anyM8Hub && !onTerminals(it));
       if (parentIsM12 && !it.viaId && sLink.every(function (p) { return p.rec && isM8OnlyItem(p.rec.d); })) {
         out[sLink.map(function (p) { return p.pn; }).join(" + ") + " has M8 connectors on both ends (no M12 plug for " + (par ? par.token : "the master/hub") + "). Use an M12 patchcord or an M12-to-M8 adapter cable."] = 1;
+      }
+    });
+    // Quick Build preview check on 24 V cordset vs patchcord + Ethernet M12-D vs RJ45 before canvas plan is built
+    var qbMasters = items.filter(function (x) { return x.role === "master"; });
+    var qbPsus = items.filter(function (x) { return x.role === "psu"; });
+    var qbPdms = items.filter(function (x) { return x.role === "pwrsplit"; });
+    var qbSwitches = items.filter(function (x) { return x.role === "switch"; });
+    var qbPlcs = items.filter(function (x) { return x.role === "plc" || x.role === "cr"; });
+    items.forEach(function (it) {
+      if (!it.cables || it.acc || it.libAcc) return;
+      var T = tableOf(it), uTok = String(it.token || "").toUpperCase();
+      // 24 V link index: 0 on pwrsplit (e.g. 818405 @ EVCA40), 1 on master/switch/hub/cr
+      var pwrLi = it.role === "pwrsplit" ? 0 : ((it.role === "master" || it.role === "switch" || it.role === "hub" || it.role === "cr") ? 1 : -1);
+      var pLink = pwrLi >= 0 ? it.cables[pwrLi] : null;
+      if (pLink && pLink.length) {
+        var pSrcIt = null;
+        if (it.role === "pwrsplit") pSrcIt = qbPsus[0] || null;
+        else if (it.pwrVia && itemById[it.pwrVia]) pSrcIt = itemById[it.pwrVia];
+        else if (it.role === "master") {
+          var mIdx = qbMasters.indexOf(it);
+          if (mIdx > 0) {
+            var prevM = qbMasters[mIdx - 1], TpM = tableOf(prevM);
+            var cpM = TpM && TpM.pout && TpM.pout.c, cmM = T && T.pin && T.pin.c;
+            if (cpM && cmM && cpM === cmM) pSrcIt = prevM;
+          }
+        }
+        if (!pSrcIt && qbPdms.length && !items.some(function (x) { return x.pwrVia === qbPdms[0].id; })) pSrcIt = qbPdms[0];
+        if (!pSrcIt && qbPsus.length) pSrcIt = qbPsus[0];
+        if (pSrcIt) {
+          var dS = { l: String(pSrcIt.token).toUpperCase(), r: pSrcIt.role, T: tableOf(pSrcIt) };
+          var dT = { l: uTok, r: it.role, T: T };
+          var sTerm = isPowerTerminalEnd(dS, true), tTerm = isPowerTerminalEnd(dT, false);
+          var tCode = powerInCodeOf(dT), sCodes = powerOutCodesOf(dS);
+          if (!sTerm && !tTerm && tCode !== "AMP") {
+            var pe = cableEnds(pLink);
+            if (pe === "cordset") {
+              var badC = pLink.filter(function (p) { return p.rec && p.rec.kind === "c"; })[0].pn;
+              var exP = (tCode || sCodes[0]) === "L" ? "e.g. EVCA42 (2 m) or EVCA40 (0.5 m)" : "e.g. EVC013 (2 m) or EVC014 (5 m)";
+              out[badC + " is a cordset (M12 connector on one end and bare flying leads on the other), so it cannot connect " + dS.l + " to " + uTok + " (both have M12 connectors). Use a patchcord with M12 connectors on both ends, " + exP + "."] = 1;
+            }
+          } else if (sTerm && !tTerm && tCode && tCode !== "AMP") {
+            if (pLink.length === 1 && pLink[0].rec && pLink[0].rec.kind === "p") {
+              var exC = tCode === "L" ? "e.g. EVCA20 (2 m) or EVCA21 (5 m)" : "e.g. EVC001 (2 m) or EVC002 (5 m)";
+              out[pLink[0].pn + " is a double-ended M12 patchcord, but " + dS.l + " uses screw/push-in terminals (no M12 socket). Use a female M12 cordset with flying leads on the supply end, " + exC + "."] = 1;
+            } else if (pLink.length === 1 && pLink[0].rec && pLink[0].rec.kind === "c" && cableHasEnd(pLink[0].rec.d, "plug", tCode) && !cableHasEnd(pLink[0].rec.d, "socket", tCode)) {
+              out[pLink[0].pn + " has a male M12 plug, but the 24 V input of " + uTok + " is also a male M12 plug. Use a female M12 socket cordset."] = 1;
+            }
+          }
+        }
+      }
+      // Ethernet M12-D <-> M12-D check on daisy-chained Master 2+, switch-fed Master, or M12-D gateway (AE2400)
+      var eLink = (it.role === "master" || it.role === "gateway" || it.role === "switch") ? it.cables[0] : null;
+      if (eLink && eLink.length === 1 && eLink[0].rec) {
+        var myEth = ethSocketOf({ l: uTok, r: it.role, T: T });
+        var upEth = null, upName = "";
+        if (it.role === "gateway" && qbMasters[0]) {
+          upEth = ethSocketOf({ l: qbMasters[0].token, r: "master", T: tableOf(qbMasters[0]) });
+          upName = qbMasters[0].token;
+        } else if (it.role === "master") {
+          var mi2 = qbMasters.indexOf(it);
+          if (mi2 > 0) { upEth = ethSocketOf({ l: qbMasters[mi2 - 1].token, r: "master", T: tableOf(qbMasters[mi2 - 1]) }); upName = qbMasters[mi2 - 1].token; }
+          else if (qbSwitches[0]) { upEth = ethSocketOf({ l: qbSwitches[0].token, r: "switch", T: tableOf(qbSwitches[0]) }); upName = qbSwitches[0].token; }
+          else if (qbPlcs[0]) { upEth = ethSocketOf({ l: qbPlcs[0].token, r: qbPlcs[0].role, T: tableOf(qbPlcs[0]) }); upName = qbPlcs[0].token; }
+        } else if (it.role === "switch" && qbPlcs[0]) {
+          upEth = ethSocketOf({ l: qbPlcs[0].token, r: qbPlcs[0].role, T: tableOf(qbPlcs[0]) }); upName = qbPlcs[0].token;
+        }
+        if (myEth === "D" && upEth === "D" && /rj45/i.test(eLink[0].rec.d)) {
+          out[eLink[0].pn + " has an RJ45 connector on one end, but both " + upName + " and " + uTok + " use M12 D-coded Ethernet sockets. Use an M12 D-coded to M12 D-coded cable (e.g. EVC905 or EVC913)."] = 1;
+        } else if (((myEth === "D" && upEth === "RJ45") || (myEth === "RJ45" && upEth === "D")) && !/rj45/i.test(eLink[0].rec.d)) {
+          out[eLink[0].pn + " has M12 connectors on both ends (no RJ45 plug for " + (upEth === "RJ45" ? upName : uTok) + "). Use an M12 D-coded to RJ45 cable (e.g. EVC932 or E12283)."] = 1;
+        }
       }
     });
     // Pin-level validation for splitters (EBC113(A, B), A+B @ EBC113) and Y-cables (A+B @ EVC431)
@@ -7202,34 +7414,66 @@
       return { kinds: ["p"], coding: spPcCd, m12Only: spPcSz === "M12", m8Only: spPcSz === "M8", minPins: 4, rj45: false, washdown: isWashdownDev(pn), label: "Splitter trunk patchcord (" + spPcSz + " " + spPcCd + "-coded, 4/5-pin \u2014 pins 2 & 4)" };
     }
     var T = portTableCache[pn] || null;
-    // check whether the power supply box uses M12 outputs (DN42xx) or screw terminals (DN4012)
-    function psuOutKind() {
+    // Direct PSU output kind (feeds power splitters / PDMs, or devices when no PDM/daisy-chain intervenes)
+    function psuRawKind() {
       var pv = (document.getElementById("qbPsu") || {}).value || "";
-      var toks = pv.toUpperCase().split(/[,;\n()]+/).map(function (s) { return s.replace(/^\s*\d+\s*[xX\u00D7]\s*/, "").trim(); }).filter(Boolean);
+      var toks = pv.toUpperCase().split(/[,;\n(@]+/).map(function (s) { return s.replace(/^\s*\d+\s*[xX\u00D7]\s*/, "").trim(); }).filter(Boolean);
       for (var i = 0; i < toks.length; i++) {
         var Tp = portTableCache[toks[i]];
         if (!Tp || Tp.t !== "psu") continue;
-        if (Tp.outs && Tp.outs.c && Tp.outs.c !== "terminal") return { kind: "p", c: Tp.outs.c, pn: toks[i], label: "patchcord" };
-        return { kind: "c", c: null, pn: toks[i], label: "cordset" };
+        if (Tp.outs && Tp.outs.c && Tp.outs.c !== "?" && Tp.outs.c !== "terminal") return { kind: "p", codes: [Tp.outs.c], c: Tp.outs.c, pn: toks[i], label: "patchcord" };
+        return { kind: "c", codes: [], c: null, pn: toks[i], label: "cordset" };
       }
       return null;
     }
+    // Effective 24 V upstream source for a master/switch/hub (daisy-chained previous master pout, else power splitter/PDM in #qbPsu, else PSU)
+    function feedOutKind(targetCode, isChainedMasterCode) {
+      if (isChainedMasterCode) return { kind: "p", codes: [isChainedMasterCode], c: isChainedMasterCode, pn: "prev master", label: "patchcord" };
+      var pv = (document.getElementById("qbPsu") || {}).value || "";
+      var toks = pv.toUpperCase().split(/[,;\n(@]+/).map(function (s) { return s.replace(/^\s*\d+\s*[xX\u00D7]\s*/, "").trim(); }).filter(Boolean);
+      for (var i = 0; i < toks.length; i++) {
+        var Tp = portTableCache[toks[i]];
+        if (!Tp || Tp.t !== "pdm") continue;
+        var pCodes = powerOutCodesOf({ l: toks[i], r: "pwrsplit", T: Tp });
+        if (pCodes.length) {
+          var matchC = (targetCode && pCodes.indexOf(targetCode) >= 0) ? targetCode : pCodes[0];
+          return { kind: "p", codes: pCodes, c: matchC, pn: toks[i], label: "patchcord" };
+        }
+      }
+      return psuRawKind();
+    }
+    // Detect if this master is Master 2+ in #qbMaster / #qbSensors (daisy-chained from previous master's Ethernet & power-out)
+    var prevMasterT = null;
+    if (T && (T.t === "master" || T.t === "fbio")) {
+      if (headM && parseInt(headM[1], 10) > 0 && portCards[parseInt(headM[1], 10) - 1]) {
+        prevMasterT = portTableCache[String(portCards[parseInt(headM[1], 10) - 1].token || "").toUpperCase().trim()] || null;
+      } else if (!isCableBox) {
+        var priorSegs = splitTop(before);
+        if (priorSegs.length >= 2) {
+          var prevRaw = priorSegs[priorSegs.length - 2].replace(/@.*$/, "").replace(/\(.*$/, "").replace(/^\s*\d+\s*[xX\u00D7]\s*/, "").trim().toUpperCase();
+          if (portTableCache[prevRaw] && (portTableCache[prevRaw].t === "master" || portTableCache[prevRaw].t === "fbio")) prevMasterT = portTableCache[prevRaw];
+        }
+      }
+    }
     if (T) {
-      if (T.t === "master" || T.t === "fbio" || T.t === "switch") {
+      if (T.t === "master" || T.t === "fbio" || T.t === "switch" || T.t === "gateway" || T.t === "plc") {
         if (idx === 0) {
           var cwd = isWashdownDev(pn), cwt = cwd ? " \u00B7 Washdown/316L" : "";
           if (T.pb) return { kinds: ["p"], coding: "B", m12Only: true, rj45: false, washdown: cwd, label: "Profibus (M12 B-coded)" + cwt };
           if (T.eth && T.eth.c === "RJ45") return { kinds: ["p"], coding: null, rj45: true, washdown: cwd, label: "Ethernet (RJ45)" + cwt };
-          if (T.eth && T.eth.c) return { kinds: ["p"], coding: T.eth.c, m12Only: true, rj45: false, washdown: cwd, label: "Ethernet (" + T.eth.c + "-coded)" + cwt };
-          return { kinds: ["p"], coding: "D", m12Only: true, rj45: false, washdown: cwd, label: "Ethernet (D-coded)" + cwt };
+          var ethC = (T.eth && T.eth.c) || "D";
+          var bothM12D = (ethC === "D") && (T.t === "gateway" || !!(prevMasterT && prevMasterT.eth && prevMasterT.eth.c === "D"));
+          if (bothM12D) return { kinds: ["p"], coding: "D", m12Only: true, noRj45: true, rj45: false, washdown: cwd, label: "Ethernet (M12 D-coded to M12 D-coded)" + cwt };
+          return { kinds: ["p"], coding: ethC, m12Only: true, rj45: false, washdown: cwd, label: "Ethernet (" + ethC + "-coded)" + cwt };
         }
+        var chainPwrC = (prevMasterT && prevMasterT.pout && prevMasterT.pout.c && T.pin && prevMasterT.pout.c === T.pin.c) ? prevMasterT.pout.c : "";
         if (T.pin && T.pin.c === "terminal") {
-          var pkT = psuOutKind();
+          var pkT = feedOutKind("terminal", "");
           if (pkT && pkT.c) return { kinds: ["c", "w"], coding: pkT.c, endKind: "plug", m12Only: true, rj45: false, washdown: isWashdownDev(pn), label: "24 V (" + pkT.c + "-coded male plug for terminals)" };
           return { kinds: ["b"], rj45: false, washdown: isWashdownDev(pn), label: "24 V hookup wire (terminals)" };
         }
         if (T.pin && T.pin.c) {
-          var pk = psuOutKind(), pwd = isWashdownDev(pn), pwt = pwd ? " \u00B7 Washdown/316L" : "";
+          var pk = feedOutKind(T.pin.c, chainPwrC), pwd = isWashdownDev(pn), pwt = pwd ? " \u00B7 Washdown/316L" : "";
           if (pk && pk.c && pk.c !== T.pin.c) {
             return mixedSegmentCtx({ srcCoding: pk.c, tgtCoding: T.pin.c, srcDev: pk.pn || "PSU", tgtDev: pn, rj45: false, washdown: pwd }, el, frag);
           }
@@ -7243,7 +7487,7 @@
           return { kinds: ["p"], coding: hInC, m12Only: true, pins: needsClassB(pn) ? 5 : 0, rj45: false, label: "IO-Link (" + hInC + "-coded" + (needsClassB(pn) ? " 5-pin Class B" : "") + " patchcord)" };
         }
         if (T.aux && T.aux.c) {
-          var hk = psuOutKind();
+          var hk = feedOutKind(T.aux.c, "");
           if (hk && hk.c && hk.c !== T.aux.c) {
             return mixedSegmentCtx({ srcCoding: hk.c, tgtCoding: T.aux.c, srcDev: hk.pn || "PSU", tgtDev: pn, rj45: false }, el, frag);
           }
@@ -7253,10 +7497,11 @@
       } else if (T.t === "psu" && T.outs && T.outs.c) {
         return { kinds: ["p", "c"], coding: T.outs.c, m12Only: true, rj45: false, label: "24 V (" + T.outs.c + "-coded)" };
       } else if (T.t === "pdm" && T.pin && T.pin.c) {
-        var pdk = psuOutKind();
+        var pdk = psuRawKind();
         if (pdk && pdk.c && pdk.c !== T.pin.c) {
           return mixedSegmentCtx({ srcCoding: pdk.c, tgtCoding: T.pin.c, srcDev: pdk.pn || "PSU", tgtDev: pn, rj45: false }, el, frag);
         }
+        if (pdk) return { kinds: [pdk.kind], coding: T.pin.c, endKind: pdk.kind === "c" ? "socket" : "", m12Only: true, rj45: false, label: "24 V (" + T.pin.c + "-coded " + pdk.label + ")" };
         return { kinds: ["p", "c"], coding: T.pin.c, m12Only: true, rj45: false, label: "24 V (" + T.pin.c + "-coded)" };
       }
     }

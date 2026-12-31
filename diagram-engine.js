@@ -314,7 +314,7 @@
     if (/^AE(21|24)\w\w$/.test(s)) return "gateway";
     if (/^AL(10[0-3]|11|13|14|15|16|19|4[0-3])\w\w$/.test(s)) return "master";
     if (/^AL(2\d|5\d)\w\w$/.test(s)) return "hub";
-    if (/^(DN4\w{3}|DN1\w{3}|E84\w{3}|E801\w\w)$/.test(s) || /POWER SUPPLY/.test(s)) return "psu";
+    if (/^(DN4\w{3}|DN1\w{3}|DF[123]\d{3}|E84\w{3}|E801\w\w)$/.test(s) || /POWER SUPPLY/.test(s)) return "psu";
     return null;
   }
 
@@ -395,6 +395,7 @@
         var base = (th.inp ? 1 : 0) + th.io.n, hasAux = !!th.aux;
         if (!hasAux && len === base) { skipTo = 1; lastPort = len - 1; }
         else if (hasAux && len === base + 1) { skipTo = 2; lastPort = len - 1; out.aux = auxPort(pts[1]); }
+        else if (hasAux && /^AL200S$/.test(label) && len >= base + 2) { skipTo = 3; lastPort = 2 + th.io.n; out.aux = auxPort(pts[1]); }
         else if (hasAux && len === base) {
           skipTo = 1; lastPort = len - 1;
           out.aux = auxPort([1 - pts[0][0], pts[0][1]], true);

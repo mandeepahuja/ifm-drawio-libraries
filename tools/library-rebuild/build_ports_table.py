@@ -311,6 +311,9 @@ def main():
     tp = HERE / "third_party_ports.json"
     if tp.exists():
         table.update(json.loads(tp.read_text(encoding="utf-8")))
+    ep = HERE / "extra_ifm_ports.json"
+    if ep.exists():
+        table.update(json.loads(ep.read_text(encoding="utf-8")))
     (REPO / "ports-table.json").write_text(json.dumps({"asof": m["asof"], "p": table}, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     warned = [p for p, v in table.items() if v.get("warn")]
     print(len(table), "parts,", len(warned), "with something to review by hand")

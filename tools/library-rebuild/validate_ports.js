@@ -9,7 +9,7 @@ const tbl = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "..", "ports-t
 //   AL1350 / AL1351: the picture of the 4-port AL13xx family has a third Ethernet socket; these two have only two IoT sockets
 //   AL1352 / AL1353: a fourth top socket that is not used
 //   AL1060: the USB socket
-const EXTRA = { AL5228: 2, AL5246: 2, AL5251: 2, AL5270: 2, AL1350: 1, AL1351: 1, AL1352: 1, AL1353: 1, AL1060: 1 };
+const EXTRA = { AL5228: 2, AL5246: 2, AL5251: 2, AL5270: 2, AL1350: 1, AL1351: 1, AL1352: 1, AL1353: 1, AL1060: 1, AL200S: 1 };
 // The power-out socket (XD2) of the AL4xxx modules is not drawn on their picture
 const POUT_NOT_DRAWN = /^AL4/;
 
