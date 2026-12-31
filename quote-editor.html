@@ -5,7 +5,7 @@
 <title>ifm Architecture &amp; Quote Generator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
-<script src="diagram-engine.js?v=100"></script>
+<script src="diagram-engine.js?v=101"></script>
 <style>
   :root {
     --ifm-orange: #F28C28;
@@ -545,7 +545,7 @@
   #qbModal .qbSyms button, #qbModal .qbSteps button { padding: 3px 9px; font-family: Consolas, "Courier New", monospace; font-size: 12px; }
   .qbSteps td:first-child { width: 1%; white-space: nowrap; }
   #ptBackdrop { position: fixed; inset: 0; background: rgba(12,16,24,0.65); display: none; align-items: center; justify-content: center; z-index: 115; }
-  #ptModal { width: 880px; max-width: calc(100vw - 28px); max-height: calc(100vh - 36px); display: flex; flex-direction: column;
+  #ptModal { width: 900px; max-width: calc(100vw - 28px); max-height: calc(100vh - 36px); display: flex; flex-direction: column;
     background: #202833; color: #fff; border-radius: 10px; box-shadow: 0 18px 48px rgba(0,0,0,.5); font-size: 13px; overflow: hidden; }
   .ptHead { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 11px 16px; background: #18202C; border-bottom: 1px solid #323B4D; }
   .ptHead h3 { margin: 0; font-size: 15px; font-weight: 700; }
@@ -555,17 +555,14 @@
   .ptCtrls select { background: #141A22; color: #fff; border: 1px solid #3C4454; border-radius: 5px; padding: 4px 8px; font-size: 12px; }
   .ptBody { padding: 14px 16px; overflow: auto; flex: 1; background: #181E28; }
   #ptWarn { display: none; margin-bottom: 10px; padding: 7px 11px; border-radius: 6px; background: rgba(232,163,23,0.14); border: 1px solid rgba(232,163,23,0.45); color: #FCD34D; font-size: 12px; }
-  #ptPreviewCard { background: #FFFFFF; color: #1E293B; border-radius: 7px; padding: 12px 14px; box-shadow: 0 2px 10px rgba(0,0,0,.25); overflow-x: auto; }
-  #ptPreviewCard table { width: 100%; border-collapse: collapse; font-size: 13px; }
-  #ptPreviewCard th { background: #181E28; color: #FFFFFF; border-bottom: 2px solid var(--ifm-orange); padding: 8px 10px; text-align: left; font-weight: 700; white-space: nowrap; }
-  #ptPreviewCard td { padding: 7px 10px; border-bottom: 1px solid #E2E8F0; vertical-align: top; }
-  #ptPreviewCard tr:last-child td { border-bottom: 0; }
-  #ptPreviewCard tr.ptTotalRow td { border-top: 2px solid #181E28; font-weight: 700; background: #F8FAFC; }
-  #ptPreviewCard a { color: #0F62FE; text-decoration: none; font-weight: 600; white-space: nowrap; }
-  #ptPreviewCard a:hover { text-decoration: underline; }
+  #ptPreviewCard { background: #E9EEF5; color: #1E293B; border-radius: 7px; padding: 16px; box-shadow: inset 0 1px 3px rgba(0,0,0,.12); overflow-x: auto; }
+  #ptPreviewCard .ptEmailRoot { margin: 0 auto; }
+  #ptPreviewCard .ptDiagWrap img { max-height: 280px; width: auto !important; height: auto !important; }
+  #ptPreviewCard .ptDiagWait { color: #64748B; font-size: 12px; padding: 18px 8px; }
+  #ptPreviewCard a:hover { text-decoration: underline !important; }
   .ptFoot { display: flex; align-items: center; gap: 8px; padding: 10px 16px; background: #18202C; border-top: 1px solid #323B4D; }
-  .ptFoot .ptNote { color: #94A3B8; font-size: 12px; margin-right: auto; }
-  .ptFoot button { background: #2A313D; color: #fff; border: 1px solid #3C4454; border-radius: 5px; padding: 7px 12px; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+  .ptFoot .ptNote { color: #94A3B8; font-size: 12px; margin-right: auto; line-height: 1.35; }
+  .ptFoot button { background: #2A313D; color: #fff; border: 1px solid #3C4454; border-radius: 5px; padding: 7px 12px; font-size: 12.5px; font-weight: 600; cursor: pointer; white-space: nowrap; flex-shrink: 0; }
   .ptFoot button:hover { background: #343D4A; }
   .ptFoot button.primary { background: var(--ifm-orange); border-color: var(--ifm-orange); color: #fff; }
   .ptFoot button.primary:hover { background: #ff9c3f; }
@@ -1018,6 +1015,7 @@
               <option value="page">Active page only</option>
             </select>
           </label>
+          <label title="Include a crisp cropped PNG of the active diagram above the table so one paste drops both into your email"><input type="checkbox" id="ptShowDiagram" checked /> Include diagram</label>
           <label title="Off by default for technical customer emails; turn on to include US List Price and Total columns"><input type="checkbox" id="ptShowPrices" /> Show US List Prices</label>
         </div>
         <button type="button" id="ptClose" aria-label="Close" style="background:transparent;border:0;color:#94A3B8;font-size:20px;cursor:pointer;padding:0 2px;">&times;</button>
@@ -1027,11 +1025,12 @@
         <div id="ptPreviewCard"></div>
       </div>
       <div class="ptFoot">
-        <span class="ptNote" id="ptFootNote">Pasting into Outlook, Teams, Word or PowerPoint keeps the formatted table &amp; clickable links.</span>
+        <span class="ptNote" id="ptFootNote">One paste drops both the diagram &amp; clickable parts table into Outlook, Word or Gmail.</span>
         <button type="button" id="ptCancel">Close</button>
         <button type="button" id="ptXlsxBtn" title="Download full Excel Quote &amp; IO List (.xlsx)">Download .xlsx</button>
+        <button type="button" id="ptCopyImgBtn" title="Copy only the cropped 2x PNG diagram image to clipboard (ideal for Teams chat or slides)">Copy Image</button>
         <button type="button" id="ptCopyMdBtn" title="Copy as Markdown table for Teams, GitHub or plain-text notes">Copy Markdown</button>
-        <button type="button" id="ptCopyHtmlBtn" class="primary" title="Copy formatted rich table with clickable ifm.com links for Outlook, Teams, Word or PowerPoint">Copy Table for Email / Teams</button>
+        <button type="button" id="ptCopyHtmlBtn" class="primary" title="Copy diagram + formatted rich table with clickable ifm.com links for Outlook, Word or Gmail">Copy Diagram + Table</button>
       </div>
     </div>
   </div>
@@ -4319,6 +4318,11 @@
         handleExportedXml(msg.xml);
       }
     } else if (msg.event === "export" && msg.format === "png") {
+      if (pendingPngMode === "partstable") {
+        pendingPngMode = "";
+        receivePartsTablePng(msg.data);
+        return;
+      }
       var pngName = (currentDocTitle ? currentDocTitle.replace(/[\\/:*?"<>|]+/g, "").trim() : "ifm-diagram-" + new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")) + ".png";
       fetch(msg.data).then(function (r) { return r.blob(); }).then(function (blob) { return saveBlobAs(blob, pngName, "PNG image", ".png"); }).then(function (savedName) {
         if (savedName) toast("Diagram image saved as " + savedName + ".", "success", 4000);
@@ -4436,6 +4440,7 @@
   // ---------------------------------------------------------------------
   document.getElementById("btnExportPng").addEventListener("click", function () {
     if (!ready) { toast("Editor still loading, try again in a moment.", "error"); return; }
+    pendingPngMode = "";
     post({ action: "export", format: "png", background: "#ffffff", border: 8 });
   });
 
@@ -5186,6 +5191,7 @@
   }
 
   var pendingExportMode = "quote";
+  var pendingPngMode = "";
   var pendingQuickBuildSpec = null;
   document.getElementById("btnQuote").addEventListener("click", function () {
     if (!ready) { toast("Editor still loading, try again in a moment.", "error"); return; }
@@ -5194,11 +5200,38 @@
   });
 
   // ---------------------------------------------------------------------
-  // Parts Table: preview Part #, Qty, Description & clickable ifm.com links
-  // (with optional US List Price & Total toggle) and 1-click Copy for Email / Teams / Word.
+  // Parts Table: preview Diagram PNG + Part #, Qty, Description & clickable
+  // ifm.com links (with optional US List Price toggle) and 1-click Copy for Email / Word / Teams.
   // ---------------------------------------------------------------------
   var ptBackdrop = document.getElementById("ptBackdrop");
-  var ptXml = "", ptCurrentLines = [], ptCustomer = "", ptUnlabeled = [], ptHasDiscount = false;
+  var ptXml = "", ptCurrentLines = [], ptCustomer = "", ptDocTitle = "", ptUnlabeled = [], ptHasDiscount = false;
+  var ptPngDataUrl = "", ptPngBlob = null, ptPngW = 0, ptPngH = 0, ptPngPromise = Promise.resolve(""), ptPngResolve = null;
+
+  function resetPartsTablePng() {
+    ptPngDataUrl = ""; ptPngBlob = null; ptPngW = 0; ptPngH = 0;
+    ptPngPromise = new Promise(function (resolve) { ptPngResolve = resolve; });
+  }
+  function receivePartsTablePng(dataUrl) {
+    var url = String(dataUrl || "");
+    if (!url) { if (ptPngResolve) ptPngResolve(""); return; }
+    ptPngDataUrl = url;
+    fetch(url).then(function (r) { return r.blob(); }).then(function (b) { ptPngBlob = b; }).catch(function () {});
+    var img = new Image();
+    img.onload = function () {
+      // exported at scale: 2 for retina crispness -> logical 1x width capped at 706 px to fit cleanly inside a 740 px Outlook card
+      var w = Math.max(1, Math.round((img.naturalWidth || 800) / 2));
+      var h = Math.max(1, Math.round((img.naturalHeight || 450) / 2));
+      if (w > 706) { h = Math.max(1, Math.round(h * (706 / w))); w = 706; }
+      ptPngW = w; ptPngH = h;
+      if (ptPngResolve) { var r = ptPngResolve; ptPngResolve = null; r(url); }
+      if (ptBackdrop.style.display === "flex") renderPartsTableModal();
+    };
+    img.onerror = function () {
+      if (ptPngResolve) { var r = ptPngResolve; ptPngResolve = null; r(url); }
+      if (ptBackdrop.style.display === "flex") renderPartsTableModal();
+    };
+    img.src = url;
+  }
 
   function hasIfmProductPage(pn) {
     var u = String(pn || "").toUpperCase().trim();
@@ -5221,8 +5254,11 @@
 
   document.getElementById("btnPartsTable").addEventListener("click", function () {
     if (!ready) { toast("Editor still loading, try again in a moment.", "error"); return; }
+    resetPartsTablePng();
     pendingExportMode = "partstable";
+    pendingPngMode = "partstable";
     post({ action: "export", format: "xml" });
+    post({ action: "export", format: "png", scale: 2, background: "#ffffff", border: 12 });
   });
 
   function openPartsTable(xml) {
@@ -5234,6 +5270,9 @@
     ]).then(function (rs) {
       var doc = new DOMParser().parseFromString(ptXml, "text/xml");
       var pages = doc.getElementsByTagName("diagram");
+      var activeDiag = pages[lastExportPage || 0] || pages[0] || null;
+      var rawDiagName = activeDiag ? String(activeDiag.getAttribute("name") || "").trim() : "";
+      ptDocTitle = (/^(?:page-\d+|untitled.*|(?:ifm\s+)?io-link(?:\s+system)?\s+architecture)$/i.test(rawDiagName)) ? "" : rawDiagName;
       var scopeWrap = document.getElementById("ptScopeWrap"), scopeSel = document.getElementById("ptScope");
       if (pages.length > 1) {
         scopeSel.options[0].textContent = "All " + pages.length + " pages";
@@ -5276,67 +5315,120 @@
   }
 
   function buildPartsTableHtml(forClipboard) {
+    var showDiagram = document.getElementById("ptShowDiagram").checked;
     var showPrices = document.getElementById("ptShowPrices").checked;
-    var thSt = forClipboard ? ' style="background:#181E28;color:#FFFFFF;border:1px solid #181E28;border-bottom:2px solid #F28C28;padding:7px 10px;text-align:left;font-weight:700;white-space:nowrap;"' : "";
-    var thNumSt = forClipboard ? ' style="background:#181E28;color:#FFFFFF;border:1px solid #181E28;border-bottom:2px solid #F28C28;padding:7px 10px;text-align:right;font-weight:700;white-space:nowrap;"' : ' style="text-align:right;"';
-    var thCtrSt = forClipboard ? ' style="background:#181E28;color:#FFFFFF;border:1px solid #181E28;border-bottom:2px solid #F28C28;padding:7px 10px;text-align:center;font-weight:700;white-space:nowrap;"' : ' style="text-align:center;"';
-    var tdSt = forClipboard ? ' style="border:1px solid #CBD5E1;padding:6px 10px;color:#1E293B;vertical-align:top;"' : "";
-    var tdCtrSt = forClipboard ? ' style="border:1px solid #CBD5E1;padding:6px 10px;color:#1E293B;text-align:center;vertical-align:top;"' : ' style="text-align:center;"';
-    var tdNumSt = forClipboard ? ' style="border:1px solid #CBD5E1;padding:6px 10px;color:#1E293B;text-align:right;vertical-align:top;white-space:nowrap;"' : ' style="text-align:right;white-space:nowrap;"';
-    var tblOpen = forClipboard
-      ? '<table cellpadding="0" cellspacing="0" style="border-collapse:collapse;font-family:\'Segoe UI\',Arial,sans-serif;font-size:13px;color:#1E293B;">'
-      : "<table>";
+    var fontStack = "'Segoe UI',Calibri,Arial,sans-serif";
+    var totalPcs = ptCurrentLines.reduce(function (s, l) { return s + (l.qty || 0); }, 0);
+    var subLabel = ptCustomer ? ("Prepared for " + htmlEsc(ptCustomer)) : (ptDocTitle ? htmlEsc(ptDocTitle) : "");
+    var colCount = 4 + (showPrices ? (ptHasDiscount ? 4 : 2) : 0);
 
-    var h = tblOpen + "<thead><tr>" +
-      "<th" + thSt + ">Part #</th>" +
-      "<th" + thCtrSt + ">Qty</th>" +
-      "<th" + thSt + ">Description</th>";
-    if (showPrices) {
-      h += "<th" + thNumSt + ">List Price</th>";
-      if (ptHasDiscount) h += "<th" + thNumSt + ">Disc.</th><th" + thNumSt + ">Unit Net</th>";
-      h += "<th" + thNumSt + ">Total</th>";
+    var out = '<table class="ptEmailRoot" width="740" cellpadding="0" cellspacing="0" border="0" style="width:740px;max-width:100%;border-collapse:collapse;font-family:' + fontStack + ';color:#1E293B;">';
+
+    // 1. Framed Architecture Diagram card (when enabled)
+    if (showDiagram && (ptPngDataUrl || !forClipboard)) {
+      out += '<tr><td style="padding:0;">' +
+        '<table width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:collapse;border:1px solid #CBD5E1;border-top:3px solid #FF6E00;background:#FFFFFF;">' +
+        '<tr bgcolor="#F8FAFC"><td style="background:#F8FAFC;border-bottom:1px solid #E2E8F0;padding:8px 14px;">' +
+          '<table width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:collapse;"><tr>' +
+            '<td style="padding:0;font-family:' + fontStack + ';font-size:11px;font-weight:700;letter-spacing:0.08em;color:#EA580C;text-transform:uppercase;">System Architecture' +
+              (subLabel ? '<span style="color:#94A3B8;font-weight:400;"> &nbsp;|&nbsp; </span><span style="color:#334155;text-transform:none;letter-spacing:0;font-size:12px;font-weight:600;">' + subLabel + '</span>' : '') +
+            '</td>' +
+            '<td align="right" style="padding:0;font-family:' + fontStack + ';font-size:11.5px;font-weight:700;color:#475569;text-align:right;white-space:nowrap;">ifm electronic</td>' +
+          '</tr></table>' +
+        '</td></tr>' +
+        '<tr bgcolor="#FFFFFF"><td class="ptDiagWrap" align="center" style="background:#FFFFFF;padding:16px;text-align:center;">';
+      if (ptPngDataUrl) {
+        var whAttr = (ptPngW > 0 && ptPngH > 0) ? (' width="' + ptPngW + '" height="' + ptPngH + '"') : "";
+        out += '<img src="' + ptPngDataUrl + '"' + whAttr + ' alt="ifm System Architecture" border="0" style="display:block;margin:0 auto;max-width:100%;height:auto;" />';
+      } else {
+        out += '<div class="ptDiagWait">Rendering diagram preview\u2026</div>';
+      }
+      out += '</td></tr></table></td></tr>' +
+        '<tr><td height="14" style="height:14px;line-height:14px;font-size:1px;padding:0;">&nbsp;</td></tr>';
     }
-    h += "<th" + thSt + ">Product Page</th></tr></thead><tbody>";
+
+    // 2. Framed Bill of Materials card
+    var bomTopBorder = showDiagram ? "1px solid #CBD5E1" : "3px solid #FF6E00";
+    var thBase = 'background:#1E293B;color:#FFFFFF;border-bottom:2px solid #FF6E00;padding:8px 12px;font-family:' + fontStack + ';font-size:11.5px;font-weight:700;letter-spacing:0.03em;white-space:nowrap;';
+    var thL = ' align="left" style="' + thBase + 'text-align:left;"';
+    var thC = ' align="center" style="' + thBase + 'text-align:center;width:48px;"';
+    var thR = ' align="right" style="' + thBase + 'text-align:right;"';
+
+    out += '<tr><td style="padding:0;">' +
+      '<table class="ptBomTable" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:collapse;border:1px solid #CBD5E1;border-top:' + bomTopBorder + ';background:#FFFFFF;font-family:' + fontStack + ';font-size:13px;color:#1E293B;">' +
+      '<thead>' +
+      '<tr bgcolor="#F8FAFC"><td colspan="' + colCount + '" style="background:#F8FAFC;border-bottom:1px solid #CBD5E1;padding:8px 12px;">' +
+        '<table width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:collapse;"><tr>' +
+          '<td style="padding:0;font-family:' + fontStack + ';font-size:11px;font-weight:700;letter-spacing:0.08em;color:#EA580C;text-transform:uppercase;">Bill of Materials' +
+            (!showDiagram && subLabel ? '<span style="color:#94A3B8;font-weight:400;"> &nbsp;|&nbsp; </span><span style="color:#334155;text-transform:none;letter-spacing:0;font-size:12px;font-weight:600;">' + subLabel + '</span>' : '') +
+          '</td>' +
+          '<td align="right" style="padding:0;font-family:' + fontStack + ';font-size:11.5px;color:#64748B;text-align:right;white-space:nowrap;">' +
+            ptCurrentLines.length + " item" + (ptCurrentLines.length === 1 ? "" : "s") + " \u00B7 " + totalPcs + " pcs" +
+            (!showDiagram ? ' &nbsp;|&nbsp; <strong style="color:#475569;">ifm electronic</strong>' : '') +
+          '</td>' +
+        '</tr></table>' +
+      '</td></tr>' +
+      '<tr class="ptColHead" bgcolor="#1E293B">' +
+        "<th" + thL + ">Part #</th>" +
+        "<th" + thC + ">Qty</th>" +
+        "<th" + thL + ">Description</th>";
+    if (showPrices) {
+      out += "<th" + thR + ">List Price</th>";
+      if (ptHasDiscount) out += "<th" + thR + ">Disc.</th><th" + thR + ">Unit Net</th>";
+      out += "<th" + thR + ">Total</th>";
+    }
+    out += "<th" + thL + ">Product Page</th></tr></thead><tbody>";
 
     var grandTotal = 0, pricedCount = 0;
-    ptCurrentLines.forEach(function (l) {
+    ptCurrentLines.forEach(function (l, idx) {
       var pn = l.partNumber;
       var desc = l.desc || "";
       var hasLink = hasIfmProductPage(pn);
       var url = hasLink ? ("https://www.ifm.com/us/en/product/" + encodeURIComponent(pn)) : "";
       var linkCell = hasLink
-        ? '<a href="' + htmlEsc(url) + '" target="_blank" rel="noopener"' + (forClipboard ? ' style="color:#0F62FE;text-decoration:none;font-weight:600;"' : "") + ">ifm.com/" + htmlEsc(pn) + (forClipboard ? "" : " \u2197") + "</a>"
-        : "\u2014";
+        ? '<a href="' + htmlEsc(url) + '" target="_blank" rel="noopener" style="color:#0066CC;text-decoration:none;font-weight:600;font-size:12.5px;white-space:nowrap;">ifm.com/' + htmlEsc(pn) + " \u2197</a>"
+        : '<span style="color:#94A3B8;">\u2014</span>';
       var lp = Number(l.price) || 0;
       var disc = Number(l.discountPercent) || 0;
       var unitNet = lp > 0 ? lp * (1 - disc / 100) : 0;
       var rowTot = unitNet > 0 ? unitNet * l.qty : 0;
       if (rowTot > 0) { grandTotal += rowTot; pricedCount++; }
 
-      h += "<tr>" +
-        "<td" + tdSt + "><b>" + htmlEsc(pn) + "</b></td>" +
-        "<td" + tdCtrSt + ">" + l.qty + "</td>" +
-        "<td" + tdSt + ">" + htmlEsc(desc) + "</td>";
+      var rowBg = (idx % 2 === 1) ? "#F8FAFC" : "#FFFFFF";
+      var isLast = (idx === ptCurrentLines.length - 1) && !(showPrices && pricedCount > 0);
+      var btm = isLast ? "0" : "1px solid #E2E8F0";
+      var tdBase = "background:" + rowBg + ";border-bottom:" + btm + ";padding:8px 12px;vertical-align:top;font-family:" + fontStack + ";";
+
+      out += '<tr bgcolor="' + rowBg + '">' +
+        '<td style="' + tdBase + 'font-family:Consolas,\'Segoe UI\',monospace;font-size:13px;font-weight:700;color:#0F172A;white-space:nowrap;">' + htmlEsc(pn) + "</td>" +
+        '<td align="center" style="' + tdBase + 'text-align:center;font-size:12.5px;font-weight:600;color:#1E293B;">' + l.qty + "</td>" +
+        '<td style="' + tdBase + 'font-size:12.5px;line-height:1.45;color:#334155;">' + htmlEsc(desc) + "</td>";
       if (showPrices) {
-        h += "<td" + tdNumSt + ">" + (lp > 0 ? fmtMoney(lp) : "\u2014") + "</td>";
+        out += '<td align="right" style="' + tdBase + 'text-align:right;font-size:12.5px;color:#334155;white-space:nowrap;">' + (lp > 0 ? fmtMoney(lp) : "\u2014") + "</td>";
         if (ptHasDiscount) {
-          h += "<td" + tdNumSt + ">" + (disc > 0 ? (fmtNum(disc) + "%") : "\u2014") + "</td>" +
-               "<td" + tdNumSt + ">" + (unitNet > 0 ? fmtMoney(unitNet) : "\u2014") + "</td>";
+          out += '<td align="right" style="' + tdBase + 'text-align:right;font-size:12.5px;color:#334155;white-space:nowrap;">' + (disc > 0 ? (fmtNum(disc) + "%") : "\u2014") + "</td>" +
+                 '<td align="right" style="' + tdBase + 'text-align:right;font-size:12.5px;color:#334155;white-space:nowrap;">' + (unitNet > 0 ? fmtMoney(unitNet) : "\u2014") + "</td>";
         }
-        h += "<td" + tdNumSt + ">" + (rowTot > 0 ? fmtMoney(rowTot) : "\u2014") + "</td>";
+        out += '<td align="right" style="' + tdBase + 'text-align:right;font-size:12.5px;font-weight:600;color:#0F172A;white-space:nowrap;">' + (rowTot > 0 ? fmtMoney(rowTot) : "\u2014") + "</td>";
       }
-      h += "<td" + tdSt + ">" + linkCell + "</td></tr>";
+      out += '<td style="' + tdBase + 'white-space:nowrap;">' + linkCell + "</td></tr>";
     });
 
     if (showPrices && pricedCount > 0) {
       var spanCols = ptHasDiscount ? 5 : 3;
-      var totTdL = forClipboard ? ' colspan="' + spanCols + '" style="border:1px solid #CBD5E1;border-top:2px solid #181E28;background:#F8FAFC;padding:7px 10px;text-align:right;font-weight:700;"' : ' colspan="' + spanCols + '" style="text-align:right;"';
-      var totTdV = forClipboard ? ' style="border:1px solid #CBD5E1;border-top:2px solid #181E28;background:#F8FAFC;padding:7px 10px;text-align:right;font-weight:700;white-space:nowrap;"' : ' style="text-align:right;white-space:nowrap;"';
-      var totTdR = forClipboard ? ' style="border:1px solid #CBD5E1;border-top:2px solid #181E28;background:#F8FAFC;padding:7px 10px;"' : "";
-      h += '<tr class="ptTotalRow"><td' + totTdL + ">Total" + (ptCustomer ? " (" + htmlEsc(ptCustomer) + ")" : "") + "</td><td" + totTdV + ">" + fmtMoney(grandTotal) + "</td><td" + totTdR + "></td></tr>";
+      var totBase = "background:#F1F5F9;border-top:2px solid #1E293B;padding:9px 12px;font-family:" + fontStack + ";font-size:13px;font-weight:700;color:#0F172A;";
+      out += '<tr class="ptTotalRow" bgcolor="#F1F5F9">' +
+        '<td colspan="' + spanCols + '" align="right" style="' + totBase + 'text-align:right;">Total (USD)</td>' +
+        '<td align="right" style="' + totBase + 'text-align:right;white-space:nowrap;">' + fmtMoney(grandTotal) + "</td>" +
+        '<td style="' + totBase + '">&nbsp;</td></tr>';
     }
-    h += "</tbody></table>";
-    return h;
+    out += "</tbody></table></td></tr>";
+
+    if (showPrices && pricedCount > 0) {
+      out += '<tr><td style="padding:6px 2px 0 2px;font-family:' + fontStack + ';font-size:11px;color:#64748B;">US list pricing shown in USD for budgetary reference; applicable taxes &amp; shipping excluded.</td></tr>';
+    }
+    out += "</table>";
+    return out;
   }
 
   function buildPartsTablePlain(asMarkdown) {
@@ -5383,6 +5475,11 @@
     return tsv;
   }
 
+  var ptCopyBtnTimer = null;
+  function currentCopyHtmlBtnLabel() {
+    return document.getElementById("ptShowDiagram").checked ? "Copy Diagram + Table" : "Copy Table Only";
+  }
+
   function renderPartsTableModal() {
     var totalPcs = ptCurrentLines.reduce(function (s, l) { return s + (l.qty || 0); }, 0);
     document.getElementById("ptSummary").textContent =
@@ -5395,9 +5492,19 @@
     } else {
       warnEl.style.display = "none";
     }
+    var copyBtn = document.getElementById("ptCopyHtmlBtn");
+    if (ptCopyBtnTimer) { clearTimeout(ptCopyBtnTimer); ptCopyBtnTimer = null; }
+    if (copyBtn) copyBtn.textContent = currentCopyHtmlBtnLabel();
+    var footNote = document.getElementById("ptFootNote");
+    if (footNote) {
+      footNote.textContent = document.getElementById("ptShowDiagram").checked
+        ? "One paste drops both the diagram & clickable parts table into Outlook, Word or Gmail."
+        : "One paste drops the formatted parts table & clickable links into Outlook, Teams or Word.";
+    }
     document.getElementById("ptPreviewCard").innerHTML = buildPartsTableHtml(false);
   }
 
+  document.getElementById("ptShowDiagram").addEventListener("change", renderPartsTableModal);
   document.getElementById("ptShowPrices").addEventListener("change", renderPartsTableModal);
   document.getElementById("ptScope").addEventListener("change", function () {
     refreshPartsTableData(catalogIndexCache, cablesCache, partsCache);
@@ -5408,19 +5515,20 @@
     if (x) handleExportedXml(x);
   });
 
-  function copyRichHtmlWithFallback(htmlStr, plainStr, doneLabel, btnEl, origLabel) {
+  function copyRichHtmlWithFallback(htmlStr, plainStr, doneLabel, btnEl, origLabelFn) {
     function finishOk() {
       if (btnEl) {
+        if (ptCopyBtnTimer) clearTimeout(ptCopyBtnTimer);
         btnEl.textContent = "\u2713 Copied!";
-        setTimeout(function () { btnEl.textContent = origLabel; }, 1800);
+        ptCopyBtnTimer = setTimeout(function () { ptCopyBtnTimer = null; btnEl.textContent = typeof origLabelFn === "function" ? origLabelFn() : origLabelFn; }, 1800);
       }
       toast(doneLabel, "success", 3200);
     }
-    function execFallback() {
+    function execFallback(resolvedHtml) {
       var host = document.createElement("div");
       host.contentEditable = "true";
       host.style.cssText = "position:fixed;left:-9999px;top:0;opacity:0;background:#fff;color:#000;";
-      host.innerHTML = htmlStr;
+      host.innerHTML = resolvedHtml;
       document.body.appendChild(host);
       var range = document.createRange();
       range.selectNodeContents(host);
@@ -5435,20 +5543,56 @@
       else toast("Clipboard copy was blocked by the browser.", "error", 4000);
     }
     if (navigator.clipboard && typeof window.ClipboardItem === "function" && navigator.clipboard.write) {
+      var htmlInput = typeof htmlStr === "string"
+        ? new Blob([htmlStr], { type: "text/html" })
+        : htmlStr.then(function (s) { return new Blob([s], { type: "text/html" }); });
       var item = new ClipboardItem({
-        "text/html": new Blob([htmlStr], { type: "text/html" }),
+        "text/html": htmlInput,
         "text/plain": new Blob([plainStr], { type: "text/plain" })
       });
-      navigator.clipboard.write([item]).then(finishOk, execFallback);
+      navigator.clipboard.write([item]).then(finishOk, function () {
+        Promise.resolve(htmlStr).then(execFallback);
+      });
     } else {
-      execFallback();
+      Promise.resolve(htmlStr).then(execFallback);
     }
   }
 
   document.getElementById("ptCopyHtmlBtn").addEventListener("click", function () {
-    var htmlStr = buildPartsTableHtml(true);
+    var incDiag = document.getElementById("ptShowDiagram").checked;
     var plainStr = buildPartsTablePlain(false);
-    copyRichHtmlWithFallback(htmlStr, plainStr, "Copied formatted Parts Table (" + ptCurrentLines.length + " items) \u2014 paste into Outlook, Teams, Word or PowerPoint.", this, "Copy Table for Email / Teams");
+    var msg = incDiag
+      ? ("Copied Diagram + Parts Table (" + ptCurrentLines.length + " items) \u2014 paste into Outlook, Word or Gmail.")
+      : ("Copied formatted Parts Table (" + ptCurrentLines.length + " items) \u2014 paste into Outlook, Teams, Word or PowerPoint.");
+    if (incDiag && (!ptPngDataUrl || !ptPngW)) {
+      var timedPng = Promise.race([ptPngPromise, new Promise(function (r) { setTimeout(function () { r(""); }, 4000); })]);
+      var htmlPromise = timedPng.then(function () { return buildPartsTableHtml(true); });
+      copyRichHtmlWithFallback(htmlPromise, plainStr, msg, this, currentCopyHtmlBtnLabel);
+    } else {
+      copyRichHtmlWithFallback(buildPartsTableHtml(true), plainStr, msg, this, currentCopyHtmlBtnLabel);
+    }
+  });
+
+  document.getElementById("ptCopyImgBtn").addEventListener("click", function () {
+    var btn = this;
+    function imgDone() {
+      btn.textContent = "\u2713 Copied!";
+      setTimeout(function () { btn.textContent = "Copy Image"; }, 1800);
+      toast("Copied diagram PNG to clipboard \u2014 paste into Teams, Email or PowerPoint.", "success", 2800);
+    }
+    if (!(navigator.clipboard && typeof window.ClipboardItem === "function" && navigator.clipboard.write)) {
+      toast("Your browser does not support copying PNG images directly — use Export PNG instead.", "warn", 4000);
+      return;
+    }
+    var blobPromise = ptPngBlob
+      ? Promise.resolve(ptPngBlob)
+      : Promise.race([ptPngPromise, new Promise(function (r) { setTimeout(function () { r(""); }, 4000); })]).then(function (u) {
+          if (!u) throw new Error("Diagram image not ready yet.");
+          return ptPngBlob ? ptPngBlob : fetch(u).then(function (r) { return r.blob(); });
+        });
+    navigator.clipboard.write([new ClipboardItem({ "image/png": blobPromise })]).then(imgDone).catch(function (e) {
+      toast("Could not copy diagram image: " + (e && e.message || e), "error", 4000);
+    });
   });
 
   document.getElementById("ptCopyMdBtn").addEventListener("click", function () {
@@ -7740,7 +7884,7 @@
     id: ((document.getElementById("appVersion") || {}).textContent || "").trim() || "v0",
     anchor: "btnQuickBuild",
     html: "<b>What's new (" + (((document.getElementById("appVersion") || {}).textContent || "").trim() || "latest") + "):</b> " +
-      "<b>Parts Table</b> — 1-click customer-ready parts table with descriptions, clickable <code>ifm.com</code> links &amp; optional US list prices for Email, Teams or Word; " +
+      "<b>Parts Table</b> — 1-click copy of your <b>diagram PNG + formatted parts table</b> (descriptions, clickable <code>ifm.com</code> links &amp; optional US list prices) straight into Outlook, Word or Gmail; " +
       "plus <b>Pin-level Splitter &amp; Y-Cable Intelligence</b> and the <b>Part &amp; Cable Inspector (Alt+E)</b>."
   };
   (function () {

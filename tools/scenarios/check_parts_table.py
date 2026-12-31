@@ -1,10 +1,11 @@
-"""Purpose: Verify the Parts Table modal (#btnPartsTable / #ptModal: default no-price technical view, Show US List Prices toggle, third-party link guard, multi-page scope filter, and rich HTML + Markdown clipboard copy for Email/Teams/Word).
+"""Purpose: Verify the Parts Table modal (#btnPartsTable / #ptModal: default Diagram PNG + no-price technical table, Include diagram toggle, Show US List Prices toggle, Copy Diagram + Table, Copy Image, Copy Markdown, and third-party link guard).
 Tested: desk
 On: Windows, Microsoft Edge via Playwright against live embed.diagrams.net, Python 3.11, 2026-12-31
 Tests: tools/scenarios/check_parts_table.py
 Source: own work (quote-editor-beta.html / quote-editor.html #ptModal)
 Limits: requires internet access for embed.diagrams.net iframe
 """
+import os
 import sys
 from pathlib import Path
 from urllib.parse import unquote, urlparse
@@ -65,16 +66,19 @@ with sync_playwright() as pw:
     pg.wait_for_function("window.__loads > %d" % prev_l, timeout=60000)
     pg.wait_for_timeout(800)
 
-    # 2. Click Parts Table (#btnPartsTable): verify CONTROLLOGIX is excluded, 4 ifm items appear, default mode omits prices
+    # 2. Click Parts Table (#btnPartsTable): verify Diagram PNG + 4 ifm items appear, CONTROLLOGIX excluded, default mode omits prices
     pg.click("#btnPartsTable")
     pg.wait_for_selector("#ptBackdrop[style*='flex']", timeout=15000)
+    pg.wait_for_selector("#ptPreviewCard .ptDiagWrap img[src^='data:image/png;base64,']", timeout=15000)
+    if os.environ.get("PT_SNAP"):
+        pg.locator("#ptModal").screenshot(path=os.environ["PT_SNAP"])
     summary = pg.inner_text("#ptSummary")
     headers_default = pg.evaluate("() => Array.from(document.querySelectorAll('#ptPreviewCard th')).map(h => h.textContent.trim())")
     links_default = pg.evaluate("() => Array.from(document.querySelectorAll('#ptPreviewCard a')).map(a => a.href)")
     card_txt = pg.inner_text("#ptPreviewCard")
-    check("Parts Table opens with 4 ifm line items (AL1590, DN4217, E12672, EVC094) and excludes customer CONTROLLOGIX PLC",
-          "4 line items" in summary and all(k in card_txt for k in ["AL1590", "DN4217", "E12672", "EVC094"])
-          and "CONTROLLOGIX" not in card_txt,
+    check("Parts Table opens with Diagram PNG preview + 4 ifm line items (AL1590, DN4217, E12672, EVC094) and excludes CONTROLLOGIX",
+          pg.is_checked("#ptShowDiagram") and "4 line items" in summary
+          and all(k in card_txt for k in ["AL1590", "DN4217", "E12672", "EVC094"]) and "CONTROLLOGIX" not in card_txt,
           (summary, card_txt[:300]))
     check("Default view omits List Price / Total columns for clean technical emails",
           headers_default == ["Part #", "Qty", "Description", "Product Page"] and "$616.10" not in card_txt,
@@ -92,17 +96,24 @@ with sync_playwright() as pw:
           "List Price" in headers_priced and "Total" in headers_priced and "$616.10" in priced_txt and "$1,248.30" in priced_txt,
           (headers_priced, priced_txt[-200:]))
 
-    # 4. Uncheck prices and test Copy Table for Email / Teams (rich HTML + TSV) and Copy Markdown
+    # 4. Uncheck prices and test Copy Diagram + Table (rich HTML with <img> + <table>), Copy Table Only, Copy Image, and Copy Markdown
     pg.uncheck("#ptShowPrices")
     pg.evaluate(
         """() => {
             window.__copiedItems = null;
+            window.__copiedPngSize = 0;
             if (navigator.clipboard && window.ClipboardItem) {
                 const origWrite = navigator.clipboard.write.bind(navigator.clipboard);
                 navigator.clipboard.write = async (items) => {
-                    const htmlBlob = await items[0].getType('text/html');
-                    const txtBlob = await items[0].getType('text/plain');
-                    window.__copiedItems = { html: await htmlBlob.text(), plain: await txtBlob.text() };
+                    const types = items[0].types;
+                    if (types.includes('image/png')) {
+                        const pngBlob = await items[0].getType('image/png');
+                        window.__copiedPngSize = pngBlob.size;
+                    } else {
+                        const htmlBlob = await items[0].getType('text/html');
+                        const txtBlob = await items[0].getType('text/plain');
+                        window.__copiedItems = { html: await htmlBlob.text(), plain: await txtBlob.text() };
+                    }
                     return origWrite(items).catch(() => {});
                 };
             }
@@ -111,10 +122,28 @@ with sync_playwright() as pw:
     pg.click("#ptCopyHtmlBtn")
     pg.wait_for_timeout(400)
     copied = pg.evaluate("() => window.__copiedItems")
-    check("Copy Table for Email / Teams writes inline-styled HTML <table> with clickable ifm.com links + TSV fallback",
-          bool(copied) and "<table" in copied["html"] and "border-collapse:collapse" in copied["html"]
+    check("Copy Diagram + Table writes <img src='data:image/png;base64,...' width= height=> + inline-styled <table> in one paste",
+          bool(copied) and "<img src=\"data:image/png;base64," in copied["html"] and ' width="' in copied["html"]
+          and "<table" in copied["html"] and "border-collapse:collapse" in copied["html"]
           and "https://www.ifm.com/us/en/product/DN4217" in copied["html"] and "DN4217\t1\t" in copied["plain"],
-          str(copied)[:300])
+          str(copied)[:320])
+
+    pg.click("#ptCopyImgBtn")
+    pg.wait_for_timeout(400)
+    png_sz = pg.evaluate("() => window.__copiedPngSize")
+    check("Copy Image writes cropped 2x PNG blob (image/png) onto clipboard", png_sz > 2000, png_sz)
+
+    pg.uncheck("#ptShowDiagram")
+    pg.wait_for_timeout(150)
+    btn_lbl = pg.inner_text("#ptCopyHtmlBtn").strip()
+    pg.click("#ptCopyHtmlBtn")
+    pg.wait_for_timeout(350)
+    copied_tbl_only = pg.evaluate("() => window.__copiedItems")
+    check("Unchecking 'Include diagram' switches button to 'Copy Table Only' and omits <img> from clipboard HTML",
+          btn_lbl == "Copy Table Only" and bool(copied_tbl_only)
+          and "<img" not in copied_tbl_only["html"] and "<table" in copied_tbl_only["html"],
+          (btn_lbl, str(copied_tbl_only)[:200]))
+    pg.check("#ptShowDiagram")
 
     pg.evaluate(
         """() => {
