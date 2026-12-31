@@ -6,7 +6,7 @@
 <title>BETA - ifm Architecture &amp; Quote Generator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
-<script src="diagram-engine-v2.js?v=103"></script>
+<script src="diagram-engine-v2.js?v=104"></script>
 <style>
   :root {
     --ifm-orange: #F28C28;
@@ -2610,6 +2610,11 @@
     return false;
   }
 
+  function isWiredLibraryDeviceSku(pn) {
+    var u = String(pn || "").toUpperCase().replace(/\s+/g, "");
+    return !!(u && catalogIndexCache && catalogIndexCache.skus && catalogIndexCache.skus[u] && !isMechAccessorySku(u));
+  }
+
   function parseInspectorPage(xml) {
     var doc = new DOMParser().parseFromString(xml, "text/xml");
     var model = pageModelOf(doc, lastExportPage || 0), root = model && model.querySelector("root");
@@ -2636,7 +2641,8 @@
       var parRec = r.viaId ? byId[r.viaId] : null;
       var parRole = parRec ? (Engine.classifyLabel(parRec.pnU) || "sensor") : "";
       var isAdapterKid = !!(parRec && parRole === "sensor" && (splittersCache[parRec.pnU] || parseStylePoints(parRec.st).length >= 2) && !isMechAccessorySku(r.pnU));
-      if (parRec && (isMechAccessorySku(r.pnU) || (!isAdapterKid && parRole !== "rtugw"))) {
+      var wiredOnPort = !!(parRec && (parRole === "master" || parRole === "hub") && isWiredLibraryDeviceSku(r.pnU));
+      if (parRec && !wiredOnPort && (isMechAccessorySku(r.pnU) || (!isAdapterKid && parRole !== "rtugw"))) {
         (accByParent[r.viaId] = accByParent[r.viaId] || []).push(r);
         parentOfAcc[r.id] = r.viaId;
       } else {
@@ -3300,8 +3306,9 @@
     var picId = am ? (am[0] || "") : "";
     var libHit = catalogIndexCache && catalogIndexCache.skus && catalogIndexCache.skus[accSku];
     inspBusy = true;
-    var p = picId ? loadAccessoryPicture(accSku, picId)
-      : (libHit ? fetchLibraryItems(catalogIndexCache.libs[libHit[0]]).then(function (items) { return items && items[libHit[1]] ? extractShapeMeta(items[libHit[1]]) : null; }) : Promise.resolve(null));
+    var p = libHit
+      ? fetchLibraryItems(catalogIndexCache.libs[libHit[0]]).then(function (items) { return items && items[libHit[1]] ? extractShapeMeta(items[libHit[1]]) : null; })
+      : (picId ? loadAccessoryPicture(accSku, picId) : Promise.resolve(null));
     p.catch(function () { return null; }).then(function (meta) {
       inspBusy = false;
       if (!meta) meta = { style: "rounded=1;whiteSpace=wrap;html=1;fillColor=#FFE0B2;strokeColor=#F28C28;fontColor=#1A1A1A;", w: 68, h: 36 };
@@ -3312,23 +3319,48 @@
       var aw = Math.round(meta.w || 60), ah = Math.round(meta.h || 50);
       var ay = Math.round(rec.y + rec.h + (rec.tag ? 38 : 26));
       var aid = "acc_" + Date.now().toString(36) + "_" + (++addPartSeq);
-      var ast = makeDevStyle(meta.style, "bottom", "qbvia=" + devId + ";");
-      // Place multiple accessories side by side centered below the parent device (matching Quick Build / Auto-Wire layout)
-      var allAcc = stack.map(function (a) { return { cell: a.cell, w: a.w, lbl: a.pn }; }).concat([{ cell: null, w: aw, lbl: accSku }]);
-      var totW = 16 * (allAcc.length - 1);
-      allAcc.forEach(function (x) { totW += Math.max(x.w, String(x.lbl || "").length * 9.5 + 16); });
-      var curX = rec.x + rec.w / 2 - totW / 2, ax = Math.round(rec.x + (rec.w - aw) / 2);
-      allAcc.forEach(function (x) {
-        var cw = Math.max(x.w, String(x.lbl || "").length * 9.5 + 16);
-        var xPos = Math.round(curX + (cw - x.w) / 2);
-        if (x.cell) {
-          var xg = x.cell.querySelector("mxGeometry");
-          if (xg) { xg.setAttribute("x", String(xPos)); xg.setAttribute("y", String(ay)); }
-        } else {
-          ax = xPos;
-        }
-        curX += cw + 16;
-      });
+      var recRole = Engine.classifyLabel(rec.pnU) || "sensor";
+      var wiredDev = isWiredLibraryDeviceSku(accSku);
+      var relTag = "qbvia=" + devId + ";";
+      var commitMsg = "Mounted " + accSku + " on " + devPn + ".";
+      if (wiredDev && (recRole === "master" || recRole === "hub")) {
+        // Electrical IO-Link converter / display (DP1213, E30443 ...) clicked on a master/hub: assign to a port on Auto-Wire, not an unwired bracket
+        relTag = (recRole === "master" ? "qbmaster=" : "qbhub=") + devId + ";";
+        ay = Math.round(rec.y + rec.h + 70);
+        commitMsg = "Added " + accSku + " on " + devPn + " (click Auto-Wire to wire port).";
+      } else if (wiredDev && recRole === "sensor" && meta.points && meta.points.length >= 2) {
+        // Inline 2-port converter / repeater (DP2200, E30444, TP3237 ...) clicked on a sensor: insert upstream so Auto-Wire wires Master -> DP* -> Sensor
+        var oldSt = rec.st || "";
+        var upTags = (oldSt.match(/qb(?:master|port|hub)=[^;]*;?/g) || []).join("");
+        relTag = upTags;
+        var cleanRecSt = oldSt.replace(/qb(?:master|port|hub|via|acc)=[^;]*;?/g, "");
+        if (cleanRecSt && !/;$/.test(cleanRecSt)) cleanRecSt += ";";
+        rec.cell.setAttribute("style", cleanRecSt + "qbvia=" + aid + ";qbacc=1;");
+        ay = Math.max(40, Math.round(rec.y - ah - 48));
+        commitMsg = "Inserted " + accSku + " inline above " + devPn + " (click Auto-Wire to wire).";
+      } else if (wiredDev && recRole === "sensor") {
+        relTag = "qbvia=" + devId + ";qbacc=1;";
+      }
+      var ast = makeDevStyle(meta.style, "bottom", relTag);
+      var ax = Math.round(rec.x + (rec.w - aw) / 2);
+      if (relTag === "qbvia=" + devId + ";") {
+        // Place multiple mechanical accessories side by side centered below the parent device (matching Quick Build / Auto-Wire layout)
+        var allAcc = stack.map(function (a) { return { cell: a.cell, w: a.w, lbl: a.pn }; }).concat([{ cell: null, w: aw, lbl: accSku }]);
+        var totW = 16 * (allAcc.length - 1);
+        allAcc.forEach(function (x) { totW += Math.max(x.w, String(x.lbl || "").length * 9.5 + 16); });
+        var curX = rec.x + rec.w / 2 - totW / 2;
+        allAcc.forEach(function (x) {
+          var cw = Math.max(x.w, String(x.lbl || "").length * 9.5 + 16);
+          var xPos = Math.round(curX + (cw - x.w) / 2);
+          if (x.cell) {
+            var xg = x.cell.querySelector("mxGeometry");
+            if (xg) { xg.setAttribute("x", String(xPos)); xg.setAttribute("y", String(ay)); }
+          } else {
+            ax = xPos;
+          }
+          curX += cw + 16;
+        });
+      }
       var f = new DOMParser().parseFromString('<wrap><mxCell id="' + aid + '" value="' + escapeXmlAttr(accSku) + '" style="' + escapeXmlAttr(ast) + '" vertex="1" parent="1"><mxGeometry x="' + ax + '" y="' + ay + '" width="' + aw + '" height="' + ah + '" as="geometry"/></mxCell></wrap>', "text/xml");
       parsed.root.appendChild(parsed.doc.importNode(f.documentElement.firstChild, true));
       var slideW = parseFloat(parsed.model.getAttribute("pageWidth") || String(SLIDE_W));
@@ -3338,7 +3370,7 @@
         parsed.model.setAttribute("pageWidth", String(gr.w));
         parsed.model.setAttribute("pageHeight", String(gr.h));
       }
-      commitInspDoc(parsed.doc, devId, "Mounted " + accSku + " on " + devPn + ".");
+      commitInspDoc(parsed.doc, devId, commitMsg);
     });
   }
 

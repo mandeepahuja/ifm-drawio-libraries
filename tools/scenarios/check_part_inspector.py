@@ -366,6 +366,53 @@ with sync_playwright() as pw:
           len(wired_acc["accWired"]) == 0 and wired_acc["swAccCount"] >= 2 and "specified behind" not in aw_toast,
           (wired_acc, aw_toast))
 
+    # 13. Verify DP* converters STILL get wired in both Quick Build (DP2200(PA3509)) AND when added from AL1422's Inspect card (+ DP1213) -> Auto-Wire!
+    prev_ldp = pg.evaluate("window.__loads")
+    pg.click("#btnQuickBuild")
+    pg.fill("#qbPlc", "CONTROLLOGIX")
+    pg.fill("#qbPsu", "DN4012")
+    pg.fill("#qbMaster", "AL1422(E78002)")
+    pg.fill("#qbSensors", "DP2200(PA3509), PN2094")
+    pg.wait_for_timeout(500)
+    pg.click("#qbBuild")
+    pg.wait_for_function("window.__loads > %d" % prev_ldp, timeout=60000)
+    pg.wait_for_timeout(800)
+
+    fr = next(f for f in pg.frames if "diagrams.net" in f.url)
+    fr.click('.geDiagramContainer :text-is("AL1422")')
+    pg.wait_for_timeout(300)
+    pg.click("#btnInspectPart")
+    pg.wait_for_function("document.getElementById('inspCard').style.display === 'block' && document.getElementById('inspPn').textContent.trim() === 'AL1422'", timeout=15000)
+    prev_ldp2 = pg.evaluate("window.__loads")
+    pg.click("#inspAccChips .iChip:has-text('DP1213')")
+    pg.wait_for_function("window.__loads > %d" % prev_ldp2, timeout=30000)
+    pg.wait_for_timeout(450)
+    pg.click("#inspClose")
+
+    prev_ldp3 = pg.evaluate("window.__loads")
+    pg.click("#btnAutoWire")
+    pg.wait_for_function("window.__loads > %d" % prev_ldp3, timeout=45000)
+    pg.wait_for_timeout(800)
+    dp_xml = export_xml()
+    dp_check = pg.evaluate(
+        """(xml) => {
+            const doc = new DOMParser().parseFromString(xml, 'text/xml');
+            const byId = {};
+            doc.querySelectorAll("mxCell[vertex='1']").forEach(c => { byId[c.getAttribute('id')] = (c.getAttribute('value') || '').trim(); });
+            const links = [];
+            doc.querySelectorAll("mxCell[edge='1']").forEach(e => {
+                const s = byId[e.getAttribute('source')], t = byId[e.getAttribute('target')];
+                if (s && t) links.push(s + '->' + t);
+            });
+            return links;
+        }""",
+        dp_xml,
+    )
+    check("DP2200(PA3509) and Inspect-added DP1213 are wired to AL1422 ports while E78002 stays unwired",
+          "AL1422->DP2200" in dp_check and "DP2200->PA3509" in dp_check and "AL1422->DP1213" in dp_check
+          and not any("E78002" in lk for lk in dp_check),
+          dp_check)
+
     br.close()
 
 print(f"\n{bad} problems")

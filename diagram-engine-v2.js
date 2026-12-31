@@ -671,7 +671,13 @@
           return;
         }
       }
-      // anything else attached via viaId (mounting clip, DIN-rail adapter, protective caps, bracket, gasket, display ...) on ANY device role
+      // an inline converter / IO-Link display (DP*, TP*, E30391/406/430/443/444, EIO104) with viaId pointing to a master or hub goes onto a port of that master/hub
+      var isWiredConv = /^DP\d|^TP\d|^E30(391|406|430|443|444)$|^EIO104$/.test(String(s.label || "").toUpperCase());
+      if (ad && ad !== s && isWiredConv && (ad.role === "master" || ad.role === "hub")) {
+        if (free(ad) > 0) { ad.kids.push(s); s.parent = ad; return; }
+        ad = null;
+      }
+      // anything else attached via viaId (mounting clip, DIN-rail adapter, protective caps, bracket, gasket ...) on ANY device role
       // (sensor, switch, master, hub, PSU, power splitter, controller, gateway) is an accessory: it hangs below its parent, takes no port, and gets no cable unless given one
       if (ad && ad !== s) {
         ad.acc.push(s); s._acc = true;
