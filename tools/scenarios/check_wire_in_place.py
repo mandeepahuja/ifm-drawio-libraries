@@ -120,7 +120,10 @@ with sync_playwright() as pw:
 
     def press(button):
         loads = pg.evaluate("window.__loads")
-        pg.click(button)
+        if button == "#btnWireInPlace" and pg.locator(button).count() == 0:
+            pg.evaluate("window.ifmWireInPlace()")
+        else:
+            pg.click(button)
         try:
             pg.wait_for_function("window.__loads > %d" % loads, timeout=60000)
         except Exception:

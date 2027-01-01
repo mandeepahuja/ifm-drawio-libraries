@@ -5,7 +5,7 @@
 <title>ifm Architecture &amp; Quote Generator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
-<script src="diagram-engine.js?v=101"></script>
+<script src="diagram-engine.js?v=102"></script>
 <style>
   :root {
     --ifm-orange: #F28C28;
@@ -575,7 +575,6 @@
     <div id="topSearchWrap"><input id="topSearch" type="search" placeholder="Search parts, cables, accessories…" aria-label="Search parts, cables and accessories" autocomplete="off" /></div>
     <button id="btnAddPart" title="Find a part by part number or description and put it on the open page, with its exact part number">Search Parts</button>
     <button id="btnAutoWire" title="Arrange the devices on the open page into a tidy layout and draw every cable">Auto-Wire</button>
-    <button id="btnWireInPlace" title="Draw every cable on the open page and leave each device exactly where you put it">Wire in Place</button>
     <button id="btnCheck" title="Look for problems on the open page without moving anything: part numbers, loose cables, sockets, and the wiring rules of Auto-Wire">Check Drawing</button>
     <button id="btnRequestPart" title="Request Missing Part: ask for a part that is not in the libraries yet">Request <span class="tLong">Missing </span>Part</button>
     <button id="btnPartsTable" title="Preview a clean Parts Table (Part #, Qty, Description &amp; clickable ifm.com links, with optional US List Prices) to copy into Email, Teams, Word or PowerPoint">Parts<span class="tLong"> Table</span></button>
@@ -5619,12 +5618,15 @@
     // the cable part numbers on the drawing are checked against the sockets (coding, ends): the catalog has to be loaded first
     fetchCablesIndex().catch(function () { return null; }).then(function () { post({ action: "export", format: "xml" }); });
   });
-  // Wire in Place: the same wiring as Auto-Wire, but every device stays where the engineer put it (Engine.plan with keep)
-  document.getElementById("btnWireInPlace").addEventListener("click", function () {
+  // Wire in Place: the same wiring as Auto-Wire, but every device stays where the engineer put it (Engine.plan with keep; toolbar button removed, logic retained)
+  function runWireInPlace() {
     if (!ready) { toast("Editor still loading, try again in a moment.", "error"); return; }
     pendingExportMode = "wireinplace";
     fetchCablesIndex().catch(function () { return null; }).then(function () { post({ action: "export", format: "xml" }); });
-  });
+  }
+  window.ifmWireInPlace = runWireInPlace;
+  var btnWireInPlaceEl = document.getElementById("btnWireInPlace");
+  if (btnWireInPlaceEl) btnWireInPlaceEl.addEventListener("click", runWireInPlace);
 
   // ---------------------------------------------------------------------
   // Check Drawing: looks for problems on the open page and moves nothing. What the engineer drew is checked as drawn (part numbers, loose cables, cables

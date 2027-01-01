@@ -341,17 +341,6 @@ Drew the diagram by hand, or dragged shapes from the library? Click **Auto-Wire*
 - **It works on the page you have open.** With several pages in one drawing, Auto-Wire arranges and wires the open page only, and stays on it.
 - **Check Drawing** (next to Auto-Wire) looks for problems without moving anything: unfinished or wrong part numbers, loose cables, cables not in a socket, two cables in one socket, devices without a cable, masters without Ethernet or 24 V, hubs not on a master, and the same wiring rules as Auto-Wire (coding, port classes). Click a problem in the list to see it on the drawing.
 
-### Wire in Place
-
-Arranged the page the way you want it? Click **Wire in Place** (next to Auto-Wire). It draws every cable and **leaves every device exactly where you put it**. Nothing is moved, turned round or resized.
-
-- **Each device goes on what it is drawn beside.** A sensor goes on the nearest IO-Link master with a free port. A standard sensor (no IO-Link) or a `DI` / `DO` drawn closer to a hub than to any master goes on that hub. An IO-Link sensor stays on a master, where it keeps its IO-Link.
-- **Ports follow the drawing.** A sensor to the right of a master gets a port on the master's right side, one to the left a port on the left side, and the ports are ordered so the cables do not cross. A 24 V cable takes the supply output nearest to the device.
-- **What you drew by hand wins.** A cable you plugged into a specific port keeps that port. A relation remembered from an earlier Quick Build or Auto-Wire (which hub or master a sensor belongs to) is kept only while the sensor still sits nearest to that hub or master: move a sensor next to another master and Wire in Place wires it there.
-- **The same rules and checks as Auto-Wire:** coding, port classes, outputs per port, cable labels, power splitters and modules, the IO-Link port of the supply.
-- **Devices drawn touching each other:** a cable with no room between them is left for draw.io to route, and the message says so. Move the devices apart a little and click Wire in Place again.
-- Use **Auto-Wire** when you want the tool to arrange the page for you; use **Wire in Place** when the arrangement is yours.
-
 **Cable colours:**
 
 | Colour | Meaning |
@@ -363,7 +352,7 @@ Arranged the page the way you want it? Click **Wire in Place** (next to Auto-Wir
 
 ### Picking cables and live tips (bottom right)
 
-**Auto-Wire** and **Wire in Place** never pick cables for you. Three separate buttons in the bottom-right corner help you pick and label them:
+**Auto-Wire** never picks cables for you. Three separate buttons in the bottom-right corner help you pick and label them:
 
 - **Live tips: On/Off:** as you draw, a small card at the bottom left reacts to two things:
   - A **family placeholder shape** (`AL14x2`, `AL42x3`, `PNxxxx`) — opens **Search Parts** in **Replace** mode and swaps the shape in place with the exact part number.
