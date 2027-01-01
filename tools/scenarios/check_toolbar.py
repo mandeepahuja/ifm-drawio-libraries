@@ -58,11 +58,11 @@ with sync_playwright() as pw:
         pg.wait_for_timeout(1500)
         if pg.is_visible("#qbTip"):
             pg.click("#qbTipLater")
-        top = pg.evaluate("(() => { const t = document.getElementById('topbar'); const b = document.getElementById('btnNotif').getBoundingClientRect(); return [t.scrollWidth, t.clientWidth, b.right, window.innerWidth]; })()")
-        check("%d px: the top bar does not scroll" % w, top[0] <= top[1], top)
+        top = pg.evaluate("(() => { const t = document.getElementById('topbar'); const b = document.getElementById('btnNotif').getBoundingClientRect(); return [t.scrollWidth, t.clientWidth, b.right, window.innerWidth, t.offsetHeight]; })()")
+        check("%d px: the top bar stays single-row and does not scroll" % w, top[0] <= top[1] and top[4] <= 54, top)
         check("%d px: the bell is fully on screen" % w, top[2] <= top[3], top)
-        rq = pg.evaluate("(() => { const r = document.getElementById('btnRequestPart').getBoundingClientRect(); return [r.right, r.top, !!document.getElementById('btnRequestPart').closest('#topbar')]; })()")
-        check("%d px: Request Missing Part is in the top bar, on screen" % w, rq[2] and rq[0] <= w and rq[1] < 52, rq)
+        rq = pg.evaluate("(() => { const r = document.getElementById('btnRequestPart').getBoundingClientRect(); const pb = document.getElementById('btnPasteBom').getBoundingClientRect(); return [r.width > 0 && r.right <= window.innerWidth && r.top < 52, !!document.getElementById('btnRequestPart').closest('#topbar'), pb.width > 0 && pb.right <= window.innerWidth && pb.top < 52, !!document.getElementById('btnPasteBom').closest('#topbar')]; })()")
+        check("%d px: Paste BOM and Request Missing Part are in the single-row top bar, on screen" % w, all(rq), rq)
         off = pg.evaluate("(() => { const r = document.getElementById('editorFrame').getBoundingClientRect(); return [r.left, r.top]; })()")
         ed = fr.evaluate("""(() => {
           const sb = Array.from(document.querySelectorAll('.gePrimaryBtn')).filter(e => e.getBoundingClientRect().width > 0 && e.innerText.trim() === 'Save')[0];
@@ -70,17 +70,19 @@ with sync_playwright() as pw:
           document.querySelectorAll('.geToolbar *').forEach(e => { const r = e.getBoundingClientRect(); if (r.width > 0 && r.height > 0 && r.right < s.left) right = Math.max(right, r.right); });
           return { save: [s.left, s.top, s.height], tools: right };
         })()""")
-        bar = pg.evaluate("(() => { const r = document.getElementById('editorBar').getBoundingClientRect(); return [r.left, r.right, r.top, r.height, document.getElementById('editorBar').classList.contains('menu'), document.getElementById('btnCablesFront').textContent]; })()")
+        bar = pg.evaluate("(() => { const r = document.getElementById('editorBar').getBoundingClientRect(); return [r.left, r.right, r.top, r.height, document.getElementById('editorBar').classList.contains('menu'), document.getElementById('btnExportPng').textContent]; })()")
         save_l, save_t = off[0] + ed["save"][0], off[1] + ed["save"][1]
         tools_r = off[0] + ed["tools"]
-        mode = "menu" if bar[4] else ("short" if bar[5] == "Cables to Front" else "full")
+        mode = "menu" if bar[4] else ("short" if bar[5] == "PNG" else "full")
         print("     %d px: %s labels, room %d px" % (w, mode, save_l - tools_r))
         check("%d px: the file tools end left of Save" % w, bar[1] <= save_l - 2, (bar, save_l))
         check("%d px: the file tools do not cover a draw.io tool" % w, bar[0] >= tools_r + 2, (bar, tools_r))
         check("%d px: the file tools are level with Save" % w, abs(bar[2] - save_t) <= 1 and abs(bar[3] - ed["save"][2]) <= 1, (bar, save_t, ed["save"]))
+        btm = pg.evaluate("(() => { const d = document.getElementById('bottomTools'); const r = d.getBoundingClientRect(); return [r.left >= 0, r.right <= window.innerWidth, !!document.getElementById('btnCablesFront').closest('#bottomTools'), d.querySelectorAll('button').length]; })()")
+        check("%d px: unified bottom dock holds all 5 canvas/cable tools on screen" % w, btm == [True, True, True, 5], btm)
         if SHOTS:
             SHOTS.mkdir(parents=True, exist_ok=True)
-            pg.screenshot(path=str(SHOTS / ("toolbar_%d.png" % w)), clip={"x": 0, "y": 0, "width": w, "height": 100})
+            pg.screenshot(path=str(SHOTS / ("toolbar_%d.png" % w)))
         if bar[4]:
             pg.click("#btnEditorMore")
             vis = pg.is_visible("#btnExportPng")

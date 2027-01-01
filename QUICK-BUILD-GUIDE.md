@@ -350,9 +350,9 @@ Drew the diagram by hand, or dragged shapes from the library? Click **Auto-Wire*
 | Black | IO-Link (M12) |
 | Blue | Standard sensor: anything on a hub, and a sensor without IO-Link or a `DI` / `DO` on a master (M12) |
 
-### Picking cables and live tips (bottom right)
+### Canvas, cable & inspector dock (bottom right)
 
-**Auto-Wire** never picks cables for you. Three separate buttons in the bottom-right corner help you pick and label them:
+**Auto-Wire** never picks cables for you. The unified dark/orange dock in the bottom-right corner (`Inspect | Auto Pick Cables | Pick Cables | Cables to Front | ● Live tips: On`) handles inspecting, cabling, and z-order:
 
 - **Live tips: On/Off:** as you draw, a small card at the bottom left reacts to two things:
   - A **family placeholder shape** (`AL14x2`, `AL42x3`, `PNxxxx`) — opens **Search Parts** in **Replace** mode and swaps the shape in place with the exact part number.

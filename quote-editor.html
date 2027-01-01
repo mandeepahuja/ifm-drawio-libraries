@@ -5,7 +5,7 @@
 <title>ifm Architecture &amp; Quote Generator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
-<script src="diagram-engine.js?v=103"></script>
+<script src="diagram-engine.js?v=104"></script>
 <style>
   :root {
     --ifm-orange: #F28C28;
@@ -17,6 +17,7 @@
     background: var(--ifm-dark);
     border-bottom: 3px solid var(--ifm-orange);
     display: flex;
+    flex-wrap: nowrap;
     align-items: center;
     gap: 8px;
     padding: 0 12px;
@@ -24,33 +25,55 @@
     overflow-x: auto;
     scrollbar-width: thin;
   }
-  #topbar .title { color: #fff; font-weight: 600; font-size: 14px; margin-right: 8px; white-space: nowrap; }
+  #topbar .title { color: #fff; font-weight: 600; font-size: 14px; margin-right: 4px; white-space: nowrap; flex-shrink: 0; }
   #topbar #appVersion { color: #cbd5e1; font-weight: 400; font-size: 12px; margin-left: 8px; }
   #topbar button {
-    background: #2A313D;
-    color: #fff;
-    border: 1px solid #3C4454;
-    border-radius: 5px;
-    padding: 7px 11px;
+    background: #222936;
+    color: #E2E8F0;
+    border: 1px solid #3B4455;
+    border-radius: 6px;
+    padding: 7px 10px;
     font-size: 12.5px;
     font-weight: 600;
     cursor: pointer;
     white-space: nowrap;
+    flex-shrink: 0;
   }
-  #topbar button:hover { background: #343D4A; }
+  #topbar button:hover { background: #2D3748; color: #fff; }
   #topbar button.primary { background: var(--ifm-orange); border-color: var(--ifm-orange); color: #fff; }
   #topbar button.primary:hover { background: #ff9c3f; }
-  /* Always-visible Google-style search bar in the top bar (shown on >= 1200 px; stretches up to 720 px; falls back to Search Parts button on narrower screens) */
-  #topSearchWrap { display: none; align-items: center; flex: 1 1 180px; max-width: 720px; min-width: 150px; }
-  #btnAutoWire { margin-left: auto; }
-  #topSearch { width: 100%; height: 32px; background: #10151D; color: #fff; border: 1px solid #4A5568; border-radius: 16px; padding: 0 12px 0 30px; font-size: 12.5px; outline: none;
+  /* Segmented capsule groups shared across Top, Middle, and Bottom bars */
+  .topSeg { display: inline-flex; flex-wrap: nowrap; align-items: stretch; flex-shrink: 0; }
+  .topSeg.topRightStart { margin-left: auto; }
+  .topSeg > button { border-radius: 0; margin-left: -1px; position: relative; }
+  .topSeg > button:first-child { margin-left: 0; border-radius: 6px 0 0 6px; }
+  .topSeg > button:last-child { border-radius: 0 6px 6px 0; }
+  .topSeg > button:only-child { border-radius: 6px; }
+  .topSeg > button:hover { z-index: 1; }
+  .topSeg > button.primary { z-index: 2; }
+  .topSeg > button.qbNudge { z-index: 3; }
+  /* Search + "+ Missing?" shell: wide rounded search pill on >= 980 px; compact 2-segment capsule on ultra-narrow windows */
+  #topSearchShell { display: inline-flex; flex-wrap: nowrap; align-items: stretch; flex-shrink: 0; }
+  #topSearchWrap { display: none; align-items: center; flex: 1 1 auto; min-width: 0; }
+  #topSearchShell > #btnAddPart { border-radius: 6px 0 0 6px; }
+  #topSearchShell > #btnRequestPart { border-radius: 0 6px 6px 0; margin-left: -1px; color: #FDBA74; }
+  #topSearch { width: 100%; height: 100%; background-color: transparent; color: #fff; border: 0; padding: 0 10px 0 30px; font-size: 12.5px; outline: none;
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%2394A3B8' stroke-width='2.2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E");
     background-repeat: no-repeat; background-position: 10px center; }
   #topSearch::placeholder { color: #94A3B8; }
-  #topSearch:focus { border-color: var(--ifm-orange); background-color: #141A22; }
-  @media (min-width: 1200px) {
-    #topSearchWrap { display: flex; }
+  @media (min-width: 980px) {
+    #topSearchShell {
+      flex: 1 1 160px; max-width: 680px; min-width: 150px; height: 34px; box-sizing: border-box;
+      background: #10151D; border: 1px solid #4A5568; border-radius: 17px; align-items: center; overflow: hidden;
+    }
+    #topSearchShell:focus-within { border-color: var(--ifm-orange); background: #141A22; }
+    #topSearchWrap { display: flex; height: 100%; }
     #btnAddPart { display: none; }
+    #topbar #topSearchShell > #btnRequestPart {
+      background: transparent; border: 0; border-left: 1px solid #2D3748; border-radius: 0;
+      margin-left: 0; padding: 0 11px; height: 100%; font-size: 11.5px; font-weight: 600; color: #FDBA74;
+    }
+    #topbar #topSearchShell > #btnRequestPart:hover { background: rgba(242,140,40,0.14); color: #fff; }
   }
   /* narrow windows (laptops at 1024 to 1440 px): tighter buttons and a shorter title, so the top bar never scrolls */
   @media (max-width: 1440px) {
@@ -59,10 +82,10 @@
     #topbar .title .tMid { display: none; }
   }
   @media (max-width: 1120px) {
-    #topbar { gap: 4px; padding: 0 6px; }
-    #topbar .title { margin-right: 4px; font-size: 13px; }
+    #topbar { gap: 5px; padding: 0 6px; }
+    #topbar .title { margin-right: 2px; font-size: 13px; }
     #topbar #appVersion { margin-left: 4px; }
-    #topbar button { padding: 6px 6px; font-size: 12px; }
+    #topbar button { padding: 6px 7px; font-size: 12px; }
     #topbar button .tLong { display: none; }
   }
   #topbar button:disabled { opacity: 0.45; cursor: not-allowed; }
@@ -101,18 +124,30 @@
   }
   #frameWrap { position: absolute; top: 52px; left: 0; right: 0; bottom: 0; }
   #editorFrame { width: 100%; height: 100%; border: 0; }
-  /* file tools in the editor's toolbar row, left of draw.io's Save button (Save's box ends 160 px from the right, 34 px from the top, 30 px high) */
-  #editorBar { position: absolute; top: 34px; right: 168px; display: flex; gap: 6px; z-index: 20; }
-  #editorBar button { height: 30px; padding: 0 10px; background: #fff; color: #333; border: 1px solid #DADCE0; border-radius: 4px;
-    font: 600 12px "Segoe UI", Arial, sans-serif; white-space: nowrap; cursor: pointer; }
-  #editorBar button:hover { background: #F1F3F4; }
-  #editorMore { display: flex; gap: 6px; }
+  /* file & image capsule in the editor's toolbar row, left of draw.io's Save button (Save's box ends 160 px from the right, 34 px from the top, 30 px high) */
+  #editorBar {
+    position: absolute; top: 34px; right: 168px; height: 30px; box-sizing: border-box; z-index: 20;
+    display: inline-flex; align-items: stretch; gap: 0;
+    background: var(--ifm-dark); border: 1px solid #334155; border-left: 3px solid var(--ifm-orange);
+    border-radius: 5px; box-shadow: 0 1px 4px rgba(0,0,0,.18);
+  }
+  #editorBar button {
+    height: 100%; box-sizing: border-box; padding: 0 10px; background: transparent; color: #F1F5F9;
+    border: 0; border-right: 1px solid #334155; border-radius: 0;
+    font: 600 12px "Segoe UI", Arial, sans-serif; white-space: nowrap; cursor: pointer;
+  }
+  #editorBar button:hover { background: #263040; color: #fff; }
+  #editorMore { display: inline-flex; align-items: stretch; }
+  #editorMore button:last-child { border-right: 0; border-radius: 0 4px 4px 0; }
   #btnEditorMore { display: none; }
-  #editorBar.menu #btnEditorMore { display: inline-block; }
-  #editorBar.menu #editorMore { display: none; position: absolute; top: 34px; right: 0; flex-direction: column; gap: 2px; padding: 4px; min-width: 200px;
-    background: #fff; border: 1px solid #DADCE0; border-radius: 6px; box-shadow: 0 6px 18px rgba(0,0,0,.18); }
+  #editorBar.menu #btnEditorMore { display: inline-block; border-right: 0; border-radius: 0 4px 4px 0; }
+  #editorBar.menu #editorMore {
+    display: none; position: absolute; top: 32px; right: 0; flex-direction: column; gap: 2px; padding: 4px; min-width: 170px;
+    background: var(--ifm-dark); border: 1px solid #334155; border-top: 2px solid var(--ifm-orange);
+    border-radius: 6px; box-shadow: 0 6px 18px rgba(0,0,0,.32);
+  }
   #editorBar.menu.open #editorMore { display: flex; }
-  #editorBar.menu #editorMore button { border: 0; text-align: left; width: 100%; }
+  #editorBar.menu #editorMore button { height: 28px; border: 0; border-radius: 4px; text-align: left; width: 100%; }
   #notifications {
     position: fixed; top: 64px; right: 16px; max-width: 360px;
     display: flex; flex-direction: column; gap: 8px; z-index: 50;
@@ -171,21 +206,22 @@
   #helperCard .hAct .hMute:hover { color: #fff; }
   #bottomTools {
     position: fixed; bottom: 8px; right: 14px; z-index: 54;
-    display: flex; align-items: center; gap: 6px;
+    display: inline-flex; align-items: stretch; gap: 0;
+    background: var(--ifm-dark); border: 1px solid #3B4455; border-top: 2px solid var(--ifm-orange);
+    border-radius: 7px; overflow: hidden; box-shadow: 0 6px 18px rgba(0,0,0,.34);
   }
   #bottomTools button {
-    background: #202833; border: 1px solid #3C4454; border-radius: 14px;
-    padding: 3px 10px; font-size: 11.5px; font-weight: 600; cursor: pointer; opacity: 0.92;
-    white-space: nowrap;
+    background: transparent; color: #E2E8F0; border: 0; border-right: 1px solid #323B4B; border-radius: 0;
+    padding: 5px 10px; font-size: 11.5px; font-weight: 600; cursor: pointer;
+    white-space: nowrap; display: inline-flex; align-items: center; gap: 5px;
   }
-  #bottomTools button:hover { opacity: 1; border-color: var(--ifm-orange); color: #fff; }
-  #helperToggle { color: #CBD5E1; opacity: 0.88; }
-  #helperToggle.off { opacity: 0.55; }
-  #btnPickCables { color: #FFD7A8; }
-  #btnInspectPart { color: #C4B5FD; }
-  #btnInspectPart.on { border-color: var(--ifm-orange); color: #fff; background: #2D3646; }
-  #btnAutoPickCables { color: #93C5FD; }
-  #btnPasteBom { color: #86EFAC; }
+  #bottomTools button:last-child { border-right: 0; }
+  #bottomTools button:hover { background: #263040; color: #fff; }
+  #btnInspectPart.on { background: #2D3748; color: #fff; box-shadow: inset 0 -2px 0 var(--ifm-orange); }
+  #helperToggle { color: #94A3B8; font-weight: 500; }
+  #helperToggle::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: #22C55E; display: inline-block; flex: none; }
+  #helperToggle.off { color: #64748B; }
+  #helperToggle.off::before { background: #64748B; }
   /* Compact floating Part Inspector card (same bottom-left corner slot as Live Helper) */
   #inspCard {
     position: fixed; bottom: 42px; left: 224px; width: 364px; box-sizing: border-box; max-width: calc(100vw - 24px); max-height: calc(100vh - 96px); z-index: 56;
@@ -572,14 +608,23 @@
 <body>
   <div id="topbar">
     <span class="title">ifm <span class="tMid">Architecture &amp; </span>Quote Generator<span id="appVersion" title="Version of this page. Quote it when you report a problem."></span></span>
-    <button id="btnQuickBuild">Quick Build</button>
-    <div id="topSearchWrap"><input id="topSearch" type="search" placeholder="Search parts, cables, accessories… (e.g. PN2094, AL1422, 5m PUR)" aria-label="Search parts, cables and accessories" autocomplete="off" /></div>
-    <button id="btnAddPart" title="Find a part by part number or description and put it on the open page, with its exact part number">Search Parts</button>
-    <button id="btnAutoWire" title="Arrange the devices on the open page into a tidy layout and draw every cable">Auto-Wire</button>
-    <button id="btnCheck" title="Look for problems on the open page without moving anything: part numbers, loose cables, sockets, and the wiring rules of Auto-Wire">Check Drawing</button>
-    <button id="btnRequestPart" title="Request Missing Part: ask for a part that is not in the libraries yet">Request <span class="tLong">Missing </span>Part</button>
-    <button id="btnPartsTable" title="Preview a clean Parts Table (Part #, Qty, Description &amp; clickable ifm.com links, with optional US List Prices) to copy into Email, Teams, Word or PowerPoint">Parts<span class="tLong"> Table</span></button>
-    <button id="btnQuote" class="primary" title="Generate Quote (.xlsx) from every page of the diagram">Generate Quote<span class="tLong"> (.xlsx)</span></button>
+    <div class="topSeg" role="group" aria-label="Build or import diagram">
+      <button type="button" id="btnQuickBuild">Quick Build</button>
+      <button type="button" id="btnPasteBom" title="Paste an Excel, SAP or email parts list (or upload .xlsx/.csv) to auto-pair mounts &amp; cables and build a wired diagram"><span class="tLong">Paste </span>BOM</button>
+    </div>
+    <div id="topSearchShell">
+      <div id="topSearchWrap"><input id="topSearch" type="search" placeholder="Search parts, cables, accessories… (e.g. PN2094, AL1422, 5m PUR)" aria-label="Search parts, cables and accessories" autocomplete="off" /></div>
+      <button type="button" id="btnAddPart" title="Find a part by part number or description and put it on the open page, with its exact part number">Search<span class="tLong"> Parts</span></button>
+      <button type="button" id="btnRequestPart" title="Request Missing Part: ask for a part that is not in the libraries yet">+ Missing<span class="tLong">?</span></button>
+    </div>
+    <div class="topSeg topRightStart" role="group" aria-label="Layout and verification">
+      <button type="button" id="btnAutoWire" title="Arrange the devices on the open page into a tidy layout and draw every cable">Auto-Wire</button>
+      <button type="button" id="btnCheck" title="Look for problems on the open page without moving anything: part numbers, loose cables, sockets, and the wiring rules of Auto-Wire">Check<span class="tLong"> Drawing</span></button>
+    </div>
+    <div class="topSeg" role="group" aria-label="Customer deliverables">
+      <button type="button" id="btnPartsTable" title="Preview a clean Diagram + Parts Table card (Part #, Qty, Description &amp; clickable ifm.com links, with optional US List Prices) to copy into Email, Teams, Word or PowerPoint">Parts<span class="tLong"> Table</span></button>
+      <button type="button" id="btnQuote" class="primary" title="Generate Quote (.xlsx) from every page of the diagram"><span class="tLong">Generate </span>Quote<span class="tLong"> (.xlsx)</span></button>
+    </div>
     <button id="btnNotif" title="Messages: the results and warnings of Quick Build, Auto-Wire and the quote" aria-label="Messages">&#128276;<span class="nBadge" id="notifBadge"></span></button>
   </div>
   <div id="partPanel" role="dialog" aria-label="Search parts">
@@ -809,13 +854,12 @@
     <iframe id="editorFrame"
       src="https://embed.diagrams.net/?embed=1&proto=json&spin=1&configure=1&libraries=1&noExitBtn=1&ui=kennedy&cors=%5Ehttps%3A%2F%2Fmandeepahuja%5C.github%5C.io%2F">
     </iframe>
-    <!-- the file tools sit in the editor's own toolbar row, just left of its Save button (layoutEditorBar picks full labels, short labels or a menu) -->
+    <!-- the file & image capsule sits in the editor's own toolbar row, just left of its Save button (layoutEditorBar picks full labels, short labels or a menu) -->
     <div id="editorBar" role="toolbar" aria-label="File tools">
-      <button type="button" id="btnOpen" data-full="Open .drawio" data-short="Open .drawio" title="Open a .drawio file from your computer">Open .drawio</button>
-      <button type="button" id="btnEditorMore" aria-haspopup="true" aria-expanded="false" title="Bring cables to front, export the diagram as a picture">More &#9662;</button>
+      <button type="button" id="btnOpen" data-full="Open .drawio" data-short="Open" title="Open a .drawio file from your computer">Open .drawio</button>
+      <button type="button" id="btnEditorMore" aria-haspopup="true" aria-expanded="false" title="Export the diagram as a .png picture">More &#9662;</button>
       <span id="editorMore">
-        <button type="button" id="btnCablesFront" data-full="Bring Cables to Front" data-short="Cables to Front" title="Put every cable in front of the device pictures">Bring Cables to Front</button>
-        <button type="button" id="btnExportPng" data-full="Export Diagram (.png)" data-short="Export PNG" title="Save the diagram as a .png picture">Export Diagram (.png)</button>
+        <button type="button" id="btnExportPng" data-full="Export .png" data-short="PNG" title="Save the diagram as a .png picture">Export .png</button>
       </span>
     </div>
   </div>
@@ -922,11 +966,11 @@
       <div class="iFoot"><span id="inspCabFootNote">Click any part or cable to switch</span><button type="button" class="hLink" id="inspCabShowBtn" style="background:transparent;border:0;color:#FFD7A8;cursor:pointer;padding:0;font-size:11px;text-decoration:underline dotted;">Center</button></div>
     </div>
   </div>
-  <div id="bottomTools">
-    <button type="button" id="btnPasteBom" title="Paste an Excel, SAP or email parts list (or upload .xlsx/.csv) to auto-pair mounts &amp; cables and build a wired diagram">Paste BOM</button>
+  <div id="bottomTools" role="toolbar" aria-label="Canvas and cable tools">
     <button type="button" id="btnInspectPart" title="Inspect or edit the selected part or cable on the canvas: P&amp;ID tag, mounts, variant swap, or single-cable picker (Alt+E)">Inspect</button>
     <button type="button" id="btnAutoPickCables" title="Automatically pick matching ifm cables for every unlabelled or hinted cable on the open page (never overwrites valid part numbers)">Auto Pick Cables</button>
     <button type="button" id="btnPickCables" title="Label unlabelled or hinted cables on the open page with matching ifm cables">Pick Cables</button>
+    <button type="button" id="btnCablesFront" title="Put every cable in front of the device pictures">Cables to Front</button>
     <button type="button" id="helperToggle" title="Turn live drawing suggestions on or off">Live tips: On</button>
   </div>
   <div id="pcBackdrop" role="dialog" aria-label="Pick Cables">
@@ -1517,7 +1561,8 @@
     if (replaceCellId && partTab !== "parts") setPartTab("parts");
     partPanel.classList.toggle("pQb", mode === "qb");
     partPanel.classList.toggle("pTop", !!(topSearch && btn === topSearch));
-    var r = btn.getBoundingClientRect();
+    var anchorEl = (topSearch && btn === topSearch && document.getElementById("topSearchShell")) || btn;
+    var r = anchorEl.getBoundingClientRect();
     var pw = (topSearch && btn === topSearch) ? Math.max(520, Math.min(720, Math.round(r.width))) : 520;
     partPanel.style.width = pw + "px";
     partPanel.style.left = Math.max(8, Math.min(window.innerWidth - pw - 8, mode === "qb" ? r.right - pw : r.left)) + "px";
