@@ -5,7 +5,7 @@
 <title>ifm Architecture &amp; Quote Generator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
-<script src="diagram-engine.js?v=102"></script>
+<script src="diagram-engine.js?v=103"></script>
 <style>
   :root {
     --ifm-orange: #F28C28;
@@ -40,14 +40,15 @@
   #topbar button:hover { background: #343D4A; }
   #topbar button.primary { background: var(--ifm-orange); border-color: var(--ifm-orange); color: #fff; }
   #topbar button.primary:hover { background: #ff9c3f; }
-  /* Always-visible Google-style search bar in the top bar (shown on >= 1280 px; falls back to Search Parts button on narrower laptops) */
-  #topSearchWrap { display: none; align-items: center; flex: 1 1 150px; max-width: 280px; min-width: 140px; }
+  /* Always-visible Google-style search bar in the top bar (shown on >= 1200 px; stretches up to 720 px; falls back to Search Parts button on narrower screens) */
+  #topSearchWrap { display: none; align-items: center; flex: 1 1 180px; max-width: 720px; min-width: 150px; }
+  #btnAutoWire { margin-left: auto; }
   #topSearch { width: 100%; height: 32px; background: #10151D; color: #fff; border: 1px solid #4A5568; border-radius: 16px; padding: 0 12px 0 30px; font-size: 12.5px; outline: none;
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%2394A3B8' stroke-width='2.2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E");
     background-repeat: no-repeat; background-position: 10px center; }
   #topSearch::placeholder { color: #94A3B8; }
   #topSearch:focus { border-color: var(--ifm-orange); background-color: #141A22; }
-  @media (min-width: 1320px) {
+  @media (min-width: 1200px) {
     #topSearchWrap { display: flex; }
     #btnAddPart { display: none; }
   }
@@ -572,7 +573,7 @@
   <div id="topbar">
     <span class="title">ifm <span class="tMid">Architecture &amp; </span>Quote Generator<span id="appVersion" title="Version of this page. Quote it when you report a problem."></span></span>
     <button id="btnQuickBuild">Quick Build</button>
-    <div id="topSearchWrap"><input id="topSearch" type="search" placeholder="Search parts, cables, accessories…" aria-label="Search parts, cables and accessories" autocomplete="off" /></div>
+    <div id="topSearchWrap"><input id="topSearch" type="search" placeholder="Search parts, cables, accessories… (e.g. PN2094, AL1422, 5m PUR)" aria-label="Search parts, cables and accessories" autocomplete="off" /></div>
     <button id="btnAddPart" title="Find a part by part number or description and put it on the open page, with its exact part number">Search Parts</button>
     <button id="btnAutoWire" title="Arrange the devices on the open page into a tidy layout and draw every cable">Auto-Wire</button>
     <button id="btnCheck" title="Look for problems on the open page without moving anything: part numbers, loose cables, sockets, and the wiring rules of Auto-Wire">Check Drawing</button>
@@ -1517,7 +1518,9 @@
     partPanel.classList.toggle("pQb", mode === "qb");
     partPanel.classList.toggle("pTop", !!(topSearch && btn === topSearch));
     var r = btn.getBoundingClientRect();
-    partPanel.style.left = Math.max(8, Math.min(window.innerWidth - 528, mode === "qb" ? r.right - 520 : r.left)) + "px";
+    var pw = (topSearch && btn === topSearch) ? Math.max(520, Math.min(720, Math.round(r.width))) : 520;
+    partPanel.style.width = pw + "px";
+    partPanel.style.left = Math.max(8, Math.min(window.innerWidth - pw - 8, mode === "qb" ? r.right - pw : r.left)) + "px";
     partPanel.style.top = (mode === "qb" ? Math.round(r.bottom + 6) : 52) + "px";
     partPanel.style.display = "flex";
     if (!topSearch || btn !== topSearch) { partQuery.focus(); partQuery.select(); }
